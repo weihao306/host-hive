@@ -1,16 +1,48 @@
 package server
 
 import (
+	"embed"
+	"io/fs"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 )
 
+type Server struct{}
+
+// Embed the entire web tree, including assets in nested directories.
+//
+//go:embed web
+var webFiles embed.FS
+
 func NewHandler(address string) error {
+	s := &Server{}
+
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
-	r.GET("/healthz", func(c *gin.Context) {
-		ok(c, gin.H{"status": "ok"}, nil)
+	staticFS, err := fs.Sub(webFiles, "web/static")
+	if err != nil {
+		return err
+	}
+	indexHTML, err := webFiles.ReadFile("web/index.html")
+	if err != nil {
+		return err
+	}
+
+	r.GET("/", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
 	})
+	r.StaticFS("/static", http.FS(staticFS))
+
+	r.GET("/healthz", func(c *gin.Context) {
+		// The dashboard reads health.status directly, not from an API envelope.
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	api := r.Group("/api")
+	node := api.Group("/node")
+	node.GET("/metrics", s.Metrics)
 
 	return r.Run(address)
 }

@@ -1,0 +1,28 @@
+package types
+
+// Node 是受管主机的通用 API 数据结构。调用方可根据 ConnectionType 和
+// Capabilities 判断节点支持的连接方式与操作能力，不应假设所有节点都支持全部功能。
+type Node struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Hostname       string   `json:"hostname"`
+	ConnectionType string   `json:"connection_type"`
+	Status         string   `json:"status"`
+	OS             string   `json:"os"`
+	Arch           string   `json:"arch"`
+	Capabilities   []string `json:"capabilities"`
+	Metrics        Metrics  `json:"metrics"`
+}
+
+// Metrics 表示某一时刻的资源快照。内存和磁盘数值的单位为字节；CPUCount
+// 表示当前进程可见的逻辑 CPU 数量；LoadAverage 为 1、5、15 分钟平均负载；
+// UptimeSeconds 为系统运行时间（秒）。
+type Metrics struct {
+	CPUCount      int       `json:"cpu_count"`
+	LoadAverage   []float64 `json:"load_average"`
+	UptimeSeconds uint64    `json:"uptime_seconds"`
+	MemoryTotal   uint64    `json:"memory_total_bytes"`
+	MemoryUsed    uint64    `json:"memory_used_bytes"`
+	DiskTotal     uint64    `json:"disk_total_bytes"`
+	DiskUsed      uint64    `json:"disk_used_bytes"`
+}
