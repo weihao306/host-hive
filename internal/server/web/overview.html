@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142a29">
+  <title>本机总览 · Host Hive</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Host Hive 首页"><span class="brand-mark">h</span><span><b>Host
+          Hive</b><small>SERVER CONTROL</small></span></a>
+    <p class="nav-label">工作台</p>
+    <a class="nav-item active" href="/"><span class="nav-icon">▦</span>本机总览</a>
+    <a class="nav-item" href="/"><span class="nav-icon">▤</span>节点管理 <span class="nav-count">01</span></a>
+    <a class="nav-item disabled" href="#tasks"><span class="nav-icon">≡</span>任务记录</a>
+    <a class="nav-item disabled" href="#monitor"><span class="nav-icon">⌁</span>监控</a>
+    <a class="nav-item disabled" href="#audit"><span class="nav-icon">▧</span>操作审计</a>
+    <p class="nav-label system-label">系统</p>
+    <a class="nav-item disabled" href="#settings"><span class="nav-icon">⚙</span>设置</a>
+    <div class="sidebar-bottom"><span class="avatar">管</span><span><b>管理员</b><small>本地控制中心</small></span><span
+        class="more">···</span></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="breadcrumb">工作台 <span>›</span> <b>本机总览</b></div>
+      <div class="top-status"><i></i><span id="service-status">正在连接</span></div><span class="lock">♙</span>
+    </header>
+    <section class="content">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">HOST HIVE <span>/</span> OVERVIEW</p>
+          <h1>本机总览</h1>
+          <p class="subtitle">控制中心所在主机的运行状态与资源概况</p>
+        </div><button class="refresh" id="refresh"><span>↻</span> 刷新数据</button>
+      </div>
+      <div id="error" class="error" hidden></div>
+      <section class="host-card card">
+        <div class="host-icon">▤</div>
+        <div class="host-main">
+          <div class="host-name">
+            <h2 id="node-name">正在读取节点…</h2><span class="badge"><i></i><span id="node-status">连接中</span></span>
+          </div>
+          <div class="host-meta"><span>节点 ID <b id="node-id">—</b></span><span>主机名 <b id="hostname">—</b></span></div>
+        </div>
+        <div class="host-detail"><small>操作系统</small><b id="os">—</b><small class="kernel-label">系统架构</small><span
+            id="arch">—</span></div>
+        <div class="host-detail refresh-detail"><small>连接类型</small><b id="connection">—</b><small
+            class="kernel-label">节点能力</small><span id="capabilities">—</span></div>
+      </section>
+      <div class="section-title">
+        <h2>资源使用</h2><span class="live-label"><i></i>当前采集快照</span>
+      </div>
+      <section class="metrics">
+        <article class="metric card">
+          <div class="metric-heading"><span class="metric-icon cpu-icon">⌁</span>
+            <h3>处理器</h3><span class="metric-state">采集范围有限</span>
+          </div>
+          <div class="metric-value" id="cpu-value">—<small>核心</small></div>
+          <p class="metric-caption" id="cpu-caption">逻辑 CPU 数量</p>
+          <div class="meter"><i class="meter-cpu"></i></div>
+          <p class="metric-foot" id="cpu-foot">等待数据</p>
+        </article>
+        <article class="metric card">
+          <div class="metric-heading"><span class="metric-icon memory-icon">▤</span>
+            <h3>内存</h3><span class="metric-state ok">已采集</span>
+          </div>
+          <div class="metric-value" id="memory-value">—<small>GB</small></div>
+          <p class="metric-caption" id="memory-caption">已用 / 总量</p>
+          <div class="meter"><i class="meter-memory" id="memory-meter"></i></div>
+          <p class="metric-foot" id="memory-foot">等待数据</p>
+        </article>
+        <article class="metric card">
+          <div class="metric-heading"><span class="metric-icon disk-icon">▱</span>
+            <h3>系统磁盘</h3><span class="metric-state ok">已采集</span>
+          </div>
+          <div class="metric-value" id="disk-value">—<small>%</small></div>
+          <p class="metric-caption" id="disk-caption">根分区已用 / 总量</p>
+          <div class="meter"><i class="meter-disk" id="disk-meter"></i></div>
+          <p class="metric-foot" id="disk-foot">等待数据</p>
+        </article>
+      </section>
+      <section class="lower-grid">
+        <article class="info-panel card">
+          <div class="panel-heading">
+            <div>
+              <h2>节点信息</h2>
+              <p>由本机只读 API 提供</p>
+            </div><span class="panel-tag">LOCAL NODE</span>
+          </div>
+          <div class="info-list">
+            <div><span>节点名称</span><b id="info-name">—</b></div>
+            <div><span>连接方式</span><b id="info-connection">—</b></div>
+            <div><span>系统平台</span><b id="info-platform">—</b></div>
+            <div><span>运行时间</span><b id="info-uptime">—</b></div>
+            <div><span>可用能力</span><b id="info-capabilities">—</b></div>
+          </div>
+          <div class="notice"><span>i</span>
+            <p>此版本仅展示本机只读信息。任务执行、远程节点和历史监控尚未开放。</p>
+          </div>
+        </article>
+        <article class="status-panel card">
+          <div class="panel-heading">
+            <div>
+              <h2>服务状态</h2>
+              <p>控制中心连接情况</p>
+            </div><span class="service-pulse"><i></i></span>
+          </div>
+          <div class="service-state"><span class="service-check">✓</span>
+            <div><b id="service-title">检查中</b><small>Host Hive API</small></div>
+          </div>
+          <div class="service-row"><span>健康检查</span><b id="health-result">等待响应</b></div>
+          <div class="service-row"><span>节点数据</span><b id="updated-at">—</b></div>
+            <div class="service-row"><span>自动刷新</span><b id="auto-refresh">每 30 秒</b></div><button class="text-button" id="check-again">重新检查
+            <span>↗</span></button>
+        </article>
+      </section>
+      <footer>Host Hive <span>·</span> 本机节点视图 <span class="footer-note">数据来自当前控制中心，不执行任何系统操作</span></footer>
+    </section>
+  </main>
+  <script src="/static/app.js" defer></script>
+</body>
+
+</html>

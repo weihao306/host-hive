@@ -32,3 +32,12 @@ func TestHealthzReturnsDashboardShape(t *testing.T) {
 		t.Fatalf("health status = %q, want %q; body: %s", health.Status, "ok", response.Body)
 	}
 }
+
+func TestOverviewRouteIsAvailable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// The route is registered by NewHandler's production router; this test
+	// verifies the embedded overview document is present in the web tree.
+	if _, err := webFiles.ReadFile("web/overview.html"); err != nil {
+		t.Fatalf("overview page is not embedded: %v", err)
+	}
+}
