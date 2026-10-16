@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>节点管理 · Host Hive</title>
   <link rel="stylesheet" href="/static/nodes.css">
+  <link rel="stylesheet" href="/static/theme.css">
 </head>
 <body>
   <aside class="sidebar">
@@ -20,7 +21,7 @@
     <div class="account"><span class="avatar">管</span><span><b>管理员</b><small>本地控制中心</small></span><span class="more">···</span></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div>工作台 <i>›</i> <b>节点管理</b></div><span class="service"><i></i>控制中心正常</span><span class="user">♙</span></header>
+    <header class="topbar"><div>工作台 <i>›</i> <b>节点管理</b></div><span class="service"><i></i>控制中心正常</span><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div><span class="user">♙</span></header>
     <section class="content">
       <div class="heading"><div><p class="eyebrow">HOST HIVE　/　INFRASTRUCTURE</p><h1>节点管理</h1><p>统一管理已接入 Host Hive 的服务器节点</p></div><button class="add" disabled>＋ 添加节点</button></div>
       <section class="stats">
@@ -41,5 +42,6 @@
     </section>
   </main>
   <script src="/static/nodes.js" defer></script>
+  <script src="/static/theme.js" defer></script>
 </body>
 </html>

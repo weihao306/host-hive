@@ -13,3 +13,6 @@
 *.vsix
 
 data/
+
+opencode.json
+.opencode/
