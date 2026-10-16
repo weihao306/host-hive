@@ -43,6 +43,8 @@ func NewHandler(address string) error {
 	api := r.Group("/api")
 	node := api.Group("/node")
 	node.GET("/metrics", s.Metrics)
+	node.GET("/", s.ListNodes)
+	api.GET("/nodes", s.ListNodes)
 
 	return r.Run(address)
 }
