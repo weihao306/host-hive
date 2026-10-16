@@ -25,20 +25,20 @@ func NewHandler(address string) error {
 	if err != nil {
 		return err
 	}
-	indexHTML, err := webFiles.ReadFile("web/index.html")
+	overviewHTML, err := webFiles.ReadFile("web/overview.html")
 	if err != nil {
 		return err
 	}
-	overviewHTML, err := webFiles.ReadFile("web/overview.html")
+	nodesHTML, err := webFiles.ReadFile("web/nodes.html")
 	if err != nil {
 		return err
 	}
 
 	r.GET("/", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
-	})
-	r.GET("/overview", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
+	})
+	r.GET("/nodes", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", nodesHTML)
 	})
 	r.StaticFS("/static", http.FS(staticFS))
 
