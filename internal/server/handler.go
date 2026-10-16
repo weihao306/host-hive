@@ -21,6 +21,15 @@ func NewHandler(address string) error {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
+	if err := registerStaticRoutes(r); err != nil {
+		return err
+	}
+	registerAPIRoutes(r, s)
+
+	return r.Run(address)
+}
+
+func registerStaticRoutes(r *gin.Engine) error {
 	staticFS, err := fs.Sub(webFiles, "web/static")
 	if err != nil {
 		return err
@@ -42,6 +51,10 @@ func NewHandler(address string) error {
 	})
 	r.StaticFS("/static", http.FS(staticFS))
 
+	return nil
+}
+
+func registerAPIRoutes(r *gin.Engine, s *Server) {
 	r.GET("/healthz", func(c *gin.Context) {
 		// The dashboard reads health.status directly, not from an API envelope.
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -52,6 +65,4 @@ func NewHandler(address string) error {
 	node.GET("/metrics", s.Metrics)
 	node.GET("/", s.ListNodes)
 	api.GET("/nodes", s.ListNodes)
-
-	return r.Run(address)
 }
