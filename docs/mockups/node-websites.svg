@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+      .text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}.medium{font-size:15px}
+      .title{font-size:25px;font-weight:700;letter-spacing:-.5px}.card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}
+      .side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}
+    </style>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- Independent node-console navigation -->
+  <rect width="250" height="1000" fill="#142A29"/>
+  <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+  <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+  <text x="70" y="39" class="sans" fill="#F2FBF8" font-size="17" font-weight="700">Host Hive</text>
+  <text x="70" y="54" class="sans" fill="#86A19A" font-size="9" letter-spacing="1.3">NODE PANEL</text>
+
+  <!-- Current node selector -->
+  <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+  <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+  <g stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="39" y="116" width="20" height="17" rx="2"/><path d="M43 120h12m-12 4h12m-8 4h5M49 133v4m-5 0h10"/></g>
+  <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">本机节点</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">在线 · hive-control</text>
+  <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+
+  <!-- Overview, inactive -->
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="234" width="16" height="14" rx="2"/><path d="M34 238h8m-8 4h5M38 248v4m-4 0h8"/></g>
+  <text x="59" y="249" class="sans side" font-size="13">概览</text>
+
+  <!-- Website, active -->
+  <rect x="12" y="274" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="274" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+  <g fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="286" width="16" height="12" rx="2"/><path d="M34 290h8m-8 4h5M38 298v3m-4 0h8"/></g>
+  <text x="59" y="296" class="sans side-on" font-size="13">网站</text><rect x="198" y="280" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="293" class="sans" fill="#C8F2E5" font-size="10">03</text>
+
+  <!-- Future menus -->
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="38" cy="339" rx="9" ry="6"/><path d="M29 339v8c0 3 4 6 9 6s9-3 9-6v-8M29 347c0 3 4 6 9 6s9-3 9-6"/></g>
+  <text x="59" y="347" class="sans side" font-size="13">数据库</text><text x="158" y="347" class="sans side-muted" font-size="10">即将支持</text>
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M30 383h16v18H30zM34 387h8m-8 4h8m-8 4h5"/></g>
+  <text x="59" y="394" class="sans side" font-size="13">文件</text><text x="158" y="394" class="sans side-muted" font-size="10">即将支持</text>
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M29 430h18M29 436h18M29 442h18"/><path d="M33 426v20m10-20v20"/></g>
+  <text x="59" y="441" class="sans side" font-size="13">监控</text><text x="158" y="441" class="sans side-muted" font-size="10">即将支持</text>
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="476" width="17" height="17" rx="3"/><path d="M34 472v7m9-7v7M34 484h9"/></g>
+  <text x="59" y="488" class="sans side" font-size="13">计划任务</text><text x="158" y="488" class="sans side-muted" font-size="10">即将支持</text>
+  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M38 535v17m-7-10 7 7 7-7M29 556h18"/></g>
+  <text x="59" y="535" class="sans side" font-size="13">安全</text><text x="158" y="535" class="sans side-muted" font-size="10">即将支持</text>
+
+  <line x1="20" y1="903" x2="230" y2="903" stroke="#2D4642"/>
+  <path d="M37 926h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="930" class="sans side" font-size="12">返回节点列表</text>
+  <circle cx="34" cy="967" r="16" fill="#29413D"/><text x="60" y="965" class="sans" fill="#E1EEEA" font-size="11" font-weight="600">管理员</text><text x="60" y="981" class="sans" fill="#79928C" font-size="9">本地控制中心</text><text x="211" y="974" fill="#78918A" font-size="18">···</text>
+
+  <!-- Node-console top bar -->
+  <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+  <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">本机节点</text><text x="495" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="515" y="40" class="sans text" font-size="12" font-weight="600">网站</text>
+  <rect x="1048" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="1065" cy="36" r="4" fill="#27B98F"/><text x="1076" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
+  <rect x="1180" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/><path d="M1197 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round"/><path d="M1203 28v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><text x="1215" y="40" class="sans" fill="#526662" font-size="10">刷新</text>
+  <circle cx="1312" cy="36" r="16" fill="#EAF4F0"/><path d="M1308 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Page title -->
+  <text x="284" y="113" class="sans" fill="#7D9690" font-size="9" font-weight="700" letter-spacing="1.5">NODE PANEL　/　WEBSITES</text>
+  <text x="284" y="149" class="sans title text">网站</text><text x="284" y="176" class="sans muted body">管理当前节点上的反向代理网站</text>
+  <rect x="1260" y="116" width="146" height="38" rx="9" fill="#173E37"/><path d="M1278 135h12m-6-6v12" stroke="#BDF5E5" stroke-width="1.6" stroke-linecap="round"/><text x="1300" y="140" class="sans" fill="#F4FFFC" font-size="12" font-weight="600">添加网站</text>
+
+  <!-- Nginx status bar -->
+  <g filter="url(#shadow)"><rect x="284" y="202" width="1122" height="54" rx="11" class="card"/></g>
+  <rect x="304" y="217" width="24" height="24" rx="7" fill="#E7F7F0"/><path d="M311 229h10m-5-5v10" stroke="#27B98F" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="342" y="229" class="sans text small" font-weight="700">当前服务：Nginx</text><circle cx="462" cy="226" r="3" fill="#27B98F"/><text x="473" y="230" class="sans" fill="#228365" font-size="11" font-weight="600">正常</text>
+  <line x1="586" y1="217" x2="586" y2="241" class="line"/><text x="612" y="230" class="sans muted tiny">配置目录</text><text x="670" y="230" class="sans text tiny">已连接</text>
+  <line x1="781" y1="217" x2="781" y2="241" class="line"/><text x="807" y="230" class="sans muted tiny">最近检查</text><text x="865" y="230" class="sans text tiny">刚刚</text>
+  <text x="1378" y="230" text-anchor="end" class="sans" fill="#279B7D" font-size="10" font-weight="600">nginx -t 通过　·　可 reload</text>
+
+  <!-- Statistics -->
+  <g filter="url(#shadow)"><rect x="284" y="278" width="265" height="88" rx="13" class="card"/><rect x="565" y="278" width="265" height="88" rx="13" class="card"/><rect x="846" y="278" width="265" height="88" rx="13" class="card"/><rect x="1127" y="278" width="279" height="88" rx="13" class="card"/></g>
+  <circle cx="314" cy="322" r="18" fill="#EAF0FB"/><path d="M306 322h16m-12-5h8m-8 10h8" stroke="#6975D8" stroke-width="1.6" stroke-linecap="round"/><text x="346" y="309" class="sans muted tiny">全部网站</text><text x="346" y="338" class="sans text" font-size="23" font-weight="700">03</text><text x="484" y="333" class="sans" fill="#279B7D" font-size="10">反向代理</text>
+  <circle cx="595" cy="322" r="18" fill="#E7F7F0"/><path d="m588 322 5 5 9-10" stroke="#27B98F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="627" y="309" class="sans muted tiny">已启用</text><text x="627" y="338" class="sans text" font-size="23" font-weight="700">02</text><text x="766" y="333" class="sans" fill="#279B7D" font-size="10">配置已应用</text>
+  <circle cx="876" cy="322" r="18" fill="#F0F2F1"/><path d="M869 322h14M876 315v14" stroke="#879691" stroke-width="1.6" stroke-linecap="round"/><text x="908" y="309" class="sans muted tiny">已停用</text><text x="908" y="338" class="sans text" font-size="23" font-weight="700">01</text><text x="1045" y="333" class="sans muted" font-size="10">等待启用</text>
+  <circle cx="1157" cy="322" r="18" fill="#FFF3E5"/><path d="M1157 315v8m0 5v.2" stroke="#D59444" stroke-width="1.8" stroke-linecap="round"/><text x="1189" y="309" class="sans muted tiny">配置异常</text><text x="1189" y="338" class="sans text" font-size="23" font-weight="700">00</text><text x="1321" y="333" class="sans muted" font-size="10">Nginx 配置正常</text>
+
+  <!-- Search / filter toolbar -->
+  <g filter="url(#shadow)"><rect x="284" y="390" width="1122" height="62" rx="11" class="card"/></g>
+  <rect x="308" y="407" width="330" height="28" rx="7" fill="#F5F8F6"/><circle cx="322" cy="420" r="6" stroke="#9AA9A5" stroke-width="1.4"/><path d="m327 425 5 5" stroke="#9AA9A5" stroke-width="1.4" stroke-linecap="round"/><text x="346" y="425" class="sans" fill="#9AA9A5" font-size="11">搜索域名或代理目标</text>
+  <rect x="696" y="405" width="65" height="31" rx="7" fill="#EAF7F1"/><text x="713" y="425" class="sans" fill="#228365" font-size="11" font-weight="600">全部 03</text><text x="786" y="425" class="sans muted" font-size="11">已启用 02</text><text x="882" y="425" class="sans muted" font-size="11">已停用 01</text><text x="978" y="425" class="sans muted" font-size="11">异常 00</text>
+  <rect x="1242" y="407" width="140" height="28" rx="7" fill="#F5F8F6"/><text x="1257" y="425" class="sans" fill="#526662" font-size="10">最近更新　⌄</text>
+
+  <!-- Website list -->
+  <g filter="url(#shadow)"><rect x="284" y="476" width="1122" height="434" rx="14" class="card"/></g>
+  <text x="308" y="513" class="sans text" font-size="16" font-weight="700">网站列表</text><text x="308" y="534" class="sans muted tiny">共 3 个网站 · 配置变更会先执行 nginx -t，再 reload 应用</text>
+  <line x1="308" y1="555" x2="1382" y2="555" class="line"/>
+  <g class="sans muted tiny"><text x="332" y="582">域名</text><text x="650" y="582">代理目标</text><text x="935" y="582">状态</text><text x="1094" y="582">最近更新</text><text x="1250" y="582">操作</text></g>
+
+  <!-- Website row 1 -->
+  <rect x="308" y="598" width="1074" height="72" rx="9" fill="#F8FAF9"/><circle cx="338" cy="634" r="17" fill="#E7F7F0"/><path d="M331 634h14m-10-5h6m-6 10h8" stroke="#299B7D" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="370" y="630" class="sans text small" font-weight="700">app.example.com</text><text x="370" y="649" class="sans muted" font-size="10">反向代理 · site_01</text>
+  <text x="650" y="630" class="sans text small">http://127.0.0.1:3000</text><text x="650" y="649" class="sans muted" font-size="10">HTTP :80 · 上游服务</text>
+  <rect x="935" y="622" width="61" height="20" rx="10" fill="#E7F7F0"/><circle cx="947" cy="632" r="3" fill="#27B98F"/><text x="956" y="636" class="sans" fill="#228365" font-size="9" font-weight="600">已启用</text>
+  <text x="1094" y="630" class="sans muted tiny">刚刚</text><text x="1094" y="648" class="sans" fill="#279B7D" font-size="10">配置已应用</text><text x="1240" y="638" class="sans" fill="#228365" font-size="10" font-weight="600">管理　·　停用</text><text x="1340" y="638" class="sans" fill="#B45F58" font-size="10" font-weight="600">删除</text>
+
+  <line x1="308" y1="684" x2="1382" y2="684" class="line"/>
+  <!-- Website row 2 -->
+  <circle cx="338" cy="720" r="17" fill="#E7F7F0"/><path d="M331 720h14m-10-5h6m-6 10h8" stroke="#299B7D" stroke-width="1.5" stroke-linecap="round"/>
+  <text x="370" y="716" class="sans text small" font-weight="700">admin.example.com</text><text x="370" y="735" class="sans muted" font-size="10">反向代理 · site_02</text>
+  <text x="650" y="716" class="sans text small">http://127.0.0.1:8080</text><text x="650" y="735" class="sans muted" font-size="10">HTTP :80 · 上游服务</text>
+  <rect x="935" y="708" width="61" height="20" rx="10" fill="#F0F2F1"/><circle cx="947" cy="718" r="3" fill="#9AA8A4"/><text x="956" y="722" class="sans" fill="#879691" font-size="9" font-weight="600">已停用</text>
+  <text x="1094" y="716" class="sans muted tiny">12 分钟前</text><text x="1094" y="734" class="sans muted" font-size="10">等待启用</text><text x="1240" y="724" class="sans" fill="#228365" font-size="10" font-weight="600">管理　·　启用</text><text x="1340" y="724" class="sans" fill="#B45F58" font-size="10" font-weight="600">删除</text>
+
+  <line x1="308" y1="770" x2="1382" y2="770" class="line"/>
+  <!-- Website row 3 -->
+  <circle cx="338" cy="806" r="17" fill="#FFF3E5"/><path d="M338 799v8m0 5v.2" stroke="#D59444" stroke-width="1.7" stroke-linecap="round"/>
+  <text x="370" y="802" class="sans text small" font-weight="700">api.example.com</text><text x="370" y="821" class="sans muted" font-size="10">反向代理 · site_03</text>
+  <text x="650" y="802" class="sans text small">https://internal-api:8443</text><text x="650" y="821" class="sans muted" font-size="10">HTTP :80 · 上游服务</text>
+  <rect x="935" y="794" width="61" height="20" rx="10" fill="#FFF3E5"/><circle cx="947" cy="804" r="3" fill="#D59444"/><text x="956" y="808" class="sans" fill="#B77B34" font-size="9" font-weight="600">异常</text>
+  <text x="1094" y="802" class="sans muted tiny">昨天 18:24</text><text x="1094" y="820" class="sans" fill="#B77B34" font-size="10">配置测试失败</text><text x="1232" y="810" class="sans" fill="#228365" font-size="10" font-weight="600">管理　·　重新应用</text><text x="1340" y="810" class="sans" fill="#B45F58" font-size="10" font-weight="600">删除</text>
+
+  <line x1="308" y1="850" x2="1382" y2="850" class="line"/><text x="308" y="881" class="sans muted tiny">共 3 个网站</text><text x="1382" y="881" text-anchor="end" class="sans muted tiny">配置变更均记录在操作审计中。</text>
+
+  <text x="284" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · 网站</text><text x="1406" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">当前节点仅支持 Nginx 反向代理。</text>
+</svg>
