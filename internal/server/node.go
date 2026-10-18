@@ -3,10 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
+	"strings"
 
 	"host-hive/internal/storage"
 	"host-hive/internal/system"
+	"host-hive/pkg/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -80,9 +84,116 @@ func (s *Server) GetNode(c *gin.Context) {
 	c.JSON(http.StatusOK, node)
 }
 
+type nginxInstallRequest struct {
+	Method    string `json:"method"`
+	Confirmed bool   `json:"confirmed"`
+}
+
+// InstallNginx runs an explicitly confirmed package-manager install on the local host only.
+func (s *Server) InstallNginx(c *gin.Context) {
+	if !isLoopbackRequest(c.Request.RemoteAddr) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 安装仅允许通过本机回环地址访问控制台"})
+		return
+	}
+	if c.Param("id") != localNodeID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在或不支持本机安装"})
+		return
+	}
+
+	var request nginxInstallRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+		return
+	}
+	if !request.Confirmed {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请先确认安装操作"})
+		return
+	}
+	if request.Method != types.NginxInstallMethodPackageManager {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "此安装方式暂未开放"})
+		return
+	}
+
+	s.nginxInstall.Lock()
+	defer s.nginxInstall.Unlock()
+
+	// Refresh before checking capability and installation state to avoid acting on a stale snapshot.
+	if err := s.refreshLocalNode(c.Request.Context()); err != nil {
+		s.logger.Error("refresh local node before Nginx install", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+		return
+	}
+	node, err := s.store.GetNode(c.Request.Context(), localNodeID)
+	if err != nil {
+		s.logger.Error("read local node before Nginx install", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+		return
+	}
+	if node.Nginx.Installed {
+		c.JSON(http.StatusConflict, gin.H{"error": "Nginx 已安装"})
+		return
+	}
+	if !containsString(node.Nginx.InstallMethods, request.Method) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "当前系统不支持包管理器安装"})
+		return
+	}
+
+	install := s.installNginx
+	if install == nil {
+		install = system.InstallNginx
+	}
+	if err := install(c.Request.Context(), request.Method); err != nil {
+		s.logger.Warn("Nginx package installation failed", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("安装失败：%v", err)})
+		return
+	}
+
+	if err := s.refreshLocalNode(c.Request.Context()); err != nil {
+		s.logger.Error("refresh local node after Nginx install", "error", err)
+		c.JSON(http.StatusOK, gin.H{
+			"message": "安装命令已成功执行，但无法刷新本机状态，请重新加载页面确认。Host Hive 未主动启动服务。",
+			"nginx":   types.Nginx{Installed: true, InstallMethods: node.Nginx.InstallMethods},
+		})
+		return
+	}
+	node, err = s.store.GetNode(c.Request.Context(), localNodeID)
+	if err != nil {
+		s.logger.Error("read local node after Nginx install", "error", err)
+		c.JSON(http.StatusOK, gin.H{"message": "安装命令已成功执行，请重新加载页面确认 Nginx 状态。Host Hive 未主动启动服务。"})
+		return
+	}
+	message := "Nginx 安装命令已成功执行，但未检测到 nginx 可执行文件，请检查 PATH。Host Hive 未主动启动服务。"
+	if node.Nginx.Installed {
+		message = "Nginx 安装完成。Host Hive 未主动启用或启动服务。"
+	}
+	c.JSON(http.StatusOK, gin.H{"message": message, "nginx": node.Nginx})
+}
+
+func isLoopbackRequest(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
 // refreshLocalNode 采集本机信息并写入数据库。
 func (s *Server) refreshLocalNode(ctx context.Context) error {
-	node, err := system.LocalNode()
+	collect := s.localNode
+	if collect == nil {
+		collect = system.LocalNode
+	}
+	node, err := collect()
 	if err != nil {
 		return err
 	}

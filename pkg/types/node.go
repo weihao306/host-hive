@@ -17,9 +17,12 @@ type Node struct {
 
 // Nginx describes Nginx availability on a node.
 type Nginx struct {
-	Installed bool   `json:"installed"`
-	Version   string `json:"version,omitempty"`
+	Installed      bool     `json:"installed"`
+	Version        string   `json:"version,omitempty"`
+	InstallMethods []string `json:"install_methods"`
 }
+
+const NginxInstallMethodPackageManager = "package_manager"
 
 // Metrics 表示某一时刻的资源快照。内存和磁盘数值的单位为字节；CPUCount
 // 表示当前进程可见的逻辑 CPU 数量；LoadAverage 为 1、5、15 分钟平均负载；

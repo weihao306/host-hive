@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"host-hive/internal/storage"
+	"host-hive/internal/system"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,8 +19,11 @@ import (
 const sampleInterval = 30 * time.Second
 
 type Server struct {
-	store  *storage.Store
-	logger *slog.Logger
+	store        *storage.Store
+	logger       *slog.Logger
+	nginxInstall sync.Mutex
+	installNginx func(context.Context, string) error
+	localNode    func() (system.Node, error)
 }
 
 // Embed the entire web tree, including assets in nested directories.
@@ -145,4 +149,5 @@ func registerAPIRoutes(r *gin.Engine, s *Server) {
 	node.GET("/", s.ListNodes)
 	api.GET("/nodes", s.ListNodes)
 	api.GET("/nodes/:id", s.GetNode)
+	api.POST("/nodes/:id/nginx/install", s.InstallNginx)
 }

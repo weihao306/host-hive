@@ -37,6 +37,25 @@
         <div><p class="eyebrow">WEB SERVER</p><h2 id="nginx-state">正在检测 Nginx</h2><p id="nginx-detail">读取当前节点的 Nginx 安装状态。</p></div>
         <span class="status-badge" id="nginx-badge">检测中</span>
       </section>
+      <section class="nginx-installer" id="nginx-installer" hidden>
+        <h2>安装 Nginx</h2>
+        <p class="installer-note">安装操作会在控制中心所在的本机执行，只允许通过本机回环地址访问控制台，并需要 root 权限或免密 sudo。Host Hive 不会主动启用或启动 Nginx 服务。</p>
+        <div class="install-methods">
+          <article class="install-method" id="method-package">
+            <div><p class="eyebrow">快速安装</p><h3>包管理器安装</h3><p id="package-detail">使用系统包管理器安装 Nginx。</p></div>
+            <button type="button" class="install-button" id="install-package" disabled>安装 Nginx</button>
+          </article>
+          <article class="install-method unavailable" aria-disabled="true">
+            <div><p class="eyebrow">自定义构建</p><h3>编译安装</h3><p>暂未开放</p></div>
+            <button type="button" class="install-button" disabled>暂不可用</button>
+          </article>
+          <article class="install-method unavailable" aria-disabled="true">
+            <div><p class="eyebrow">容器部署</p><h3>Docker 安装</h3><p>暂未开放</p></div>
+            <button type="button" class="install-button" disabled>暂不可用</button>
+          </article>
+        </div>
+        <p class="installer-message" id="installer-message" role="status" hidden></p>
+      </section>
       <section class="website-empty"><h2>网站配置</h2><p>网站管理功能尚未开放。</p></section>
       <footer>Host Hive <span>·</span> 节点控制台 <span>·</span> 网站</footer>
     </section>

@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"host-hive/pkg/types"
@@ -21,6 +25,7 @@ func localTestNode() types.Node {
 		OS:             "Linux",
 		Arch:           "amd64",
 		Capabilities:   []string{"metrics"},
+		Nginx:          types.Nginx{InstallMethods: []string{}},
 		Metrics: types.Metrics{
 			CPUCount:      4,
 			LoadAverage:   []float64{0.1, 0.2, 0.3},
@@ -123,4 +128,138 @@ func TestGetNode(t *testing.T) {
 			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusNotFound, response.Body)
 		}
 	})
+}
+
+func TestInstallNginx(t *testing.T) {
+	s := newTestServer(t)
+	installCalls := 0
+	s.localNode = func() (types.Node, error) {
+		node := localTestNode()
+		node.Nginx.InstallMethods = []string{types.NginxInstallMethodPackageManager}
+		node.Nginx.Installed = installCalls > 0
+		if node.Nginx.Installed {
+			node.Nginx.Version = "1.26.2"
+		}
+		return node, nil
+	}
+	s.installNginx = func(_ context.Context, method string) error {
+		if method != types.NginxInstallMethodPackageManager {
+			t.Errorf("install method = %q, want package_manager", method)
+		}
+		installCalls++
+		return nil
+	}
+	router := gin.New()
+	registerAPIRoutes(router, s)
+
+	t.Run("remote node is rejected", func(t *testing.T) {
+		response := postJSON(router, "/api/nodes/remote-01/nginx/install", `{"method":"package_manager","confirmed":true}`)
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
+		}
+	})
+
+	t.Run("non-loopback request is rejected", func(t *testing.T) {
+		response := postJSONFrom(router, "/api/nodes/local/nginx/install", `{"method":"package_manager","confirmed":true}`, "192.0.2.10:12345")
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusForbidden, response.Body)
+		}
+		if installCalls != 0 {
+			t.Fatalf("install calls = %d, want 0", installCalls)
+		}
+	})
+
+	t.Run("confirmation is required", func(t *testing.T) {
+		response := postJSON(router, "/api/nodes/local/nginx/install", `{"method":"package_manager"}`)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusBadRequest, response.Body)
+		}
+		if installCalls != 0 {
+			t.Fatalf("install calls = %d, want 0", installCalls)
+		}
+	})
+
+	t.Run("unsupported methods are rejected", func(t *testing.T) {
+		response := postJSON(router, "/api/nodes/local/nginx/install", `{"method":"docker","confirmed":true}`)
+		if response.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want %d", response.Code, http.StatusUnprocessableEntity)
+		}
+		if installCalls != 0 {
+			t.Fatalf("install calls = %d, want 0", installCalls)
+		}
+	})
+
+	t.Run("unsupported systems are rejected", func(t *testing.T) {
+		unsupportedServer := newTestServer(t)
+		unsupportedServer.localNode = func() (types.Node, error) { return localTestNode(), nil }
+		unsupportedServer.installNginx = func(context.Context, string) error {
+			t.Fatal("installer should not run on an unsupported system")
+			return nil
+		}
+		unsupportedRouter := gin.New()
+		registerAPIRoutes(unsupportedRouter, unsupportedServer)
+		response := postJSON(unsupportedRouter, "/api/nodes/local/nginx/install", `{"method":"package_manager","confirmed":true}`)
+		if response.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusUnprocessableEntity, response.Body)
+		}
+	})
+
+	t.Run("installs and returns refreshed state", func(t *testing.T) {
+		response := postJSON(router, "/api/nodes/local/nginx/install", `{"method":"package_manager","confirmed":true}`)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+		}
+		var body struct {
+			Message string      `json:"message"`
+			Nginx   types.Nginx `json:"nginx"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if !body.Nginx.Installed || body.Nginx.Version != "1.26.2" || !strings.Contains(body.Message, "未主动启用或启动") {
+			t.Fatalf("response = %#v, want installed state and service note", body)
+		}
+		if installCalls != 1 {
+			t.Fatalf("install calls = %d, want 1", installCalls)
+		}
+	})
+
+	t.Run("does not reinstall installed Nginx", func(t *testing.T) {
+		response := postJSON(router, "/api/nodes/local/nginx/install", `{"method":"package_manager","confirmed":true}`)
+		if response.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusConflict, response.Body)
+		}
+		if installCalls != 1 {
+			t.Fatalf("install calls = %d, want 1", installCalls)
+		}
+	})
+
+	t.Run("reports installer error", func(t *testing.T) {
+		failedServer := newTestServer(t)
+		failedServer.localNode = func() (types.Node, error) {
+			node := localTestNode()
+			node.Nginx.InstallMethods = []string{types.NginxInstallMethodPackageManager}
+			return node, nil
+		}
+		failedServer.installNginx = func(context.Context, string) error { return errors.New("package manager failed") }
+		failedRouter := gin.New()
+		registerAPIRoutes(failedRouter, failedServer)
+		response := postJSON(failedRouter, "/api/nodes/local/nginx/install", `{"method":"package_manager","confirmed":true}`)
+		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "package manager failed") {
+			t.Fatalf("response = %d %s, want installer error", response.Code, response.Body)
+		}
+	})
+}
+
+func postJSON(handler http.Handler, path, body string) *httptest.ResponseRecorder {
+	return postJSONFrom(handler, path, body, "127.0.0.1:12345")
+}
+
+func postJSONFrom(handler http.Handler, path, body, remoteAddr string) *httptest.ResponseRecorder {
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.RemoteAddr = remoteAddr
+	handler.ServeHTTP(response, request)
+	return response
 }

@@ -24,6 +24,7 @@ func testNode() types.Node {
 		OS:             "Fedora Linux",
 		Arch:           "amd64",
 		Capabilities:   []string{"metrics", "websites"},
+		Nginx:          types.Nginx{InstallMethods: []string{}},
 		Metrics: types.Metrics{
 			CPUCount:      8,
 			LoadAverage:   []float64{0.25, 0.5, 0.75},
@@ -102,6 +103,27 @@ func TestSaveNodeUpdatesExistingNode(t *testing.T) {
 	}
 	if nodes[0].Name != "重命名节点" || nodes[0].Metrics.CPUCount != 16 {
 		t.Fatalf("updated node = %#v", nodes[0])
+	}
+}
+
+func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
+	store, _ := openTestStore(t)
+	node := testNode()
+	node.Nginx = types.Nginx{
+		Installed:      true,
+		Version:        "1.26.2",
+		InstallMethods: []string{types.NginxInstallMethodPackageManager},
+	}
+	if err := store.SaveNode(context.Background(), node); err != nil {
+		t.Fatalf("save node: %v", err)
+	}
+
+	got, err := store.GetNode(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("get node: %v", err)
+	}
+	if !reflect.DeepEqual(got.Nginx, node.Nginx) {
+		t.Fatalf("Nginx = %#v, want %#v", got.Nginx, node.Nginx)
 	}
 }
 

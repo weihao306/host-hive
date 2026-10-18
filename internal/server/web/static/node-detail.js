@@ -40,6 +40,7 @@ function paintNode(node) {
   const websitesURL = `/nodes/${encodeURIComponent(node.id || pathNodeID)}/websites`;
   $('websites-nav').href = websitesURL;
   $('websites-link').href = websitesURL;
+  $('website-action').href = websitesURL;
   const loads = Array.isArray(metrics.load_average) ? metrics.load_average : [];
   const cores = Number.isFinite(metrics.cpu_count) ? metrics.cpu_count : 0;
   const load1 = Number.isFinite(loads[0]) ? loads[0] : null;
@@ -63,11 +64,11 @@ function paintNode(node) {
   if (nginx.installed) {
     $('nginx-state').textContent = 'Nginx 已安装';
     $('nginx-detail').textContent = nginx.version ? `版本 ${nginx.version} · 网站管理功能尚未开放。` : '已找到 nginx 可执行文件，版本信息不可用。';
-    $('website-action').textContent = '已安装';
+    $('website-action').textContent = '查看状态';
   } else {
     $('nginx-state').textContent = '未检测到 Nginx';
-    $('nginx-detail').textContent = '当前节点未找到 nginx 可执行文件。';
-    $('website-action').textContent = '未安装';
+    $('nginx-detail').textContent = '当前节点未找到 nginx 可执行文件，可查看可用的安装方式。';
+    $('website-action').textContent = '安装选项';
   }
 
   const memoryTotal = Number(metrics.memory_total_bytes);

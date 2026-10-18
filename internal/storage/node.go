@@ -18,17 +18,20 @@ var ErrNodeNotFound = errors.New("node not found")
 // Node 是节点元数据的持久化模型。易变资源指标单独存放在 NodeMetric 中，
 // 这样刷新指标时不会改写节点的创建时间和配置信息。
 type Node struct {
-	ID             string      `gorm:"primaryKey;size:64"`
-	Name           string      `gorm:"not null"`
-	Hostname       string      `gorm:"not null"`
-	ConnectionType string      `gorm:"column:connection_type;not null"`
-	Status         string      `gorm:"not null"`
-	OS             string      `gorm:"column:os;not null"`
-	Arch           string      `gorm:"not null"`
-	Capabilities   []string    `gorm:"serializer:json;type:text;not null"`
-	CreatedAt      Timestamp   `gorm:"type:text;not null"`
-	UpdatedAt      Timestamp   `gorm:"type:text;not null"`
-	Metric         *NodeMetric `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE"`
+	ID                  string      `gorm:"primaryKey;size:64"`
+	Name                string      `gorm:"not null"`
+	Hostname            string      `gorm:"not null"`
+	ConnectionType      string      `gorm:"column:connection_type;not null"`
+	Status              string      `gorm:"not null"`
+	OS                  string      `gorm:"column:os;not null"`
+	Arch                string      `gorm:"not null"`
+	Capabilities        []string    `gorm:"serializer:json;type:text;not null"`
+	NginxInstalled      bool        `gorm:"column:nginx_installed;not null;default:false"`
+	NginxVersion        string      `gorm:"column:nginx_version;not null;default:''"`
+	NginxInstallMethods []string    `gorm:"column:nginx_install_methods;serializer:json;type:text;not null;default:'[]'"`
+	CreatedAt           Timestamp   `gorm:"type:text;not null"`
+	UpdatedAt           Timestamp   `gorm:"type:text;not null"`
+	Metric              *NodeMetric `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
 // NodeMetric 保存节点最近一次采集到的资源快照。
@@ -49,16 +52,19 @@ type NodeMetric struct {
 func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 	now := Timestamp{Time: time.Now().UTC()}
 	record := Node{
-		ID:             node.ID,
-		Name:           node.Name,
-		Hostname:       node.Hostname,
-		ConnectionType: node.ConnectionType,
-		Status:         node.Status,
-		OS:             node.OS,
-		Arch:           node.Arch,
-		Capabilities:   nonNilStrings(node.Capabilities),
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:                  node.ID,
+		Name:                node.Name,
+		Hostname:            node.Hostname,
+		ConnectionType:      node.ConnectionType,
+		Status:              node.Status,
+		OS:                  node.OS,
+		Arch:                node.Arch,
+		Capabilities:        nonNilStrings(node.Capabilities),
+		NginxInstalled:      node.Nginx.Installed,
+		NginxVersion:        node.Nginx.Version,
+		NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods),
+		CreatedAt:           now,
+		UpdatedAt:           now,
 	}
 	metric := NodeMetric{
 		NodeID:           node.ID,
@@ -77,7 +83,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"name", "hostname", "connection_type", "status",
-				"os", "arch", "capabilities", "updated_at",
+				"os", "arch", "capabilities", "nginx_installed",
+				"nginx_version", "nginx_install_methods", "updated_at",
 			}),
 		}).Create(&record).Error
 		if err != nil {
@@ -143,6 +150,11 @@ func (n Node) toTypes() types.Node {
 		OS:             n.OS,
 		Arch:           n.Arch,
 		Capabilities:   nonNilStrings(n.Capabilities),
+		Nginx: types.Nginx{
+			Installed:      n.NginxInstalled,
+			Version:        n.NginxVersion,
+			InstallMethods: nonNilStrings(n.NginxInstallMethods),
+		},
 	}
 	if n.Metric != nil {
 		node.Metrics = types.Metrics{

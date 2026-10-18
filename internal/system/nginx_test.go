@@ -3,8 +3,12 @@
 package system
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +33,114 @@ func TestDetectNginxNotInstalled(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if got := detectNginx(); got.Installed || got.Version != "" {
 		t.Fatalf("detectNginx() = %#v, want not installed", got)
+	}
+}
+
+func TestPackageManagerForOS(t *testing.T) {
+	tests := []struct {
+		name   string
+		id     string
+		idLike string
+		paths  map[string]string
+		want   packageManager
+		wantOK bool
+	}{
+		{name: "Fedora dnf", id: "fedora", paths: map[string]string{"dnf": "/usr/bin/dnf"}, want: packageManager{name: "dnf", path: "/usr/bin/dnf"}, wantOK: true},
+		{name: "RHEL yum fallback", id: "rhel", paths: map[string]string{"yum": "/usr/bin/yum"}, want: packageManager{name: "yum", path: "/usr/bin/yum"}, wantOK: true},
+		{name: "CentOS Stream dnf", id: "centos", idLike: "rhel", paths: map[string]string{"dnf": "/usr/bin/dnf"}, want: packageManager{name: "dnf", path: "/usr/bin/dnf"}, wantOK: true},
+		{name: "RedHat derivative from ID_LIKE", id: "custom", idLike: "fedora rhel", paths: map[string]string{"dnf": "/usr/bin/dnf"}, want: packageManager{name: "dnf", path: "/usr/bin/dnf"}, wantOK: true},
+		{name: "Debian is unsupported", id: "debian", paths: map[string]string{"apt-get": "/usr/bin/apt-get"}},
+		{name: "missing package manager", id: "centos"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := packageManagerForOS(tt.id, tt.idLike, func(name string) (string, error) {
+				if path, exists := tt.paths[name]; exists {
+					return path, nil
+				}
+				return "", errors.New("not found")
+			})
+			if ok != tt.wantOK || got != tt.want {
+				t.Fatalf("packageManagerForOS() = %#v, %v; want %#v, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestRunPackageManagerInstall(t *testing.T) {
+	t.Run("root runs package manager directly", func(t *testing.T) {
+		var gotCommand string
+		var gotArgs []string
+		run := func(_ context.Context, command string, args ...string) ([]byte, error) {
+			gotCommand, gotArgs = command, args
+			return nil, nil
+		}
+		manager := packageManager{name: "dnf", path: "/usr/bin/dnf"}
+		if err := runPackageManagerInstall(context.Background(), manager, 0, nil, run); err != nil {
+			t.Fatalf("runPackageManagerInstall() error = %v", err)
+		}
+		if gotCommand != "/usr/bin/dnf" || !reflect.DeepEqual(gotArgs, []string{"install", "-y", "nginx"}) {
+			t.Fatalf("command = %q %#v, want dnf install -y nginx", gotCommand, gotArgs)
+		}
+	})
+
+	t.Run("non-root uses non-interactive sudo", func(t *testing.T) {
+		var gotCommand string
+		var gotArgs []string
+		lookPath := func(name string) (string, error) {
+			if name == "sudo" {
+				return "/usr/bin/sudo", nil
+			}
+			return "", errors.New("not found")
+		}
+		run := func(_ context.Context, command string, args ...string) ([]byte, error) {
+			gotCommand, gotArgs = command, args
+			return nil, nil
+		}
+		manager := packageManager{name: "yum", path: "/usr/bin/yum"}
+		if err := runPackageManagerInstall(context.Background(), manager, 1000, lookPath, run); err != nil {
+			t.Fatalf("runPackageManagerInstall() error = %v", err)
+		}
+		if gotCommand != "/usr/bin/sudo" || !reflect.DeepEqual(gotArgs, []string{"-n", "/usr/bin/yum", "install", "-y", "nginx"}) {
+			t.Fatalf("command = %q %#v, want sudo -n yum install -y nginx", gotCommand, gotArgs)
+		}
+	})
+
+	t.Run("non-root without sudo returns useful error", func(t *testing.T) {
+		err := runPackageManagerInstall(context.Background(), packageManager{name: "dnf", path: "/usr/bin/dnf"}, 1000,
+			func(string) (string, error) { return "", errors.New("not found") },
+			func(context.Context, string, ...string) ([]byte, error) {
+				t.Fatal("command should not run")
+				return nil, nil
+			})
+		if err == nil {
+			t.Fatal("runPackageManagerInstall() error = nil, want missing sudo error")
+		}
+	})
+
+	t.Run("includes package manager output on failure", func(t *testing.T) {
+		wantErr := errors.New("exit status 1")
+		err := runPackageManagerInstall(context.Background(), packageManager{name: "dnf", path: "/usr/bin/dnf"}, 0, nil,
+			func(context.Context, string, ...string) ([]byte, error) {
+				return []byte("repository unavailable"), wantErr
+			})
+		if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), "repository unavailable") {
+			t.Fatalf("runPackageManagerInstall() error = %v, want wrapped error and command output", err)
+		}
+	})
+}
+
+func TestReadOSRelease(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "os-release")
+	if err := os.WriteFile(path, []byte("ID=rocky\nID_LIKE=\"rhel centos fedora\"\nPRETTY_NAME=\"Rocky Linux 9.4 (Blue Onyx)\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readOSRelease(path)
+	if err != nil {
+		t.Fatalf("readOSRelease() error = %v", err)
+	}
+	if got["ID"] != "rocky" || got["ID_LIKE"] != "rhel centos fedora" || got["PRETTY_NAME"] != "Rocky Linux 9.4 (Blue Onyx)" {
+		t.Fatalf("readOSRelease() = %#v", got)
 	}
 }

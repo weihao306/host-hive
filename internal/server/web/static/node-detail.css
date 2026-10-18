@@ -783,18 +783,17 @@ h1 {
 
 .panel-action {
     padding: 9px 13px;
+    display: inline-flex;
+    align-items: center;
     border: 0;
     border-radius: 7px;
     background: #eaf7f1;
     color: #228365;
     font: inherit;
     font-size: 10px;
-    font-weight: 600
-}
-
-.panel-action:disabled {
-    cursor: default;
-    opacity: 1
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap
 }
 
 .empty-state {

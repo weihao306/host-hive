@@ -71,12 +71,13 @@ func LocalNode() (Node, error) {
 }
 
 func detectNginx() types.Nginx {
+	result := types.Nginx{InstallMethods: nginxInstallMethods()}
 	path, err := exec.LookPath("nginx")
 	if err != nil {
-		return types.Nginx{}
+		return result
 	}
 
-	result := types.Nginx{Installed: true}
+	result.Installed = true
 	output, err := exec.Command(path, "-v").CombinedOutput()
 	if err == nil {
 		if match := nginxVersionPattern.FindStringSubmatch(string(output)); len(match) == 2 {
@@ -122,20 +123,12 @@ func readUptime() (uint64, error) {
 }
 
 func readOSName() string {
-	file, err := os.Open("/etc/os-release")
+	values, err := readOSRelease("/etc/os-release")
 	if err != nil {
 		return runtime.GOOS
 	}
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "PRETTY_NAME=") {
-			return strings.Trim(strings.TrimPrefix(line, "PRETTY_NAME="), `"`)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return runtime.GOOS
+	if name := values["PRETTY_NAME"]; name != "" {
+		return name
 	}
 	return runtime.GOOS
 }

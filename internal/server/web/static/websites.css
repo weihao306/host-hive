@@ -1,3 +1,4 @@
+:root{--line:#e8efec;--muted:#82928f}
 .website-status{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .website-status h2,.website-empty h2{margin:0;font-size:20px}
 .website-status p:not(.eyebrow),.website-empty p{margin:8px 0 0;color:var(--muted)}
@@ -5,3 +6,23 @@
 .status-badge{padding:5px 10px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:13px;white-space:nowrap}
 .status-badge.installed{color:#16794a;border-color:#a9d8bd}
 .website-empty{padding:28px 0;border-bottom:1px solid var(--line)}
+.nginx-installer{padding:28px 0;border-bottom:1px solid var(--line)}
+.nginx-installer>h2{margin:0;font-size:20px}
+.installer-note{margin:8px 0 20px;color:var(--muted);font-size:13px;line-height:1.7}
+.install-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.install-method{min-height:172px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;border:1px solid var(--line);border-radius:10px;background:var(--surface,transparent)}
+.install-method .eyebrow{margin:0 0 7px;color:var(--muted);font-size:10px}
+.install-method h3{margin:0;font-size:15px}
+.install-method p:not(.eyebrow){margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.install-method.unavailable{opacity:.62}
+.install-button{align-self:flex-start;padding:9px 13px;border:0;border-radius:7px;background:#173e37;color:#f4fffc;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.install-button:hover:not(:disabled){background:#1d4d44}
+.install-button:disabled{background:#e8eeeb;color:#82928f;cursor:not-allowed}
+.installer-message{margin:16px 0 0;padding:11px 14px;border:1px solid #c6ddd5;border-radius:8px;background:#f1f8f5;color:#356b5a;font-size:12px;line-height:1.6}
+.installer-message.error-message{border-color:#f0d2cc;background:#fff1ef;color:#a54c3c}
+html[data-theme="dark"] .install-method{background:#1a2522;border-color:#2c3a36}
+html[data-theme="dark"]{--line:#2c3a36;--muted:#9aaba5}
+html[data-theme="dark"] .install-button:disabled{background:#303b37;color:#9aaba5}
+html[data-theme="dark"] .installer-message{border-color:#315747;background:#20352d;color:#9ce1c2}
+html[data-theme="dark"] .installer-message.error-message{border-color:#633b33;background:#382522;color:#f0aaa0}
+@media(max-width:900px){.install-methods{grid-template-columns:1fr}}
