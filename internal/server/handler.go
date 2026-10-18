@@ -123,6 +123,9 @@ func registerStaticRoutes(r *gin.Engine) error {
 	r.GET("/", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
 	})
+	r.GET("/favicon.ico", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
 	r.GET("/nodes", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", nodesHTML)
 	})

@@ -76,6 +76,14 @@ func TestHealthzReturnsDashboardShape(t *testing.T) {
 	}
 }
 
+func TestFaviconReturnsNoContent(t *testing.T) {
+	response := serveGet(t, newTestRouter(t), "/favicon.ico")
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusNoContent)
+	}
+}
+
 func TestWebPagesAreServed(t *testing.T) {
 	router := newTestRouter(t)
 
