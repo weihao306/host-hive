@@ -71,6 +71,8 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 go test ./...
 ```
 
+Docker 容器化验证（包括 RedHat 系 Nginx 包安装）见[验证流程](docs/verification.md)。该流程仅用于测试，不需要为 Docker 验证增加应用代码依赖。
+
 ## 许可证
 
 本项目使用 [AGPL License](LICENSE)。
