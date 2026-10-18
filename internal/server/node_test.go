@@ -3,30 +3,54 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+	"reflect"
 	"testing"
+
+	"host-hive/pkg/types"
 
 	"github.com/gin-gonic/gin"
 )
 
+func localTestNode() types.Node {
+	return types.Node{
+		ID:             "local",
+		Name:           "local-test",
+		Hostname:       "local-test",
+		ConnectionType: "local",
+		Status:         "online",
+		OS:             "Linux",
+		Arch:           "amd64",
+		Capabilities:   []string{"metrics"},
+		Metrics: types.Metrics{
+			CPUCount:      4,
+			LoadAverage:   []float64{0.1, 0.2, 0.3},
+			UptimeSeconds: 120,
+			MemoryTotal:   1024,
+			MemoryUsed:    512,
+			DiskTotal:     2048,
+			DiskUsed:      1024,
+		},
+	}
+}
+
+func seedNode(t *testing.T, s *Server, node types.Node) {
+	t.Helper()
+
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
+}
+
 func TestMetricsReturnsNodeArray(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+	s := newTestServer(t)
 	router := gin.New()
-	router.GET("/api/node/metrics", (&Server{}).Metrics)
+	router.GET("/api/node/metrics", s.Metrics)
 
-	response := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/api/node/metrics", nil)
-	router.ServeHTTP(response, request)
-
+	response := serveGet(t, router, "/api/node/metrics")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
 	}
-	var nodes []struct {
-		ID      string `json:"id"`
-		Metrics struct {
-			CPUCount int `json:"cpu_count"`
-		} `json:"metrics"`
-	}
+	var nodes []types.Node
 	if err := json.Unmarshal(response.Body.Bytes(), &nodes); err != nil {
 		t.Fatalf("response is not a JSON node array: %v; body: %s", err, response.Body)
 	}
@@ -39,4 +63,64 @@ func TestMetricsReturnsNodeArray(t *testing.T) {
 	if nodes[0].Metrics.CPUCount <= 0 {
 		t.Errorf("cpu_count = %d, want a positive value", nodes[0].Metrics.CPUCount)
 	}
+
+	// The metrics endpoint should persist the sample, not just render it.
+	stored, err := s.store.GetNode(t.Context(), "local")
+	if err != nil {
+		t.Fatalf("read persisted local node: %v", err)
+	}
+	if stored.Metrics.CPUCount != nodes[0].Metrics.CPUCount {
+		t.Errorf("persisted cpu_count = %d, want %d", stored.Metrics.CPUCount, nodes[0].Metrics.CPUCount)
+	}
+}
+
+func TestListNodesReturnsPersistedNodes(t *testing.T) {
+	s := newTestServer(t)
+	want := localTestNode()
+	seedNode(t, s, want)
+
+	router := gin.New()
+	router.GET("/api/nodes", s.ListNodes)
+
+	response := serveGet(t, router, "/api/nodes")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+	}
+	var nodes []types.Node
+	if err := json.Unmarshal(response.Body.Bytes(), &nodes); err != nil {
+		t.Fatalf("decode nodes: %v", err)
+	}
+	if !reflect.DeepEqual(nodes, []types.Node{want}) {
+		t.Fatalf("nodes = %#v, want %#v", nodes, []types.Node{want})
+	}
+}
+
+func TestGetNode(t *testing.T) {
+	s := newTestServer(t)
+	want := localTestNode()
+	seedNode(t, s, want)
+
+	router := gin.New()
+	router.GET("/api/nodes/:id", s.GetNode)
+
+	t.Run("returns persisted node", func(t *testing.T) {
+		response := serveGet(t, router, "/api/nodes/local")
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusOK, response.Body)
+		}
+		var node types.Node
+		if err := json.Unmarshal(response.Body.Bytes(), &node); err != nil {
+			t.Fatalf("decode node: %v", err)
+		}
+		if !reflect.DeepEqual(node, want) {
+			t.Fatalf("node = %#v, want %#v", node, want)
+		}
+	})
+
+	t.Run("returns not found for unknown node", func(t *testing.T) {
+		response := serveGet(t, router, "/api/nodes/remote-01")
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusNotFound, response.Body)
+		}
+	})
 }

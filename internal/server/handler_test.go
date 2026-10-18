@@ -2,22 +2,65 @@ package server
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"host-hive/internal/storage"
 
 	"github.com/gin-gonic/gin"
 )
 
-func TestHealthzReturnsDashboardShape(t *testing.T) {
+func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	router.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	os.Exit(m.Run())
+}
+
+// newTestServer 创建使用临时 SQLite 数据库的 Server，测试结束后自动关闭。
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
+
+	store, err := storage.Open(filepath.Join(t.TempDir(), "host-hive.db"))
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close test database: %v", err)
+		}
 	})
 
+	return &Server{
+		store:  store,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+func newTestRouter(t *testing.T) *gin.Engine {
+	t.Helper()
+
+	router, err := newRouter(newTestServer(t))
+	if err != nil {
+		t.Fatalf("build router: %v", err)
+	}
+	return router
+}
+
+func serveGet(t *testing.T, handler http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	return response
+}
+
+func TestHealthzReturnsDashboardShape(t *testing.T) {
+	response := serveGet(t, newTestRouter(t), "/healthz")
 
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
@@ -33,17 +76,26 @@ func TestHealthzReturnsDashboardShape(t *testing.T) {
 	}
 }
 
-func TestOverviewRouteIsAvailable(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	// The route is registered by NewHandler's production router; this test
-	// verifies the embedded overview document is present in the web tree.
-	if _, err := webFiles.ReadFile("web/overview.html"); err != nil {
-		t.Fatalf("overview page is not embedded: %v", err)
+func TestWebPagesAreServed(t *testing.T) {
+	router := newTestRouter(t)
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "overview", path: "/"},
+		{name: "nodes", path: "/nodes"},
+		{name: "node detail", path: "/nodes/local"},
 	}
-	if _, err := webFiles.ReadFile("web/nodes.html"); err != nil {
-		t.Fatalf("nodes page is not embedded: %v", err)
-	}
-	if _, err := webFiles.ReadFile("web/node-detail.html"); err != nil {
-		t.Fatalf("node detail page is not embedded: %v", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response := serveGet(t, router, tt.path)
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+			}
+			if contentType := response.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
+				t.Fatalf("content type = %q, want text/html", contentType)
+			}
+		})
 	}
 }

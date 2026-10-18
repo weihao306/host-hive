@@ -1,0 +1,173 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"host-hive/pkg/types"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ErrNodeNotFound 表示数据库中不存在指定节点。
+var ErrNodeNotFound = errors.New("node not found")
+
+// Node 是节点元数据的持久化模型。易变资源指标单独存放在 NodeMetric 中，
+// 这样刷新指标时不会改写节点的创建时间和配置信息。
+type Node struct {
+	ID             string      `gorm:"primaryKey;size:64"`
+	Name           string      `gorm:"not null"`
+	Hostname       string      `gorm:"not null"`
+	ConnectionType string      `gorm:"column:connection_type;not null"`
+	Status         string      `gorm:"not null"`
+	OS             string      `gorm:"column:os;not null"`
+	Arch           string      `gorm:"not null"`
+	Capabilities   []string    `gorm:"serializer:json;type:text;not null"`
+	CreatedAt      Timestamp   `gorm:"type:text;not null"`
+	UpdatedAt      Timestamp   `gorm:"type:text;not null"`
+	Metric         *NodeMetric `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE"`
+}
+
+// NodeMetric 保存节点最近一次采集到的资源快照。
+type NodeMetric struct {
+	NodeID           string    `gorm:"primaryKey;size:64"`
+	CPUCount         int       `gorm:"column:cpu_count;not null"`
+	LoadAverage      []float64 `gorm:"column:load_average;serializer:json;type:text;not null"`
+	UptimeSeconds    uint64    `gorm:"column:uptime_seconds;not null"`
+	MemoryTotalBytes uint64    `gorm:"column:memory_total_bytes;not null"`
+	MemoryUsedBytes  uint64    `gorm:"column:memory_used_bytes;not null"`
+	DiskTotalBytes   uint64    `gorm:"column:disk_total_bytes;not null"`
+	DiskUsedBytes    uint64    `gorm:"column:disk_used_bytes;not null"`
+	SampledAt        Timestamp `gorm:"column:sampled_at;type:text;not null;index"`
+}
+
+// SaveNode 以事务方式写入节点元数据和最新指标。节点已存在时只更新可变的
+// 元数据与指标，保留原有 created_at。
+func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
+	now := Timestamp{Time: time.Now().UTC()}
+	record := Node{
+		ID:             node.ID,
+		Name:           node.Name,
+		Hostname:       node.Hostname,
+		ConnectionType: node.ConnectionType,
+		Status:         node.Status,
+		OS:             node.OS,
+		Arch:           node.Arch,
+		Capabilities:   nonNilStrings(node.Capabilities),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	metric := NodeMetric{
+		NodeID:           node.ID,
+		CPUCount:         node.Metrics.CPUCount,
+		LoadAverage:      nonNilFloats(node.Metrics.LoadAverage),
+		UptimeSeconds:    node.Metrics.UptimeSeconds,
+		MemoryTotalBytes: node.Metrics.MemoryTotal,
+		MemoryUsedBytes:  node.Metrics.MemoryUsed,
+		DiskTotalBytes:   node.Metrics.DiskTotal,
+		DiskUsedBytes:    node.Metrics.DiskUsed,
+		SampledAt:        now,
+	}
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"name", "hostname", "connection_type", "status",
+				"os", "arch", "capabilities", "updated_at",
+			}),
+		}).Create(&record).Error
+		if err != nil {
+			return fmt.Errorf("save node %q: %w", node.ID, err)
+		}
+
+		err = tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "node_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"cpu_count", "load_average", "uptime_seconds",
+				"memory_total_bytes", "memory_used_bytes",
+				"disk_total_bytes", "disk_used_bytes", "sampled_at",
+			}),
+		}).Create(&metric).Error
+		if err != nil {
+			return fmt.Errorf("save metrics for node %q: %w", node.ID, err)
+		}
+		return nil
+	})
+}
+
+// ListNodes 返回所有已持久化节点及其最近一次指标，最近更新的节点排在前面。
+func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
+	var records []Node
+	if err := s.db.WithContext(ctx).
+		Preload("Metric").
+		Order("updated_at DESC").
+		Order("id ASC").
+		Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+
+	nodes := make([]types.Node, 0, len(records))
+	for _, record := range records {
+		nodes = append(nodes, record.toTypes())
+	}
+	return nodes, nil
+}
+
+// GetNode 返回单个节点及其最近一次指标。
+func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
+	var record Node
+	err := s.db.WithContext(ctx).
+		Preload("Metric").
+		Where("id = ?", id).
+		Take(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return types.Node{}, ErrNodeNotFound
+	}
+	if err != nil {
+		return types.Node{}, fmt.Errorf("get node %q: %w", id, err)
+	}
+	return record.toTypes(), nil
+}
+
+func (n Node) toTypes() types.Node {
+	node := types.Node{
+		ID:             n.ID,
+		Name:           n.Name,
+		Hostname:       n.Hostname,
+		ConnectionType: n.ConnectionType,
+		Status:         n.Status,
+		OS:             n.OS,
+		Arch:           n.Arch,
+		Capabilities:   nonNilStrings(n.Capabilities),
+	}
+	if n.Metric != nil {
+		node.Metrics = types.Metrics{
+			CPUCount:      n.Metric.CPUCount,
+			LoadAverage:   nonNilFloats(n.Metric.LoadAverage),
+			UptimeSeconds: n.Metric.UptimeSeconds,
+			MemoryTotal:   n.Metric.MemoryTotalBytes,
+			MemoryUsed:    n.Metric.MemoryUsedBytes,
+			DiskTotal:     n.Metric.DiskTotalBytes,
+			DiskUsed:      n.Metric.DiskUsedBytes,
+		}
+	}
+	return node
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func nonNilFloats(values []float64) []float64 {
+	if values == nil {
+		return []float64{}
+	}
+	return values
+}

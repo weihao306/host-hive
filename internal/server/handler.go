@@ -1,32 +1,97 @@
 package server
 
 import (
+	"context"
 	"embed"
 	"io/fs"
+	"log/slog"
 	"net/http"
+	"sync"
+	"time"
+
+	"host-hive/internal/storage"
 
 	"github.com/gin-gonic/gin"
 )
 
-type Server struct{}
+// sampleInterval 是后台采集本机指标的周期，与前端自动刷新间隔保持一致。
+const sampleInterval = 30 * time.Second
+
+type Server struct {
+	store  *storage.Store
+	logger *slog.Logger
+}
 
 // Embed the entire web tree, including assets in nested directories.
 //
 //go:embed web
 var webFiles embed.FS
 
-func NewHandler(address string) error {
-	s := &Server{}
+// NewHandler 打开数据库、启动后台采样，并阻塞运行 HTTP 服务。
+func NewHandler(address, databasePath string, logger *slog.Logger) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
 
+	store, err := storage.Open(databasePath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	s := &Server{store: store, logger: logger}
+	ctx, cancel := context.WithCancel(context.Background())
+	var sampler sync.WaitGroup
+	sampler.Add(1)
+	go func() {
+		defer sampler.Done()
+		s.sampleLocalNode(ctx)
+	}()
+	defer func() {
+		cancel()
+		sampler.Wait()
+	}()
+
+	if err := s.refreshLocalNode(ctx); err != nil {
+		logger.Warn("initial local node sample failed", "error", err)
+	}
+
+	logger.Info("database ready", "path", databasePath)
+
+	r, err := newRouter(s)
+	if err != nil {
+		return err
+	}
+	return r.Run(address)
+}
+
+func newRouter(s *Server) (*gin.Engine, error) {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
 	if err := registerStaticRoutes(r); err != nil {
-		return err
+		return nil, err
 	}
 	registerAPIRoutes(r, s)
 
-	return r.Run(address)
+	return r, nil
+}
+
+// sampleLocalNode 周期性刷新本机节点，使数据库中的快照在服务运行期间保持可用。
+func (s *Server) sampleLocalNode(ctx context.Context) {
+	ticker := time.NewTicker(sampleInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.refreshLocalNode(ctx); err != nil {
+				s.logger.Warn("local node sample failed", "error", err)
+			}
+		}
+	}
 }
 
 func registerStaticRoutes(r *gin.Engine) error {

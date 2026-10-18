@@ -1,0 +1,211 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"host-hive/pkg/types"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func testNode() types.Node {
+	return types.Node{
+		ID:             "local",
+		Name:           "测试节点",
+		Hostname:       "node-01",
+		ConnectionType: "local",
+		Status:         "online",
+		OS:             "Fedora Linux",
+		Arch:           "amd64",
+		Capabilities:   []string{"metrics", "websites"},
+		Metrics: types.Metrics{
+			CPUCount:      8,
+			LoadAverage:   []float64{0.25, 0.5, 0.75},
+			UptimeSeconds: 3600,
+			MemoryTotal:   16 << 30,
+			MemoryUsed:    8 << 30,
+			DiskTotal:     512 << 30,
+			DiskUsed:      128 << 30,
+		},
+	}
+}
+
+func openTestStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "host-hive.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
+	return store, path
+}
+
+func TestSaveNodeRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	want := testNode()
+
+	if err := store.SaveNode(ctx, want); err != nil {
+		t.Fatalf("save node: %v", err)
+	}
+
+	got, err := store.GetNode(ctx, want.ID)
+	if err != nil {
+		t.Fatalf("get node: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("node round trip:\n got = %#v\nwant = %#v", got, want)
+	}
+
+	nodes, err := store.ListNodes(ctx)
+	if err != nil {
+		t.Fatalf("list nodes: %v", err)
+	}
+	if len(nodes) != 1 || !reflect.DeepEqual(nodes[0], want) {
+		t.Fatalf("list nodes = %#v, want %#v", nodes, want)
+	}
+}
+
+func TestSaveNodeUpdatesExistingNode(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+
+	node := testNode()
+	if err := store.SaveNode(ctx, node); err != nil {
+		t.Fatalf("save node: %v", err)
+	}
+
+	node.Name = "重命名节点"
+	node.Metrics.CPUCount = 16
+	node.Metrics.LoadAverage = []float64{1, 2, 3}
+	if err := store.SaveNode(ctx, node); err != nil {
+		t.Fatalf("update node: %v", err)
+	}
+
+	nodes, err := store.ListNodes(ctx)
+	if err != nil {
+		t.Fatalf("list nodes: %v", err)
+	}
+	if len(nodes) != 1 {
+		t.Fatalf("list returned %d nodes, want 1", len(nodes))
+	}
+	if nodes[0].Name != "重命名节点" || nodes[0].Metrics.CPUCount != 16 {
+		t.Fatalf("updated node = %#v", nodes[0])
+	}
+}
+
+func TestNodesPersistAcrossReopen(t *testing.T) {
+	ctx := context.Background()
+	store, path := openTestStore(t)
+	want := testNode()
+	if err := store.SaveNode(ctx, want); err != nil {
+		t.Fatalf("save node: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+
+	got, err := reopened.GetNode(ctx, want.ID)
+	if err != nil {
+		t.Fatalf("get node after reopen: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("persisted node:\n got = %#v\nwant = %#v", got, want)
+	}
+}
+
+func TestGetNodeReturnsNotFound(t *testing.T) {
+	store, _ := openTestStore(t)
+
+	_, err := store.GetNode(context.Background(), "missing")
+	if !errors.Is(err, ErrNodeNotFound) {
+		t.Fatalf("error = %v, want ErrNodeNotFound", err)
+	}
+}
+
+func TestOpenMigratesLegacySchema(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+
+	// 旧版本使用手写 SQL 建表，时间列是 TEXT；Open 必须能直接接管该数据库。
+	legacy, err := gorm.Open(sqlite.Open(path), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("create legacy database: %v", err)
+	}
+	if err := legacy.Exec(`
+		CREATE TABLE nodes (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			hostname TEXT NOT NULL,
+			connection_type TEXT NOT NULL,
+			status TEXT NOT NULL,
+			os TEXT NOT NULL,
+			arch TEXT NOT NULL,
+			capabilities TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)
+	`).Error; err != nil {
+		t.Fatalf("create legacy schema: %v", err)
+	}
+	if err := legacy.Exec(`
+		INSERT INTO nodes (id, name, hostname, connection_type, status, os, arch, capabilities, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, "local", "旧节点", "legacy-host", "local", "online", "Linux", "amd64",
+		`["metrics"]`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z").Error; err != nil {
+		t.Fatalf("seed legacy node: %v", err)
+	}
+	legacyDB, err := legacy.DB()
+	if err != nil {
+		t.Fatalf("get legacy database handle: %v", err)
+	}
+	if err := legacyDB.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	defer store.Close()
+
+	got, err := store.GetNode(ctx, "local")
+	if err != nil {
+		t.Fatalf("get legacy node: %v", err)
+	}
+	if got.Name != "旧节点" || !reflect.DeepEqual(got.Capabilities, []string{"metrics"}) {
+		t.Fatalf("legacy node = %#v", got)
+	}
+
+	node := testNode()
+	if err := store.SaveNode(ctx, node); err != nil {
+		t.Fatalf("save node to legacy database: %v", err)
+	}
+
+	var createdAt string
+	if err := store.db.Raw(`SELECT created_at FROM nodes WHERE id = ?`, "local").Scan(&createdAt).Error; err != nil {
+		t.Fatalf("read created_at: %v", err)
+	}
+	if createdAt != "2026-01-01T00:00:00Z" {
+		t.Fatalf("created_at = %q, want the original value to be preserved", createdAt)
+	}
+}
