@@ -19,14 +19,14 @@ func Execute() error {
 }
 
 func serverCommand() *cobra.Command {
-	var address, databasePath string
+	var address, databasePath, nginxConfigDir string
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Start the Host Hive HTTP server",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			logger.Info("starting Host Hive server", "address", address)
-			if err := server.NewHandler(address, databasePath, logger); err != nil {
+			if err := server.NewHandler(address, databasePath, nginxConfigDir, logger); err != nil {
 				logger.Error("server stopped", "error", err)
 				return err
 			}
@@ -35,5 +35,6 @@ func serverCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&address, "address", "127.0.0.1:8080", "HTTP listen address")
 	cmd.Flags().StringVar(&databasePath, "database", "data/host-hive.db", "SQLite database file path")
+	cmd.Flags().StringVar(&nginxConfigDir, "nginx-config-dir", "/etc/nginx/conf.d", "Nginx configuration directory")
 	return cmd
 }

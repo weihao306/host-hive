@@ -1,84 +1,18 @@
 const nodeID = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || 'local');
 const $ = (id) => document.getElementById(id);
 const nodeURL = `/nodes/${encodeURIComponent(nodeID)}`;
-$('node-switch').href = '/nodes';
-$('overview-link').href = nodeURL;
-$('breadcrumb-node').href = nodeURL;
-let currentNode;
+$('node-switch').href = '/nodes'; $('overview-link').href = nodeURL; $('breadcrumb-node').href = nodeURL;
+let currentNode; let websites = []; let activeFilter = 'all';
 
-function setInstallerMessage(message, isError = false) {
-  const element = $('installer-message');
-  element.textContent = message;
-  element.classList.toggle('error-message', isError);
-  element.hidden = !message;
-}
-
-async function installNginx() {
-  if (!currentNode || nodeID !== 'local') {
-    setInstallerMessage('仅支持在本机节点上安装 Nginx。', true);
-    return;
-  }
-  if (!window.confirm('确认在控制中心所在的本机安装 Nginx？此操作将使用系统包管理器，并需要 root 权限或免密 sudo。')) return;
-
-  const button = $('install-package');
-  button.disabled = true;
-  button.textContent = '正在安装…';
-  setInstallerMessage('正在通过系统包管理器安装 Nginx，请稍候。');
-  try {
-    const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}/nginx/install`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ method: 'package_manager', confirmed: true }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Nginx 安装失败。');
-    setInstallerMessage(result.message || 'Nginx 安装命令已完成。');
-    await loadNode();
-  } catch (error) {
-    setInstallerMessage(error.message || 'Nginx 安装失败。', true);
-  } finally {
-    button.disabled = $('method-package').dataset.available !== 'true' || Boolean(currentNode?.nginx?.installed);
-    button.textContent = '安装 Nginx';
-  }
-}
-
+function setInstallerMessage(message, isError = false) { const element = $('installer-message'); element.textContent = message; element.classList.toggle('error-message', isError); element.hidden = !message; }
+async function installNginx() { if (!currentNode || nodeID !== 'local') { setInstallerMessage('仅支持在本机节点上安装 Nginx。', true); return; } if (!window.confirm('确认在控制中心所在的本机安装 Nginx？此操作将使用系统包管理器，并需要 root 权限或免密 sudo。')) return; const button = $('install-package'); button.disabled = true; button.textContent = '正在安装…'; setInstallerMessage('正在通过系统包管理器安装 Nginx，请稍候。'); try { const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}/nginx/install`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'package_manager', confirmed: true }) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Nginx 安装失败。'); setInstallerMessage(result.message || 'Nginx 安装命令已完成。'); await loadNode(); } catch (error) { setInstallerMessage(error.message || 'Nginx 安装失败。', true); } finally { button.disabled = $('method-package').dataset.available !== 'true' || Boolean(currentNode?.nginx?.installed); button.textContent = '安装 Nginx'; } }
 $('install-package').addEventListener('click', installNginx);
-
-async function loadNode() {
-  try {
-    const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}`, { headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new Error(response.status === 404 ? '没有找到该节点。' : '节点接口暂时不可用。');
-    const node = await response.json();
-    if (!node || !node.id) throw new Error('节点接口返回了无效的数据。');
-    currentNode = node;
-    const name = node.name || '未命名节点';
-    document.title = `网站 · ${name} · Host Hive`;
-    $('sidebar-name').textContent = name;
-    $('sidebar-hostname').textContent = node.hostname || '—';
-    $('sidebar-status').textContent = node.status === 'online' ? '在线' : '离线';
-    $('sidebar-dot').classList.toggle('offline', node.status !== 'online');
-    $('website-count').textContent = '00';
-    $('node-label').textContent = `${name} · ${node.hostname || node.id}`;
-    const nginx = node.nginx || {};
-    $('nginx-state').textContent = nginx.installed ? 'Nginx 已安装' : '未检测到 Nginx';
-    $('nginx-detail').textContent = nginx.installed
-      ? (nginx.version ? `版本 ${nginx.version}` : '已找到 nginx 可执行文件，版本信息不可用。')
-      : '当前节点未找到 nginx 可执行文件。';
-    $('nginx-badge').textContent = nginx.installed ? '已安装' : '未安装';
-    $('nginx-badge').classList.toggle('installed', Boolean(nginx.installed));
-    $('nginx-installer').hidden = Boolean(nginx.installed);
-    const packageSupported = Array.isArray(nginx.install_methods) && nginx.install_methods.includes('package_manager');
-    $('method-package').dataset.available = String(packageSupported);
-    $('install-package').disabled = !packageSupported || node.id !== 'local';
-    $('package-detail').textContent = packageSupported
-      ? '通过 dnf 或 yum 快速安装，支持 RedHat 系发行版。'
-      : '当前系统暂不支持包管理器安装（目前仅支持 RedHat 系）。';
-    if (nginx.installed) setInstallerMessage('');
-    else if (node.id !== 'local') setInstallerMessage('远程节点暂不支持执行安装操作。', true);
-  } catch (error) {
-    $('error').textContent = error.message;
-    $('error').hidden = false;
-  }
-}
-
-loadNode();
+function escapeHTML(value) { return String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character])); }
+function websiteMatches(item) { const query = $('website-search').value.trim().toLowerCase(); const filter = activeFilter === 'all' || (activeFilter === 'enabled' && item.enabled) || (activeFilter === 'disabled' && !item.enabled) || (activeFilter === 'error' && item.state === 'error'); return filter && (!query || `${item.domain} ${item.target}`.toLowerCase().includes(query)); }
+function renderWebsites() { const counts = { all: websites.length, enabled: websites.filter((item) => item.enabled).length, disabled: websites.filter((item) => !item.enabled).length, error: websites.filter((item) => item.state === 'error').length }; ['total-count', 'enabled-count', 'disabled-count', 'error-count'].forEach((id, index) => { $(id).textContent = String(Object.values(counts)[index]).padStart(2, '0'); }); document.querySelectorAll('[data-filter]').forEach((button) => { button.classList.toggle('selected', button.dataset.filter === activeFilter); button.querySelector('b').textContent = String(counts[button.dataset.filter]).padStart(2, '0'); }); const visible = websites.filter(websiteMatches); $('website-summary').textContent = `共 ${websites.length} 个网站`; $('empty-state').hidden = visible.length !== 0; $('website-table').innerHTML = visible.map((item) => `<article class="website-row"><div class="website-main"><strong>${escapeHTML(item.domain)}</strong><small>反向代理 · ${escapeHTML(item.id)}</small></div><div><strong>${escapeHTML(item.target)}</strong><small>${item.target_type === 'unix' ? 'UNIX Socket' : 'HTTP'} · 上游服务</small></div><span class="website-badge ${item.state === 'error' ? 'error' : item.enabled ? 'enabled' : 'disabled'}">${item.state === 'error' ? '异常' : item.enabled ? '已启用' : '已停用'}</span><div class="website-actions"><button data-action="toggle" data-id="${escapeHTML(item.id)}">${item.enabled ? '停用' : '启用'}</button><button class="danger" data-action="delete" data-id="${escapeHTML(item.id)}">删除</button></div></article>`).join(''); }
+async function loadWebsites() { const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}/websites`, { headers: { Accept: 'application/json' } }); const result = await response.json(); if (!response.ok) throw new Error(result.error || '无法读取网站列表。'); websites = Array.isArray(result) ? result : []; renderWebsites(); }
+function showModal() { $('website-modal').hidden = false; $('domain').focus(); } function hideModal() { $('website-modal').hidden = true; $('form-error').hidden = true; $('website-form').reset(); $('proxy-host').value = '$host'; }
+async function submitWebsite(event) { event.preventDefault(); $('form-error').hidden = true; const data = new FormData(event.currentTarget); const rewrites = [...document.querySelectorAll('.rewrite-row')].map((row) => ({ from: row.querySelector('[name="rewrite_from"]').value.trim(), to: row.querySelector('[name="rewrite_to"]').value.trim() })).filter((item) => item.from || item.to); const payload = { domain: data.get('domain'), target_type: data.get('target_type'), target: data.get('target'), proxy_host: data.get('proxy_host'), rewrites, note: data.get('note') }; const button = event.currentTarget.querySelector('[type="submit"]'); button.disabled = true; try { const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}/websites`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || '创建网站失败。'); hideModal(); await loadWebsites(); } catch (error) { $('form-error').textContent = error.message; $('form-error').hidden = false; } finally { button.disabled = false; } }
+async function websiteAction(event) { const button = event.target.closest('[data-action]'); if (!button) return; const item = websites.find((website) => website.id === button.dataset.id); if (!item) return; if (button.dataset.action === 'delete' && !window.confirm(`确认删除 ${item.domain}？`)) return; button.disabled = true; try { const options = button.dataset.action === 'delete' ? { method: 'DELETE' } : { method: 'PUT', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ domain: item.domain, target_type: item.target_type, target: item.target, proxy_host: item.proxy_host, rewrites: item.rewrites, note: item.note, enabled: !item.enabled }) }; const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}/websites/${encodeURIComponent(item.id)}`, options); if (!response.ok) { const result = await response.json(); throw new Error(result.error || '网站操作失败。'); } await loadWebsites(); } catch (error) { window.alert(error.message); } finally { button.disabled = false; } }
+async function loadNode() { try { const response = await fetch(`/api/nodes/${encodeURIComponent(nodeID)}`, { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error(response.status === 404 ? '没有找到该节点。' : '节点接口暂时不可用。'); currentNode = await response.json(); const node = currentNode; const name = node.name || '未命名节点'; document.title = `网站 · ${name} · Host Hive`; $('sidebar-name').textContent = name; $('sidebar-hostname').textContent = node.hostname || '—'; $('sidebar-status').textContent = node.status === 'online' ? '在线' : '离线'; $('sidebar-dot').classList.toggle('offline', node.status !== 'online'); $('node-label').textContent = `${name} · ${node.hostname || node.id}`; const nginx = node.nginx || {}; $('nginx-state').textContent = nginx.installed ? 'Nginx 已安装' : '未检测到 Nginx'; $('nginx-detail').textContent = nginx.installed ? (nginx.version ? `版本 ${nginx.version}` : '已找到 nginx 可执行文件，版本信息不可用。') : '当前节点未找到 nginx 可执行文件。'; $('nginx-badge').textContent = nginx.installed ? '已安装' : '未安装'; $('nginx-badge').classList.toggle('installed', Boolean(nginx.installed)); $('nginx-installer').hidden = Boolean(nginx.installed); const packageSupported = Array.isArray(nginx.install_methods) && nginx.install_methods.includes('package_manager'); $('method-package').dataset.available = String(packageSupported); $('install-package').disabled = !packageSupported || node.id !== 'local'; $('package-detail').textContent = packageSupported ? '通过 dnf 或 yum 快速安装，支持 RedHat 系发行版。' : '当前系统暂不支持包管理器安装（目前仅支持 RedHat 系）。'; if (nginx.installed) { $('website-dashboard').hidden = false; await loadWebsites(); } else setInstallerMessage(node.id !== 'local' ? '远程节点暂不支持执行安装操作。' : '', node.id !== 'local'); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; } }
+$('add-website').addEventListener('click', showModal); $('close-modal').addEventListener('click', hideModal); $('cancel-modal').addEventListener('click', hideModal); $('website-form').addEventListener('submit', submitWebsite); $('website-table').addEventListener('click', websiteAction); $('website-search').addEventListener('input', renderWebsites); $('reload-websites').addEventListener('click', loadWebsites); document.querySelectorAll('[data-filter]').forEach((button) => button.addEventListener('click', () => { activeFilter = button.dataset.filter; renderWebsites(); })); $('add-rewrite').addEventListener('click', () => { const row = document.querySelector('.rewrite-row').cloneNode(true); row.querySelectorAll('input').forEach((input) => { input.value = ''; }); $('rewrite-editor').insertBefore(row, $('add-rewrite')); }); $('rewrite-editor').addEventListener('click', (event) => { if (event.target.classList.contains('remove-rewrite') && document.querySelectorAll('.rewrite-row').length > 1) event.target.closest('.rewrite-row').remove(); }); loadNode();

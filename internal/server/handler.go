@@ -24,6 +24,7 @@ type Server struct {
 	nginxInstall sync.Mutex
 	installNginx func(context.Context, string) error
 	localNode    func() (system.Node, error)
+	websites     system.WebsiteManager
 }
 
 // Embed the entire web tree, including assets in nested directories.
@@ -32,7 +33,7 @@ type Server struct {
 var webFiles embed.FS
 
 // NewHandler 打开数据库、启动后台采样，并阻塞运行 HTTP 服务。
-func NewHandler(address, databasePath string, logger *slog.Logger) error {
+func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -43,7 +44,7 @@ func NewHandler(address, databasePath string, logger *slog.Logger) error {
 	}
 	defer store.Close()
 
-	s := &Server{store: store, logger: logger}
+	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}}
 	ctx, cancel := context.WithCancel(context.Background())
 	var sampler sync.WaitGroup
 	sampler.Add(1)
@@ -153,4 +154,8 @@ func registerAPIRoutes(r *gin.Engine, s *Server) {
 	api.GET("/nodes", s.ListNodes)
 	api.GET("/nodes/:id", s.GetNode)
 	api.POST("/nodes/:id/nginx/install", s.InstallNginx)
+	api.GET("/nodes/:id/websites", s.ListWebsites)
+	api.POST("/nodes/:id/websites", s.CreateWebsite)
+	api.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
+	api.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)
 }

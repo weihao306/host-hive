@@ -1,12 +1,12 @@
 # Host Hive
 
-Host Hive 是面向个人及小团队的服务器管理控制台。目前提供本机 Linux 主机的只读概览、资源快照持久化，以及节点列表和节点详情页面。远程节点接入、任务执行、历史监控和网站配置管理尚未实现。
+Host Hive 是面向个人及小团队的服务器管理控制台。目前提供本机 Linux 主机概览、资源快照持久化、节点管理和 Nginx 反向代理网站配置。
 
 ## 当前功能
 
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，支持按名称、主机名或 ID 搜索，以及按在线状态和本机筛选。当前实现只会自动登记控制中心所在的本机。
-- 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。编译安装、Docker 安装及网站配置管理尚未开放。
+- 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 
@@ -31,6 +31,8 @@ go run ./cmd server
 go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hive.db
 ```
 
+网站配置默认写入 `/etc/nginx/conf.d/host-hive-websites.conf`。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload。
+
 将地址绑定到非本机接口会使服务可从网络访问。当前项目没有提供身份认证或授权，不应在未设置外部访问控制的情况下直接暴露到不可信网络。
 
 ## 页面
@@ -40,7 +42,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `/` | 本机资源与控制中心状态总览 |
 | `/nodes` | 已登记节点列表、搜索及筛选 |
 | `/nodes/:id` | 节点详情和最近的资源快照 |
-| `/nodes/:id/websites` | Nginx 状态与可用安装方式；网站配置管理尚未开放 |
+| `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
 
 页面资源嵌入 Go 程序，无需单独部署前端静态文件。
 
@@ -56,6 +58,10 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `GET` | `/api/node/` | 与 `/api/nodes` 相同的节点列表 |
 | `GET` | `/api/node/metrics` | 刷新并持久化本机指标后，以单元素 JSON 数组返回本机节点 |
 | `POST` | `/api/nodes/local/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，仅接受本机回环连接，在本机使用 dnf/yum 安装 Nginx；Host Hive 不会主动启用或启动服务 |
+| `GET` | `/api/nodes/local/websites` | 获取网站列表 |
+| `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
+| `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
+| `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |
 
 指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘使用量针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。Host Hive 尚无身份认证，安装 API 仅接受本机回环连接；使用反向代理时必须在代理层另行配置访问控制。
 

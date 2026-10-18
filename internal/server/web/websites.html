@@ -31,7 +31,7 @@
   <main class="main">
     <header class="topbar"><div class="breadcrumb"><a id="breadcrumb-nodes" href="/nodes">节点列表</a><span class="divider">/</span><a id="breadcrumb-node" href="#">节点</a><span class="divider">/</span><b>网站</b></div><span class="service"><i></i>控制中心正常</span></header>
     <section class="content">
-      <div class="page-heading"><div><p class="eyebrow">NODE PANEL <span>/</span> WEBSITES</p><h1>网站</h1><p class="subtitle" id="node-label">正在读取节点…</p></div></div>
+      <div class="page-heading"><div><p class="eyebrow">NODE PANEL <span>/</span> WEBSITES</p><h1>网站</h1><p class="subtitle" id="node-label">正在读取节点…</p></div><button type="button" class="primary-action" id="add-website">＋ 添加网站</button></div>
       <div id="error" class="error" hidden></div>
       <section class="website-status" id="websites">
         <div><p class="eyebrow">WEB SERVER</p><h2 id="nginx-state">正在检测 Nginx</h2><p id="nginx-detail">读取当前节点的 Nginx 安装状态。</p></div>
@@ -56,10 +56,15 @@
         </div>
         <p class="installer-message" id="installer-message" role="status" hidden></p>
       </section>
-      <section class="website-empty"><h2>网站配置</h2><p>网站管理功能尚未开放。</p></section>
+      <section class="website-dashboard" id="website-dashboard">
+        <div class="website-stats"><article><span>全部网站</span><b id="total-count">00</b></article><article><span>已启用</span><b id="enabled-count">00</b></article><article><span>已停用</span><b id="disabled-count">00</b></article><article><span>配置异常</span><b id="error-count">00</b></article></div>
+        <div class="website-toolbar"><input id="website-search" type="search" placeholder="搜索域名或代理目标" aria-label="搜索域名或代理目标"><div class="website-filters"><button class="selected" data-filter="all">全部 <b>00</b></button><button data-filter="enabled">已启用 <b>00</b></button><button data-filter="disabled">已停用 <b>00</b></button><button data-filter="error">异常 <b>00</b></button></div></div>
+        <section class="website-list"><div class="list-heading"><div><h2>网站列表</h2><p id="website-summary">共 0 个网站</p></div><button type="button" class="refresh-button" id="reload-websites">↻ 刷新</button></div><div class="website-table" id="website-table"></div><div class="empty-state" id="empty-state">还没有网站，点击右上角“添加网站”开始配置。</div></section>
+      </section>
       <footer>Host Hive <span>·</span> 节点控制台 <span>·</span> 网站</footer>
     </section>
   </main>
+  <div class="modal-backdrop" id="website-modal" hidden><section class="website-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header><h2 id="modal-title">添加网站</h2><button type="button" class="modal-close" id="close-modal" aria-label="关闭">×</button></header><form id="website-form"><div class="form-body"><div class="form-row"><label for="domain">域名</label><div><input id="domain" name="domain" required maxlength="253" placeholder="example.com"><small>每行一个域名，默认监听 HTTP 80</small></div></div><div class="form-row"><label for="target-type">目标</label><div class="target-fields"><select id="target-type" name="target_type"><option value="url">URL 地址</option><option value="unix">UNIX Socket</option></select><input id="target" name="target" required placeholder="http://127.0.0.1:3000"></div></div><div class="form-row"><label for="proxy-host">发送主机</label><input id="proxy-host" name="proxy_host" value="$host"></div><div class="form-row"><label>URL Rewrite</label><div class="rewrite-editor" id="rewrite-editor"><div class="rewrite-row"><input name="rewrite_from" placeholder="/aaa"><span>→</span><input name="rewrite_to" placeholder="/bbb"><button type="button" class="remove-rewrite" aria-label="删除 Rewrite">−</button></div><button type="button" class="add-rewrite" id="add-rewrite">＋ 添加规则</button></div></div><div class="form-row"><label for="note">备注</label><input id="note" name="note" maxlength="1000" placeholder="请输入备注"></div><p class="form-hint">保存前会先执行 <code>nginx -t</code>，通过后 reload 应用配置。新网站默认启用。</p><p class="form-error" id="form-error" hidden></p></div><footer><button type="button" class="secondary-button" id="cancel-modal">取消</button><button type="submit" class="primary-action">确定</button></footer></form></section></div>
   <script src="/static/websites.js" defer></script>
   <script src="/static/theme.js" defer></script>
 </body>

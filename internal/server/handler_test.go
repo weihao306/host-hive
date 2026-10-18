@@ -114,7 +114,7 @@ func TestWebPagesAreServed(t *testing.T) {
 	}
 
 	websites := serveGet(t, router, "/nodes/local/websites").Body.String()
-	for _, item := range []string{"概览", "网站", "数据库", "文件", "监控", "计划任务", "安全", "管理员", "包管理器安装", "编译安装", "Docker 安装", "暂未开放"} {
+	for _, item := range []string{"概览", "网站", "数据库", "文件", "监控", "计划任务", "安全", "管理员", "包管理器安装", "添加网站", "域名", "URL 地址", "发送主机", "URL Rewrite"} {
 		if !strings.Contains(websites, item) {
 			t.Errorf("website page sidebar should contain %q", item)
 		}
