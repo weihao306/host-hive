@@ -14,5 +14,6 @@
 
 data/
 
-opencode.json
 .opencode/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
