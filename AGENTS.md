@@ -1,0 +1,120 @@
+# Host Hive AI 开发指南
+
+本文档用于帮助 AI 代理理解 Host Hive 项目，并在修改代码时遵循统一约定。
+
+## 项目概况
+
+Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web 面板查看和管理服务器节点。当前实现以控制中心所在的 Linux 主机为主，提供只读的主机信息、资源快照、节点列表和节点详情。
+
+当前已实现：
+
+- 本机 Linux 主机信息采集：主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区磁盘使用情况。
+- Nginx 安装和版本检测。
+- SQLite 持久化节点元数据和每个节点的最新资源快照。
+- Gin HTTP 服务、嵌入式前端页面、节点列表和节点详情。
+- 健康检查、节点列表、节点详情和本机指标 API。
+- 30 秒后台采样和前端自动刷新。
+- 白天、黑夜和跟随系统三种外观主题。
+
+尚未实现：
+
+- 远程节点接入和 SSH 管理。
+- 任务执行、命令执行和操作审计。
+- 历史指标查询和完整监控功能。
+- 网站配置查看、创建、修改和部署。
+- 数据库、文件、计划任务和安全管理功能。
+- 身份认证与权限控制。
+
+不要把前端页面中的占位导航或静态文案当作已完成的后端能力。新增功能时应同时检查 API、持久化、页面状态和错误处理是否完整。
+
+## 技术结构
+
+```text
+cmd/main.go                         程序入口
+cmd/command/                        Cobra 命令定义
+internal/server/                    Gin 路由、处理器和嵌入式 Web 页面
+internal/server/web/                HTML、CSS、JavaScript 静态资源
+internal/storage/                   GORM SQLite 存储和数据库模型
+internal/system/                    Linux 本机信息采集
+pkg/types/                          API 共享数据结构
+data/host-hive.db                   默认 SQLite 数据库
+```
+
+主要依赖：Go 1.25、Gin、Cobra、GORM 和 SQLite。模块名为 `host-hive`。
+
+## 运行与验证
+
+开发服务器：
+
+```bash
+go run ./cmd server
+```
+
+默认地址为 `127.0.0.1:8080`，默认数据库为 `data/host-hive.db`。可使用以下参数覆盖：
+
+```bash
+go run ./cmd server --address 127.0.0.1:8080 --database data/host-hive.db
+```
+
+运行测试：
+
+```bash
+go test ./...
+```
+
+提交前至少执行：
+
+```bash
+go test ./...
+git diff --check
+```
+
+主机采集代码依赖 Linux 的 `/proc`、`/etc/os-release` 和 `statfs`，当前没有非 Linux 实现。资源指标中的内存和磁盘容量单位为字节，内存使用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。
+
+## 开发约定
+
+1. 修改前先查看相关代码、测试和 `README.md`，以当前实现为准，不根据界面设想不存在的能力。
+2. 保持变更范围聚焦，沿用现有的 Go、Gin、GORM 和前端代码风格。不要为了小改动引入新的框架或抽象层。
+3. 新增或修改 API 时同步更新处理器测试，并明确成功、错误和资源不存在时的 HTTP 状态码及响应结构。
+4. 修改数据模型或存储逻辑时补充存储测试，并考虑 SQLite 自动迁移、事务、并发采样和空值序列化行为。
+5. 修改本机采集逻辑时保留失败即返回错误的行为，不要用不完整指标静默覆盖已有快照。
+6. 修改页面或 API 返回结构时同步检查所有调用它的 JavaScript、HTML 和测试。
+7. 前端页面应保持只读功能边界清晰；未实现的操作应明确显示为不可用，不应伪造成功状态。
+8. 更新功能、运行方式、API 或当前限制后，必须同步更新 `README.md`。
+9. 不要删除或覆盖用户已有的未提交修改；发现相关冲突时先阅读并基于现状工作。
+10. 默认使用 ASCII 编辑文件，只有项目已有内容或需求明确需要时才引入其他字符集。
+
+## Git 提交要求
+
+提交信息必须使用 Conventional Commits 风格，并以明确的主题开头：
+
+```text
+<type>: <简短说明>
+```
+
+常用主题：
+
+- `feat`: 新增用户可见功能。
+- `fix`: 修复 bug 或错误行为。
+- `docs`: 修改 README、开发指南或其他文档。
+- `refactor`: 不改变外部行为的代码重构。
+- `test`: 新增或调整测试。
+- `perf`: 性能改进。
+- `build`: 构建、依赖或工具链调整。
+- `chore`: 其他维护性变更。
+
+示例：
+
+```text
+feat: add remote node registration
+fix: preserve latest node metrics on failed sample
+docs: update API usage guide
+test: cover missing node responses
+```
+
+提交前确认：
+
+- 提交只包含当前任务相关文件。
+- `go test ./...` 已通过，或在最终说明中明确测试未通过及原因。
+- `git diff --check` 没有空白错误。
+- 提交主题准确反映变更类型，不使用含糊的 `update`、`changes` 等主题替代 `feat`、`fix`、`docs` 等类型。
