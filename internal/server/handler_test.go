@@ -43,4 +43,7 @@ func TestOverviewRouteIsAvailable(t *testing.T) {
 	if _, err := webFiles.ReadFile("web/nodes.html"); err != nil {
 		t.Fatalf("nodes page is not embedded: %v", err)
 	}
+	if _, err := webFiles.ReadFile("web/node-detail.html"); err != nil {
+		t.Fatalf("node detail page is not embedded: %v", err)
+	}
 }

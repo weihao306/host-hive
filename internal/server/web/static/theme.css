@@ -149,6 +149,20 @@ html[data-theme="dark"] .badge.offline {
     color: #b1beb9;
 }
 
+html[data-theme="dark"] .detail-link {
+    background: #234b3e;
+    color: #8ee2c4;
+}
+
+html[data-theme="dark"] .detail-link:hover {
+    background: #285646;
+}
+
+html[data-theme="dark"] .detail-link.muted {
+    background: #202d29;
+    color: #a3b4ae;
+}
+
 html[data-theme="dark"] .error {
     background: #382522;
     border-color: #633b33;

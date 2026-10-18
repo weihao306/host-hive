@@ -42,12 +42,19 @@ func registerStaticRoutes(r *gin.Engine) error {
 	if err != nil {
 		return err
 	}
+	nodeDetailHTML, err := webFiles.ReadFile("web/node-detail.html")
+	if err != nil {
+		return err
+	}
 
 	r.GET("/", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
 	})
 	r.GET("/nodes", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", nodesHTML)
+	})
+	r.GET("/nodes/:id", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", nodeDetailHTML)
 	})
 	r.StaticFS("/static", http.FS(staticFS))
 
@@ -65,4 +72,5 @@ func registerAPIRoutes(r *gin.Engine, s *Server) {
 	node.GET("/metrics", s.Metrics)
 	node.GET("/", s.ListNodes)
 	api.GET("/nodes", s.ListNodes)
+	api.GET("/nodes/:id", s.GetNode)
 }

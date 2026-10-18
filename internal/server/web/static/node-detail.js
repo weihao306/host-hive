@@ -1,0 +1,134 @@
+const $ = (id) => document.getElementById(id);
+const refreshInterval = 30_000;
+const pathNodeID = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || 'local');
+let loading = false;
+
+const clampPercent = (value) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+
+const formatBytes = (value) => {
+  if (!Number.isFinite(value) || value <= 0) return { amount: '—', unit: '' };
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return { amount: amount >= 10 || unit === 0 ? amount.toFixed(0) : amount.toFixed(1), unit: units[unit] };
+};
+
+const formatUptime = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}<small> 天</small> ${String(hours).padStart(2, '0')}<small> 小时</small>`;
+  if (hours > 0) return `${hours}<small> 小时</small> ${String(minutes).padStart(2, '0')}<small> 分钟</small>`;
+  return `${minutes}<small> 分钟</small>`;
+};
+
+const connectionLabel = (type) => ({ local: '本机直连', ssh: 'SSH 连接' }[type] || type || '—');
+const clock = () => new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
+
+function setState(element, text, warn = false) {
+  element.textContent = text;
+  element.classList.toggle('warn', warn);
+}
+
+function paintNode(node) {
+  const metrics = node.metrics || {};
+  const online = node.status === 'online';
+  const name = node.name || '未命名节点';
+  const hostname = node.hostname || '—';
+  const loads = Array.isArray(metrics.load_average) ? metrics.load_average : [];
+  const cores = Number.isFinite(metrics.cpu_count) ? metrics.cpu_count : 0;
+  const load1 = Number.isFinite(loads[0]) ? loads[0] : null;
+
+  document.title = `节点概览 · ${name} · Host Hive`;
+  $('topbar-node').textContent = name;
+  $('sidebar-name').textContent = name;
+  $('sidebar-status').textContent = online ? '在线' : '离线';
+  $('sidebar-hostname').textContent = hostname;
+  $('sidebar-dot').classList.toggle('offline', !online);
+  $('node-name').textContent = name;
+  $('node-status').textContent = online ? '在线' : '离线';
+  $('node-badge').classList.toggle('offline', !online);
+  $('node-id').textContent = node.id || '—';
+  $('hostname').textContent = hostname;
+  $('node-os').textContent = node.os || '—';
+  $('node-platform').textContent = `${node.arch || '未知架构'} · ${connectionLabel(node.connection_type)}`;
+  $('uptime').innerHTML = formatUptime(metrics.uptime_seconds);
+
+  const memoryTotal = Number(metrics.memory_total_bytes);
+  const memoryUsed = Number(metrics.memory_used_bytes);
+  const memoryRatio = memoryTotal > 0 ? clampPercent((memoryUsed / memoryTotal) * 100) : 0;
+  const memoryUsedLabel = formatBytes(memoryUsed);
+  const memoryTotalLabel = formatBytes(memoryTotal);
+  $('memory-value').innerHTML = `${memoryUsedLabel.amount}<small>${memoryUsedLabel.unit || 'GB'}</small>`;
+  $('memory-caption').textContent = `已用 / 总量 ${memoryTotalLabel.amount}${memoryTotalLabel.unit ? ` ${memoryTotalLabel.unit}` : ''}`;
+  $('memory-meter').style.width = `${memoryRatio}%`;
+  $('memory-foot').textContent = memoryTotal > 0 ? `${memoryRatio.toFixed(1)}% 使用率 · MemAvailable 估算` : '内存数据暂不可用';
+  setState($('memory-state'), memoryTotal > 0 ? (memoryRatio >= 85 ? '注意' : '正常') : '未知', memoryRatio >= 85);
+
+  const diskTotal = Number(metrics.disk_total_bytes);
+  const diskUsed = Number(metrics.disk_used_bytes);
+  const diskRatio = diskTotal > 0 ? clampPercent((diskUsed / diskTotal) * 100) : 0;
+  const diskUsedLabel = formatBytes(diskUsed);
+  const diskTotalLabel = formatBytes(diskTotal);
+  $('disk-value').innerHTML = `${diskTotal > 0 ? diskRatio.toFixed(0) : '—'}<small>%</small>`;
+  $('disk-caption').textContent = diskTotal > 0 ? `已用 ${diskUsedLabel.amount} ${diskUsedLabel.unit} / 总量 ${diskTotalLabel.amount} ${diskTotalLabel.unit}` : '根分区数据暂不可用';
+  $('disk-meter').style.width = `${diskRatio}%`;
+  $('disk-foot').textContent = diskTotal > 0 ? (diskRatio >= 70 ? '建议检查大文件与日志占用' : `${diskRatio.toFixed(1)}% 使用率 · 根分区`) : '等待数据';
+  $('disk-foot').classList.toggle('warn', diskTotal > 0 && diskRatio >= 70);
+  setState($('disk-state'), diskTotal > 0 ? (diskRatio >= 70 ? '注意空间' : '正常') : '未知', diskRatio >= 70);
+
+  if (load1 === null || cores <= 0) {
+    $('cpu-value').innerHTML = '—<small>负载</small>';
+    $('cpu-caption').textContent = '系统平均负载暂不可用';
+    $('cpu-meter').style.width = '0%';
+    $('cpu-foot').textContent = '等待数据';
+    setState($('cpu-state'), '未知');
+    return;
+  }
+
+  const loadRatio = clampPercent((load1 / cores) * 100);
+  const loadLabel = loads.slice(0, 3).map((value) => Number(value).toFixed(2)).join(' / ');
+  $('cpu-value').innerHTML = `${load1.toFixed(2)}<small>负载</small>`;
+  $('cpu-caption').textContent = `${cores} 核 · 1 / 5 / 15 分钟平均负载`;
+  $('cpu-meter').style.width = `${loadRatio}%`;
+  $('cpu-foot').textContent = loads.length >= 3 ? `1 / 5 / 15 分钟：${loadLabel}` : '平均负载暂不可用';
+  const cpuBusy = load1 >= cores * 0.9;
+  setState($('cpu-state'), cpuBusy ? '负载偏高' : '正常', cpuBusy);
+}
+
+function paintOperation() {
+  $('operations').innerHTML = `<div class="operation"><span class="operation-icon">✓</span><div><b>采集节点资源</b><small>读取系统负载与根分区 · ${clock()}</small></div><span class="operation-state">成功</span></div>`;
+}
+
+async function loadNode() {
+  if (loading) return;
+  loading = true;
+  const button = $('refresh');
+  const error = $('error');
+  button.disabled = true;
+  error.hidden = true;
+  try {
+    const response = await fetch(`/api/nodes/${encodeURIComponent(pathNodeID)}`, { headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      if (response.status === 404) throw new Error('没有找到该节点，可能已被移除。');
+      throw new Error('节点接口暂时不可用，请稍后重试。');
+    }
+    const node = await response.json();
+    if (!node || !node.id) throw new Error('节点接口返回了无效的数据。');
+    paintNode(node);
+    $('sampled-at').textContent = `最近采集 · 约 ${clock()}`;
+    paintOperation();
+  } catch (cause) {
+    error.textContent = cause instanceof TypeError ? '无法连接控制中心。请确认服务正在运行后重试。' : cause.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    loading = false;
+  }
+}
+
+$('refresh').addEventListener('click', loadNode);
+loadNode();
+setInterval(loadNode, refreshInterval);

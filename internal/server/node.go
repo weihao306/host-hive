@@ -26,3 +26,18 @@ func (s *Server) ListNodes(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, []system.Node{node})
 }
+
+// GetNode returns a single node by ID. Only the local node is currently
+// managed by the control center; other IDs are reported as missing.
+func (s *Server) GetNode(c *gin.Context) {
+	node, err := system.LocalNode()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+		return
+	}
+	if c.Param("id") != node.ID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, node)
+}

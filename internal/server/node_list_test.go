@@ -29,3 +29,35 @@ func TestListNodesReturnsArray(t *testing.T) {
 		t.Fatalf("nodes = %#v", nodes)
 	}
 }
+
+func TestGetNodeReturnsLocalNode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/api/nodes/:id", (&Server{}).GetNode)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/nodes/local", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d; body: %s", response.Code, response.Body)
+	}
+	var node struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &node); err != nil {
+		t.Fatalf("decode node: %v", err)
+	}
+	if node.ID != "local" || node.Name == "" {
+		t.Fatalf("node = %#v", node)
+	}
+}
+
+func TestGetNodeReturnsNotFoundForUnknownNode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/api/nodes/:id", (&Server{}).GetNode)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/nodes/remote-01", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body: %s", response.Code, http.StatusNotFound, response.Body)
+	}
+}
