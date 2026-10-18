@@ -12,6 +12,13 @@ type Node struct {
 	Arch           string   `json:"arch"`
 	Capabilities   []string `json:"capabilities"`
 	Metrics        Metrics  `json:"metrics"`
+	Nginx          Nginx    `json:"nginx"`
+}
+
+// Nginx describes Nginx availability on a node.
+type Nginx struct {
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
 }
 
 // Metrics 表示某一时刻的资源快照。内存和磁盘数值的单位为字节；CPUCount

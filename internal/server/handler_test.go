@@ -86,6 +86,7 @@ func TestWebPagesAreServed(t *testing.T) {
 		{name: "overview", path: "/"},
 		{name: "nodes", path: "/nodes"},
 		{name: "node detail", path: "/nodes/local"},
+		{name: "node websites", path: "/nodes/local/websites"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,5 +98,17 @@ func TestWebPagesAreServed(t *testing.T) {
 				t.Fatalf("content type = %q, want text/html", contentType)
 			}
 		})
+	}
+
+	response := serveGet(t, router, "/nodes/local")
+	if !strings.Contains(response.Body.String(), `id="websites-nav"`) {
+		t.Fatal("node detail should contain website navigation")
+	}
+
+	websites := serveGet(t, router, "/nodes/local/websites").Body.String()
+	for _, item := range []string{"概览", "网站", "数据库", "文件", "监控", "计划任务", "安全", "管理员"} {
+		if !strings.Contains(websites, item) {
+			t.Errorf("website page sidebar should contain %q", item)
+		}
 	}
 }

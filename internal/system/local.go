@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +18,8 @@ import (
 )
 
 type Node = types.Node
+
+var nginxVersionPattern = regexp.MustCompile(`nginx version: nginx/([^\s]+)`)
 
 // LocalNode 只读取运行控制中心的主机信息。
 // 当前实现面向 Linux：内存信息从 /proc 读取，磁盘信息通过 Statfs 获取。
@@ -53,6 +57,7 @@ func LocalNode() (Node, error) {
 		OS:             osName,
 		Arch:           runtime.GOARCH,
 		Capabilities:   []string{"metrics"},
+		Nginx:          detectNginx(),
 		Metrics: types.Metrics{
 			CPUCount:      runtime.NumCPU(),
 			LoadAverage:   loadAverage,
@@ -63,6 +68,22 @@ func LocalNode() (Node, error) {
 			DiskUsed:      disk.used,
 		},
 	}, nil
+}
+
+func detectNginx() types.Nginx {
+	path, err := exec.LookPath("nginx")
+	if err != nil {
+		return types.Nginx{}
+	}
+
+	result := types.Nginx{Installed: true}
+	output, err := exec.Command(path, "-v").CombinedOutput()
+	if err == nil {
+		if match := nginxVersionPattern.FindStringSubmatch(string(output)); len(match) == 2 {
+			result.Version = match[1]
+		}
+	}
+	return result
 }
 
 func readLoadAverage() ([]float64, error) {

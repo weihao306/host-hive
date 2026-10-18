@@ -111,6 +111,10 @@ func registerStaticRoutes(r *gin.Engine) error {
 	if err != nil {
 		return err
 	}
+	websitesHTML, err := webFiles.ReadFile("web/websites.html")
+	if err != nil {
+		return err
+	}
 
 	r.GET("/", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
@@ -120,6 +124,9 @@ func registerStaticRoutes(r *gin.Engine) error {
 	})
 	r.GET("/nodes/:id", func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", nodeDetailHTML)
+	})
+	r.GET("/nodes/:id/websites", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", websitesHTML)
 	})
 	r.StaticFS("/static", http.FS(staticFS))
 

@@ -1,0 +1,7 @@
+.website-status{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.website-status h2,.website-empty h2{margin:0;font-size:20px}
+.website-status p:not(.eyebrow),.website-empty p{margin:8px 0 0;color:var(--muted)}
+.website-status .eyebrow{margin:0 0 8px;color:var(--muted);font-size:11px}
+.status-badge{padding:5px 10px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:13px;white-space:nowrap}
+.status-badge.installed{color:#16794a;border-color:#a9d8bd}
+.website-empty{padding:28px 0;border-bottom:1px solid var(--line)}
