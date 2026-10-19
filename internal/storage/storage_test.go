@@ -127,6 +127,72 @@ func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
 	}
 }
 
+func testWebsite() types.Website {
+	return types.Website{
+		ID:         "site_test01",
+		NodeID:     "local",
+		Domain:     "example.test",
+		TargetType: types.WebsiteTargetURL,
+		Target:     "http://127.0.0.1:3000",
+		ProxyHost:  "$host",
+		Rewrites:   []types.WebsiteRewrite{{From: "/old", To: "/new"}},
+		Note:       "测试站点",
+		Enabled:    true,
+		State:      types.WebsiteStateApplied,
+	}
+}
+
+func TestWebsiteCreateAndUpdateRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	website := testWebsite()
+	if err := store.CreateWebsite(ctx, website); err != nil {
+		t.Fatalf("create website: %v", err)
+	}
+
+	website.Enabled = false
+	website.State = types.WebsiteStateDisabled
+	website.Target = "http://127.0.0.1:4000"
+	website.Rewrites = []types.WebsiteRewrite{}
+	if err := store.UpdateWebsite(ctx, website); err != nil {
+		t.Fatalf("update website: %v", err)
+	}
+
+	got, err := store.GetWebsite(ctx, website.NodeID, website.ID)
+	if err != nil {
+		t.Fatalf("get website: %v", err)
+	}
+	if got.Enabled {
+		t.Errorf("updated website enabled = true, want false")
+	}
+	if got.Target != website.Target {
+		t.Errorf("updated target = %q, want %q", got.Target, website.Target)
+	}
+	if got.State != types.WebsiteStateDisabled {
+		t.Errorf("updated state = %q, want %q", got.State, types.WebsiteStateDisabled)
+	}
+	if got.Rewrites == nil || len(got.Rewrites) != 0 {
+		t.Errorf("updated rewrites = %#v, want an empty slice", got.Rewrites)
+	}
+
+	websites, err := store.ListWebsites(ctx, website.NodeID)
+	if err != nil {
+		t.Fatalf("list websites: %v", err)
+	}
+	if len(websites) != 1 || !reflect.DeepEqual(websites[0], got) {
+		t.Fatalf("list websites = %#v, want %#v", websites, got)
+	}
+}
+
+func TestUpdateWebsiteReturnsNotFound(t *testing.T) {
+	store, _ := openTestStore(t)
+	website := testWebsite()
+	website.ID = "missing"
+	if err := store.UpdateWebsite(context.Background(), website); !errors.Is(err, ErrWebsiteNotFound) {
+		t.Fatalf("error = %v, want ErrWebsiteNotFound", err)
+	}
+}
+
 func TestNodesPersistAcrossReopen(t *testing.T) {
 	ctx := context.Background()
 	store, path := openTestStore(t)

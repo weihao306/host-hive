@@ -68,13 +68,18 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 }
 
 func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error {
-	updates := map[string]any{
-		"domain": website.Domain, "target_type": website.TargetType, "target": website.Target,
-		"proxy_host": website.ProxyHost, "rewrites": nonNilRewrites(website.Rewrites),
-		"note": website.Note, "enabled": website.Enabled, "state": website.State,
-		"error": website.Error, "updated_at": Timestamp{Time: time.Now().UTC()},
+	record := Website{
+		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
+		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
+		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		State: website.State, Error: website.Error, UpdatedAt: Timestamp{Time: time.Now().UTC()},
 	}
-	result := s.db.WithContext(ctx).Model(&Website{}).Where("node_id = ? AND id = ?", website.NodeID, website.ID).Updates(updates)
+	// Select every mutable column so zero values (for example disabled websites) are written,
+	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
+	result := s.db.WithContext(ctx).Model(&Website{}).
+		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error", "updated_at").
+		Updates(record)
 	if result.Error != nil {
 		return fmt.Errorf("update website: %w", result.Error)
 	}
