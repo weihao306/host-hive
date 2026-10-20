@@ -11,7 +11,7 @@ import (
 
 func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 	s := newTestServer(t)
-	if err := s.store.CreateEnrollment(t.Context(), "enroll-secret", time.Now().Add(time.Hour)); err != nil {
+	if err := s.store.CreateEnrollment(t.Context(), "enroll-secret", "single", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	engine, err := newRouter(s)
@@ -54,6 +54,14 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 		t.Fatalf("stored node=%#v", node)
 	}
 
+	request = httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(`{"token":"enroll-secret","node":{"name":"edge-again","hostname":"edge-2"}}`))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("single-use enrollment status=%d body=%s", response.Code, response.Body)
+	}
+
 	if err := s.store.RevokeAgent(t.Context(), enrolled.NodeID); err != nil {
 		t.Fatal(err)
 	}
@@ -64,5 +72,58 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 	engine.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked heartbeat status=%d", response.Code)
+	}
+}
+
+func TestBatchEnrollmentCanRegisterMultipleNodesAndBeRevoked(t *testing.T) {
+	s := newTestServer(t)
+	if err := s.store.CreateEnrollment(t.Context(), "batch-secret", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"batch-a", "batch-b"} {
+		body := `{"token":"batch-secret","node":{"name":"` + name + `","hostname":"` + name + `","os":"Linux","arch":"amd64"}}`
+		req := httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusCreated {
+			t.Fatalf("batch enrollment status=%d body=%s", res.Code, res.Body)
+		}
+	}
+	var info []struct {
+		ID     string     `json:"id"`
+		Mode   string     `json:"mode"`
+		UsedAt *time.Time `json:"used_at"`
+	}
+	if err := s.store.CreateSession(t.Context(), "test-session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/agents/enrollment", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("list enrollment status=%d", res.Code)
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if len(info) != 1 || info[0].Mode != "batch" || info[0].UsedAt != nil {
+		t.Fatalf("enrollment info=%#v", info)
+	}
+	if err := s.store.RevokeEnrollment(t.Context(), info[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"token":"batch-secret","node":{"name":"batch-c","hostname":"batch-c"}}`
+	req = httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked batch enroll status=%d", res.Code)
 	}
 }

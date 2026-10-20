@@ -51,12 +51,15 @@ func agentCommand() *cobra.Command {
 }
 
 func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	base, err := validateAgentServerURL(serverURL)
 	if err != nil {
 		return err
 	}
-	if logger == nil {
-		logger = slog.Default()
+	if strings.HasPrefix(base, "http://") {
+		logger.Warn("agent connection is not encrypted; use HTTPS to protect enrollment tokens and agent credentials", "server", base)
 	}
 	if collect == nil {
 		collect = system.LocalNode
@@ -137,9 +140,6 @@ func validateAgentServerURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", fmt.Errorf("--server must be an absolute HTTP(S) URL without credentials, query, or fragment")
-	}
-	if u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
-		return "", fmt.Errorf("agent connections to non-local servers require HTTPS")
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }

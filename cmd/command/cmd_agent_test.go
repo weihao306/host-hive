@@ -89,9 +89,9 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 	}
 }
 
-func TestAgentRejectsInsecureRemoteHTTP(t *testing.T) {
-	if _, err := validateAgentServerURL("http://example.com"); err == nil {
-		t.Fatal("expected non-local HTTP URL to be rejected")
+func TestAgentAllowsInsecureRemoteHTTP(t *testing.T) {
+	if got, err := validateAgentServerURL("http://example.com"); err != nil || got != "http://example.com" {
+		t.Fatalf("validated remote HTTP URL = %q, error = %v", got, err)
 	}
 	if got, err := validateAgentServerURL("http://127.0.0.1:8080/base/"); err != nil || got != "http://127.0.0.1:8080/base" {
 		t.Fatalf("validated URL = %q, error = %v", got, err)

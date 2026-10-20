@@ -51,7 +51,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 ## HTTP API
 
-除 `/healthz` 外的业务 API 均需要登录会话；Nginx 安装接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
+除 `/healthz` 和专用 Agent 注册/心跳 API 外的业务 API 均需要登录会话；Nginx 安装接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
 
 | 方法 | 路径 | 返回内容 |
 | --- | --- | --- |
@@ -69,28 +69,30 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
 | `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |
-| `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"ttl_seconds":3600}`，凭据只在响应中明文返回 |
+| `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"mode":"single","ttl_seconds":3600}`；`single` 仅注册一次，`batch` 可重复注册，token 只在创建响应明文返回 |
+| `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |
+| `DELETE` | `/api/agents/enrollment/:id` | 管理员会话撤销尚有效的注册凭据 |
 | `DELETE` | `/api/agents/:id/credentials` | 管理员会话撤销节点 agent 凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘使用量针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
 
 ## 数据采集
 
-服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口应仅通过 HTTPS 暴露；注册凭据有效期为 60 至 86400 秒且只能使用一次，节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 agent 节点标记为离线。此阶段没有 server 到 agent 的连接或远程命令执行能力。
+服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口推荐仅通过 HTTPS 暴露；Agent 也允许使用 HTTP 连接，但启动时会输出未加密连接警告，注册 token 和节点凭证可能被窃听。注册凭据有效期为 60 至 86400 秒，单次凭据只能使用一次，批量凭据可重复注册直至过期或撤销。节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 agent 节点标记为离线。此阶段没有 server 到 agent 的连接或远程命令执行能力。
 
 ## Agent 部署
 
-Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择运行模式。管理员先通过 `POST /api/agents/enrollment` 创建注册 token，然后在远程 Linux 主机首次运行：
+Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择运行模式。在节点管理页面点击“添加节点”，选择单次接入或批量接入并生成 token；token 只展示一次，可复制 agent 命令。单次 token 注册成功即失效；批量 token 可用于多台主机注册，但可在凭据列表随时撤销，且仅赋予注册权限，不可作为节点心跳凭证：
 
 ```bash
 host-hive agent --server https://host-hive.example.com --token <一次性注册凭据> --name web-01
 ```
 
-Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 每 30 秒采集并上报一次，网络或采集失败时指数退避重试，收到 SIGINT/SIGTERM 后退出。非本机 HTTP URL 会被拒绝，远程通信必须使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
+Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 每 30 秒采集并上报一次，网络或采集失败时指数退避重试，收到 SIGINT/SIGTERM 后退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
 
 ## 开发与测试
 
@@ -100,7 +102,7 @@ Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（�
 go test ./...
 ```
 
-Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md) 和 [网站反向代理管理](docs/verification/website-proxy.md)。这些流程仅用于测试，不需要为验证增加应用代码依赖。
+Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md)、[网站反向代理管理](docs/verification/website-proxy.md) 和 [Agent 接入](docs/verification/agent.md)。这些流程仅用于测试，不需要为验证增加应用代码依赖。
 
 ## 许可证
 

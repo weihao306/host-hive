@@ -63,4 +63,42 @@ document.querySelectorAll('[data-filter]').forEach((button) => button.addEventLi
   render();
 }));
 $('search').addEventListener('input', render);
+
+function showEnrollmentModal() { $('node-modal').hidden = false; $('enrollment-result').hidden = true; $('enrollment-create').hidden = false; $('enrollment-error').hidden = true; loadEnrollments(); }
+function hideEnrollmentModal() { $('node-modal').hidden = true; }
+async function createEnrollment() {
+  const button = $('create-enrollment'); button.disabled = true; $('enrollment-error').hidden = true;
+  try {
+    const response = await fetch('/api/agents/enrollment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: $('enrollment-mode').value, ttl_seconds: Number($('enrollment-ttl').value) }) });
+    const data = await response.json(); if (!response.ok) throw new Error(data.error || '生成注册凭据失败');
+    $('enrollment-create').hidden = true; $('enrollment-result').hidden = false;
+    $('enrollment-message').textContent = data.mode === 'batch' ? `批量凭据有效至 ${new Date(data.expires_at).toLocaleString()}，可注册多个节点。` : `单次凭据有效至 ${new Date(data.expires_at).toLocaleString()}，成功注册一个节点后立即失效。`;
+    $('enrollment-token').value = data.token;
+    $('agent-command').textContent = `host-hive agent --server https://<server-address> --token ${data.token} --name <node-name>`;
+    await loadEnrollments();
+  } catch (error) { $('enrollment-error').textContent = error.message; $('enrollment-error').hidden = false; }
+  finally { button.disabled = false; }
+}
+async function loadEnrollments() {
+  try {
+    const response = await fetch('/api/agents/enrollment', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error('无法读取注册凭据');
+    const rows = await response.json();
+    $('enrollments').innerHTML = rows.length ? rows.map((row) => {
+      const state = row.revoked_at ? '已撤销' : (new Date(row.expires_at) <= new Date() ? '已过期' : (row.mode === 'single' && row.used_at ? '已使用' : '有效'));
+      return `<article class="enrollment-row"><span><b>${row.mode === 'batch' ? '批量接入' : '单次接入'}</b><small>${escapeHTML(new Date(row.expires_at).toLocaleString())} · ${state}</small></span>${!row.revoked_at && new Date(row.expires_at) > new Date() ? `<button type="button" data-revoke-enrollment="${escapeHTML(row.id)}">撤销</button>` : ''}</article>`;
+    }).join('') : '<p class="loading">暂无注册凭据</p>';
+  } catch (error) { $('enrollments').textContent = error.message; }
+}
+async function revokeEnrollment(id) {
+  if (!confirm('撤销此注册凭据？尚未使用的 token 和批量接入能力将立即失效。')) return;
+  try { const response = await fetch(`/api/agents/enrollment/${encodeURIComponent(id)}`, { method: 'DELETE' }); if (!response.ok) throw new Error('撤销失败'); await loadEnrollments(); }
+  catch (error) { $('enrollment-error').textContent = error.message; $('enrollment-error').hidden = false; }
+}
+$('add-node').addEventListener('click', showEnrollmentModal);
+$('close-node-modal').addEventListener('click', hideEnrollmentModal);
+$('node-modal').addEventListener('click', (event) => { if (event.target === $('node-modal')) hideEnrollmentModal(); });
+$('create-enrollment').addEventListener('click', createEnrollment);
+$('copy-enrollment').addEventListener('click', async () => { await navigator.clipboard.writeText($('enrollment-token').value); $('copy-enrollment').textContent = '已复制'; });
+$('enrollments').addEventListener('click', (event) => { const button = event.target.closest('[data-revoke-enrollment]'); if (button) revokeEnrollment(button.dataset.revokeEnrollment); });
 loadNodes();

@@ -31,11 +31,15 @@ func bearer(c *gin.Context) string {
 
 func (s *Server) createAgentEnrollment(c *gin.Context) {
 	var request struct {
-		TTLSeconds int `json:"ttl_seconds"`
+		TTLSeconds int    `json:"ttl_seconds"`
+		Mode       string `json:"mode"`
 	}
-	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ttl_seconds must be between 60 and 86400"})
+	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 || (request.Mode != "" && request.Mode != "single" && request.Mode != "batch") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be single or batch and ttl_seconds must be between 60 and 86400"})
 		return
+	}
+	if request.Mode == "" {
+		request.Mode = "single"
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -43,12 +47,32 @@ func (s *Server) createAgentEnrollment(c *gin.Context) {
 		return
 	}
 	token := hex.EncodeToString(raw)
-	if err := s.store.CreateEnrollment(c.Request.Context(), token, time.Now().Add(time.Duration(request.TTLSeconds)*time.Second)); err != nil {
+	expiresAt := time.Now().UTC().Add(time.Duration(request.TTLSeconds) * time.Second)
+	if err := s.store.CreateEnrollment(c.Request.Context(), token, request.Mode, expiresAt); err != nil {
 		s.logger.Error("create agent enrollment", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create enrollment"})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"token": token, "expires_at": time.Now().Add(time.Duration(request.TTLSeconds) * time.Second).UTC().Format(time.RFC3339)})
+	c.JSON(http.StatusCreated, gin.H{"id": storage.EnrollmentID(token), "mode": request.Mode, "token": token, "expires_at": expiresAt.Format(time.RFC3339)})
+}
+
+func (s *Server) listAgentEnrollments(c *gin.Context) {
+	rows, err := s.store.ListEnrollments(c.Request.Context())
+	if err != nil {
+		s.logger.Error("list agent enrollments", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list enrollment tokens"})
+		return
+	}
+	c.JSON(http.StatusOK, rows)
+}
+
+func (s *Server) revokeAgentEnrollment(c *gin.Context) {
+	if err := s.store.RevokeEnrollment(c.Request.Context(), c.Param("id")); err != nil {
+		s.logger.Error("revoke agent enrollment", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not revoke enrollment token"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
 }
 
 func (s *Server) enrollAgent(c *gin.Context) {

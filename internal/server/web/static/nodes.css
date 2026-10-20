@@ -281,6 +281,26 @@ p {
     opacity: 1
 }
 
+.add { cursor:pointer }
+.node-modal-backdrop[hidden],#enrollment-result[hidden],#enrollment-create[hidden] { display:none }
+.node-modal-backdrop { position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(12,27,24,.48) }
+.node-modal { width:min(620px,100%);max-height:90vh;overflow:auto;border:1px solid #dce7e2;border-radius:14px;background:#fff;box-shadow:0 20px 60px #102b2540;color:#1c302e }
+.node-modal>header { display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid #e8efec }
+.node-modal>header h2 { margin:0;font-size:17px }
+.node-modal>header button { border:0;background:transparent;font-size:24px;cursor:pointer;color:#667873 }
+.node-modal-body { padding:20px 22px }
+.node-modal-body label { display:block;margin:12px 0 6px;font-size:12px;font-weight:600 }
+.node-modal-body select,.node-modal-body textarea { width:100%;padding:10px;border:1px solid #dbe5e0;border-radius:7px;background:#f8faf9;color:inherit;font:inherit }
+.node-modal-body .form-hint { margin:12px 0;color:#748780;font-size:11px;line-height:1.6 }
+#agent-command { overflow:auto;padding:12px;border-radius:7px;background:#f1f5f3;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere }
+.enrollment-list { margin-top:22px;border-top:1px solid #e8efec;padding-top:16px }
+.enrollment-list h3 { margin:0 0 8px;font-size:14px }
+.enrollment-row { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #eef2f0;font-size:12px }
+.enrollment-row small { display:block;margin-top:4px;color:#82928f;font-size:10px }
+.enrollment-row button { border:1px solid #e3c7c1;border-radius:6px;padding:6px 9px;background:#fff8f6;color:#a54c3c;cursor:pointer;font:inherit;font-size:11px }
+.node-modal-body .error { display:block }
+.node-modal-body .error[hidden] { display:none }
+
 .stats {
     display: grid;
     grid-template-columns: repeat(4, 1fr);

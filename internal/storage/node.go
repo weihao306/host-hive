@@ -183,8 +183,11 @@ func (n Node) toTypes() types.Node {
 type AgentEnrollment struct {
 	ID        string    `gorm:"primaryKey;size:64"`
 	TokenHash string    `gorm:"uniqueIndex;not null"`
+	Mode      string    `gorm:"not null;default:'single'"`
+	CreatedAt time.Time `gorm:"not null;default:CURRENT_TIMESTAMP"`
 	ExpiresAt time.Time `gorm:"index;not null"`
 	UsedAt    *time.Time
+	RevokedAt *time.Time
 }
 
 type AgentCredential struct {
@@ -198,10 +201,13 @@ func hashAgentToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func EnrollmentID(token string) string { return hashAgentToken(token) }
+
 var ErrInvalidAgentToken = errors.New("invalid agent token")
 
-func (s *Store) CreateEnrollment(ctx context.Context, token string, expires time.Time) error {
-	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), ExpiresAt: expires}).Error
+func (s *Store) CreateEnrollment(ctx context.Context, token, mode string, expires time.Time) error {
+	now := time.Now().UTC()
+	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), Mode: mode, CreatedAt: now, ExpiresAt: expires}).Error
 }
 
 func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, string, error) {
@@ -216,7 +222,7 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 	node.ID = "agent_" + nodeID
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var enrollment AgentEnrollment
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND used_at IS NULL AND expires_at > ?", hashAgentToken(token), time.Now()).Take(&enrollment).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (mode = ? OR used_at IS NULL)", hashAgentToken(token), time.Now(), "batch").Take(&enrollment).Error; err != nil {
 			return ErrInvalidAgentToken
 		}
 		node.ConnectionType = "agent"
@@ -224,9 +230,11 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 		if err := saveNodeTx(ctx, tx, node); err != nil {
 			return err
 		}
-		now := time.Now().UTC()
-		if err := tx.Model(&enrollment).Update("used_at", now).Error; err != nil {
-			return err
+		if enrollment.Mode != "batch" {
+			now := time.Now().UTC()
+			if err := tx.Model(&enrollment).Update("used_at", now).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error
 	})
@@ -234,6 +242,32 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 		return "", "", err
 	}
 	return node.ID, credential, nil
+}
+
+type EnrollmentInfo struct {
+	ID        string     `json:"id"`
+	Mode      string     `json:"mode"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+}
+
+func (s *Store) ListEnrollments(ctx context.Context) ([]EnrollmentInfo, error) {
+	var rows []AgentEnrollment
+	if err := s.db.WithContext(ctx).Order("created_at DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]EnrollmentInfo, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, EnrollmentInfo{ID: row.ID, Mode: row.Mode, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, UsedAt: row.UsedAt, RevokedAt: row.RevokedAt})
+	}
+	return out, nil
+}
+
+func (s *Store) RevokeEnrollment(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	return s.db.WithContext(ctx).Model(&AgentEnrollment{}).Where("id = ? AND revoked_at IS NULL", id).Update("revoked_at", now).Error
 }
 
 func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {

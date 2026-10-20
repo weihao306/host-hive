@@ -23,7 +23,7 @@
   <main class="main">
     <header class="topbar"><div>工作台 <i>›</i> <b>节点管理</b></div><span class="service"><i></i>控制中心正常</span><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div><span class="user">♙</span></header>
     <section class="content">
-      <div class="heading"><div><p class="eyebrow">HOST HIVE　/　INFRASTRUCTURE</p><h1>节点管理</h1><p>统一管理已接入 Host Hive 的服务器节点</p></div><button class="add" disabled>＋ 添加节点</button></div>
+      <div class="heading"><div><p class="eyebrow">HOST HIVE　/　INFRASTRUCTURE</p><h1>节点管理</h1><p>统一管理已接入 Host Hive 的服务器节点</p></div><button class="add" id="add-node" type="button">＋ 添加节点</button></div>
       <section class="stats">
         <article><span class="stat-icon blue">⌘</span><label>全部节点<strong id="total">—</strong></label><small>当前接入</small></article>
         <article><span class="stat-icon green">✓</span><label>在线节点<strong id="online">—</strong></label><small>运行正常</small></article>
@@ -38,6 +38,7 @@
         <footer><span id="pagination">—</span></footer>
       </section>
       <div id="error" class="error" hidden></div>
+      <div class="node-modal-backdrop" id="node-modal" hidden><section class="node-modal" role="dialog" aria-modal="true" aria-labelledby="node-modal-title"><header><h2 id="node-modal-title">接入节点</h2><button type="button" id="close-node-modal" aria-label="关闭">×</button></header><div class="node-modal-body"><div id="enrollment-create"><label for="enrollment-mode">注册凭据类型</label><select id="enrollment-mode"><option value="single">单次接入（仅注册一个节点）</option><option value="batch">批量接入（可注册多个节点）</option></select><label for="enrollment-ttl">有效期</label><select id="enrollment-ttl"><option value="3600">1 小时</option><option value="86400">24 小时</option></select><p class="form-hint">批量凭据只允许注册新节点。注册后每个节点会获得独立凭证；可在凭据列表撤销批量注册权限。</p><button class="add" id="create-enrollment" type="button">生成接入凭据</button></div><div id="enrollment-result" hidden><p class="form-hint" id="enrollment-message"></p><label for="enrollment-token">一次性显示的注册凭据</label><textarea id="enrollment-token" readonly rows="3"></textarea><button class="add" id="copy-enrollment" type="button">复制凭据</button><pre id="agent-command"></pre></div><section class="enrollment-list"><h3>注册凭据</h3><div id="enrollments">加载中…</div></section><p id="enrollment-error" class="error" hidden></p></div></section></div>
       <small class="page-foot">Host Hive · 节点管理 <span>所有节点连接与操作均记录在操作审计中。</span></small>
     </section>
   </main>

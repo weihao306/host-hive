@@ -191,6 +191,8 @@ func registerAuthRoutes(r *gin.Engine, s *Server) {
 	protected.PUT("/auth/credentials", s.changeCredentials)
 	protected.POST("/auth/credentials", s.changeCredentials)
 	protected.POST("/agents/enrollment", s.createAgentEnrollment)
+	protected.GET("/agents/enrollment", s.listAgentEnrollments)
+	protected.DELETE("/agents/enrollment/:id", s.revokeAgentEnrollment)
 	protected.DELETE("/agents/:id/credentials", s.revokeAgentCredential)
 }
 

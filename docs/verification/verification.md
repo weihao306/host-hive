@@ -14,6 +14,7 @@
 | `verification.md` | 本文件：验证环境、构建部署、通用方法、网络边界和清理 |
 | [`nginx-install.md`](nginx-install.md) | Nginx 检测、包管理器安装、回环保护和“只安装不启动” |
 | [`website-proxy.md`](website-proxy.md) | 网站反向代理的创建、停用、删除、配置校验、reload 和失败回滚 |
+| [`agent.md`](agent.md) | Agent 注册凭据管理、单次/批量接入和 Docker Agent 实际运行验证 |
 
 功能验证顺序：
 
