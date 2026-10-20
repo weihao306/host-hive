@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"testing"
 	"time"
@@ -56,5 +57,18 @@ func TestResetAuthInvalidatesSessions(t *testing.T) {
 	}
 	if err := store.Authenticate(context.Background(), username, password); err != nil {
 		t.Fatalf("authenticate reset credentials: %v", err)
+	}
+}
+
+func TestResetAuthRequiresInitializedCredentials(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	_, _, err = store.ResetAuth(context.Background())
+	if !errors.Is(err, ErrAuthNotInitialized) {
+		t.Fatalf("reset error = %v, want %v", err, ErrAuthNotInitialized)
 	}
 }

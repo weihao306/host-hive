@@ -112,7 +112,9 @@ func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
 		t.Fatalf("login page status = %d", login.Code)
 	}
 	for _, expected := range []string{"登录控制台", "用户名", "请输入登录密码", "password-toggle", "role=\"alert\"", "SERVER MANAGEMENT"} {
-		if !strings.Contains(login.Body.String(), expected) { t.Errorf("login page missing %q", expected) }
+		if !strings.Contains(login.Body.String(), expected) {
+			t.Errorf("login page missing %q", expected)
+		}
 	}
 }
 
@@ -179,7 +181,18 @@ func TestWebPagesAreServed(t *testing.T) {
 	}
 	for _, path := range []string{"/settings", "/nodes"} {
 		body := serveGet(t, router, path).Body.String()
-		if !strings.Contains(body, `href="/settings"`) { t.Errorf("%s page should include the settings navigation entry", path) }
-		if !strings.Contains(body, `id="logout-button"`) { t.Errorf("%s page should include the account menu trigger", path) }
+		if !strings.Contains(body, `href="/settings"`) {
+			t.Errorf("%s page should include the settings navigation entry", path)
+		}
+		if !strings.Contains(body, `id="logout-button"`) {
+			t.Errorf("%s page should include the account menu trigger", path)
+		}
+	}
+
+	for _, path := range []string{"/", "/nodes", "/nodes/local", "/nodes/local/websites", "/settings"} {
+		body := serveGet(t, router, path).Body.String()
+		if count := strings.Count(body, `src="/static/account.js"`); count != 1 {
+			t.Errorf("%s includes account.js %d times, want 1", path, count)
+		}
 	}
 }

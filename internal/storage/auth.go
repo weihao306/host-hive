@@ -14,7 +14,10 @@ import (
 
 const credentialAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-var ErrInvalidCredentials = errors.New("invalid credentials")
+var (
+	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrAuthNotInitialized = errors.New("authentication is not initialized; start the server first")
+)
 
 type AuthCredential struct {
 	ID           uint   `gorm:"primaryKey"`
@@ -118,11 +121,11 @@ func (s *Store) ResetAuth(ctx context.Context) (string, string, error) {
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var credential AuthCredential
-		if err := tx.First(&credential).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("authentication is not initialized; start the server first")
-			}
+		if err := tx.Limit(1).Find(&credential).Error; err != nil {
 			return err
+		}
+		if credential.ID == 0 {
+			return ErrAuthNotInitialized
 		}
 		if err := tx.Model(&credential).Updates(map[string]any{"username": username, "password_hash": string(hash), "updated_at": time.Now()}).Error; err != nil {
 			return err
@@ -130,6 +133,9 @@ func (s *Store) ResetAuth(ctx context.Context) (string, string, error) {
 		return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&AuthSession{}).Error
 	})
 	if err != nil {
+		if errors.Is(err, ErrAuthNotInitialized) {
+			return "", "", err
+		}
 		return "", "", fmt.Errorf("reset authentication: %w", err)
 	}
 	return username, password, nil

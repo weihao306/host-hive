@@ -66,8 +66,26 @@ func Open(path string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
+	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		if err := restrictDatabasePermissions(path); err != nil {
+			_ = sqlDB.Close()
+			return nil, err
+		}
+	}
 
 	return &Store{db: db}, nil
+}
+
+// restrictDatabasePermissions limits the database and its SQLite sidecar files
+// to the current user. SQLite creates new WAL and shared-memory files with the
+// database file's permissions, so future sidecars inherit the same mode.
+func restrictDatabasePermissions(path string) error {
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(name, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("restrict database permissions: %w", err)
+		}
+	}
+	return nil
 }
 
 func isInMemory(path string) bool {
