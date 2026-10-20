@@ -21,14 +21,13 @@
     <a class="nav-item disabled" href="#monitor"><span class="nav-icon">⌁</span>监控</a>
     <a class="nav-item disabled" href="#audit"><span class="nav-icon">▧</span>操作审计</a>
     <p class="nav-label system-label">系统</p>
-    <a class="nav-item disabled" href="#settings"><span class="nav-icon">⚙</span>设置</a>
-    <div class="sidebar-bottom"><span class="avatar">管</span><span><b>管理员</b><small>本地控制中心</small></span><span
-        class="more">···</span></div>
+    <a class="nav-item" href="/settings"><span class="nav-icon">⚙</span>设置</a>
+    <div class="sidebar-bottom"><button class="avatar account-trigger" id="logout-button" type="button" aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div>
   </aside>
   <main class="main">
     <header class="topbar">
       <div class="breadcrumb">工作台 <span>›</span> <b>本机总览</b></div>
-      <div class="top-status"><i></i><span id="service-status">正在连接</span></div><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div><span class="lock">♙</span>
+      <div class="top-status"><i></i><span id="service-status">正在连接</span></div><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div>
     </header>
     <section class="content">
       <div class="page-heading">
@@ -123,6 +122,7 @@
     </section>
   </main>
   <script src="/static/overview.js" defer></script>
+  <script src="/static/account.js" defer></script>
   <script src="/static/theme.js" defer></script>
 </body>
 

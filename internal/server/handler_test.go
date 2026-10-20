@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"host-hive/internal/storage"
 
@@ -35,16 +36,29 @@ func newTestServer(t *testing.T) *Server {
 		}
 	})
 
-	return &Server{
+	s := &Server{
 		store:  store,
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	username, _, initialized, err := store.InitializeAuth(t.Context())
+	if err != nil || !initialized {
+		t.Fatalf("initialize test auth: initialized=%v err=%v", initialized, err)
+	}
+	if err := store.ChangeAuth(t.Context(), "testuser", "testpassword0001"); err != nil {
+		t.Fatal(err)
+	}
+	_ = username
+	return s
 }
 
 func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 
-	router, err := newRouter(newTestServer(t))
+	s := newTestServer(t)
+	if err := s.store.CreateSession(t.Context(), "test-session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
 	if err != nil {
 		t.Fatalf("build router: %v", err)
 	}
@@ -55,7 +69,9 @@ func serveGet(t *testing.T, handler http.Handler, path string) *httptest.Respons
 	t.Helper()
 
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	request.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	handler.ServeHTTP(response, request)
 	return response
 }
 
@@ -73,6 +89,48 @@ func TestHealthzReturnsDashboardShape(t *testing.T) {
 	}
 	if health.Status != "ok" {
 		t.Fatalf("health status = %q, want %q; body: %s", health.Status, "ok", response.Body)
+	}
+}
+
+func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
+	router, err := newRouter(newTestServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := serveGet(t, router, "/api/nodes")
+	if api.Code != http.StatusUnauthorized {
+		t.Fatalf("API status = %d, want 401", api.Code)
+	}
+	page := httptest.NewRecorder()
+	router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	if page.Code != http.StatusSeeOther || page.Header().Get("Location") != "/login" {
+		t.Fatalf("page response = %d location %q", page.Code, page.Header().Get("Location"))
+	}
+	login := httptest.NewRecorder()
+	router.ServeHTTP(login, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if login.Code != http.StatusOK {
+		t.Fatalf("login page status = %d", login.Code)
+	}
+	for _, expected := range []string{"登录控制台", "用户名", "请输入登录密码", "password-toggle", "role=\"alert\"", "SERVER MANAGEMENT"} {
+		if !strings.Contains(login.Body.String(), expected) { t.Errorf("login page missing %q", expected) }
+	}
+}
+
+func TestAuthenticatedBusinessAssetsOnly(t *testing.T) {
+	router, err := newRouter(newTestServer(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/static/nodes.js", "/static/theme.css"} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		want := http.StatusUnauthorized
+		if path == "/static/theme.css" {
+			want = http.StatusOK
+		}
+		if response.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, response.Code, want)
+		}
 	}
 }
 
@@ -118,5 +176,10 @@ func TestWebPagesAreServed(t *testing.T) {
 		if !strings.Contains(websites, item) {
 			t.Errorf("website page sidebar should contain %q", item)
 		}
+	}
+	for _, path := range []string{"/settings", "/nodes"} {
+		body := serveGet(t, router, path).Body.String()
+		if !strings.Contains(body, `href="/settings"`) { t.Errorf("%s page should include the settings navigation entry", path) }
+		if !strings.Contains(body, `id="logout-button"`) { t.Errorf("%s page should include the account menu trigger", path) }
 	}
 }

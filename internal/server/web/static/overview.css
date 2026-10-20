@@ -142,6 +142,7 @@ body {
 }
 
 .sidebar-bottom {
+    position: relative;
     margin-top: auto;
     border-top: 1px solid #2d4642;
     padding: 20px 8px 2px;
@@ -161,6 +162,9 @@ body {
     font-size: 12px
 }
 
+.avatar.account-trigger { padding: 0; border: 0; cursor: pointer }
+.avatar.account-trigger:hover,.avatar.account-trigger:focus-visible { outline: 2px solid #67e8c2; outline-offset: 2px }
+
 .sidebar-bottom b {
     font-size: 11px;
     font-weight: 600
@@ -174,10 +178,39 @@ body {
 
 .more {
     margin-left: auto;
+    padding: 3px 5px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
     font-size: 21px;
     color: #78918a;
-    letter-spacing: 2px
+    letter-spacing: 2px;
+    cursor: pointer
 }
+
+.more:hover,
+.more:focus-visible {
+    background: #24413d;
+    color: #e9f4f1;
+    outline: none
+}
+
+.account-menu {
+    position: absolute;
+    right: 5px;
+    bottom: 52px;
+    z-index: 5;
+    min-width: 142px;
+    padding: 5px;
+    border: 1px solid #36504b;
+    border-radius: 8px;
+    background: #1c3531;
+    box-shadow: 0 8px 20px rgba(0,0,0,.2)
+}
+
+.account-menu[hidden] { display: none }
+.account-menu button { width: 100%; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: #e9f4f1; text-align: left; font: inherit; font-size: 12px; cursor: pointer }
+.account-menu button:hover, .account-menu button:focus-visible { background: #29443e; outline: none }
 
 .main {
     margin-left: 236px;
@@ -191,6 +224,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 20px;
     padding: 0 34px
 }
 
@@ -213,11 +247,29 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
     background: #f4f7f5;
-    border-radius: 8px;
-    padding: 8px 12px;
+    border: 1px solid #e9efec;
+    border-radius: 999px;
+    padding: 7px 12px;
     color: #54716a;
     font-size: 10px
+}
+
+.topbar .theme-control { margin-left: auto; flex: 0 0 auto }
+.topbar .breadcrumb { min-width: 0; white-space: nowrap }
+
+@media(max-width:740px) {
+    .topbar { gap: 10px; padding: 0 14px }
+    .topbar .breadcrumb { overflow: hidden; text-overflow: ellipsis }
+    .top-status { gap: 6px; padding: 6px 9px; white-space: nowrap }
+    .topbar .theme-control { gap: 1px }
+}
+
+@media(max-width:480px) {
+    .topbar { gap: 7px; padding: 0 10px }
+    .top-status { font-size: 0; padding: 8px }
+    .top-status i { width: 8px; height: 8px }
 }
 
 .top-status i,

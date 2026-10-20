@@ -33,7 +33,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 网站配置默认写入 `/etc/nginx/conf.d/host-hive-websites.conf`。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload。
 
-将地址绑定到非本机接口会使服务可从网络访问。当前项目没有提供身份认证或授权，不应在未设置外部访问控制的情况下直接暴露到不可信网络。
+将地址绑定到非本机接口会使服务可从网络访问。Host Hive 使用单管理员账号认证；生产环境应通过提供 HTTPS 的上层反向代理访问，并正确传递 `X-Forwarded-Proto`。
 
 ## 页面
 
@@ -43,16 +43,22 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `/nodes` | 已登记节点列表、搜索及筛选 |
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
+| `/login` | 管理员登录 |
+| `/settings` | 修改管理员用户名和密码 |
 
 页面资源嵌入 Go 程序，无需单独部署前端静态文件。
 
 ## HTTP API
 
-查询接口不需要请求体或认证；Nginx 安装接口会执行本机系统命令，需明确确认且需要 root 或免密 sudo：
+除 `/healthz` 外的业务 API 均需要登录会话；Nginx 安装接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
 
 | 方法 | 路径 | 返回内容 |
 | --- | --- | --- |
 | `GET` | `/healthz` | 健康状态，例如 `{"status":"ok"}` |
+| `POST` | `/api/auth/login` | 使用用户名和密码登录，设置 HttpOnly 会话 Cookie |
+| `POST` | `/api/auth/logout` | 注销当前会话（需要认证） |
+| `GET` | `/api/auth` | 获取当前已登录用户名 |
+| `POST` | `/api/auth/credentials` | 验证当前用户名和密码并修改用户名和密码 |
 | `GET` | `/api/nodes` | 已持久化节点及各自最近一次指标快照的 JSON 数组 |
 | `GET` | `/api/nodes/:id` | 指定节点；节点不存在时返回 `404` |
 | `GET` | `/api/node/` | 与 `/api/nodes` 相同的节点列表 |
@@ -63,7 +69,9 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
 | `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘使用量针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。Host Hive 尚无身份认证，安装 API 仅接受本机回环连接；使用反向代理时必须在代理层另行配置访问控制。
+首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
+
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘使用量针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
 
 ## 数据采集
 

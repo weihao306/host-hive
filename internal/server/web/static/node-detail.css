@@ -241,12 +241,15 @@ p {
     text-decoration: none
 }
 
+.sidebar-bottom > .node-nav { margin: 0 0 16px; }
+
 .back-link span {
     color: #8ca9a1;
     font-size: 15px
 }
 
 .account {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 11px;
@@ -264,6 +267,9 @@ p {
     font-size: 12px
 }
 
+.avatar.account-trigger { padding: 0; border: 0; cursor: pointer }
+.avatar.account-trigger:hover,.avatar.account-trigger:focus-visible { outline: 2px solid #67e8c2; outline-offset: 2px }
+
 .account b {
     color: #e1eeea;
     font-size: 11px
@@ -277,9 +283,26 @@ p {
 
 .more {
     margin-left: auto;
+    padding: 3px 5px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
     color: #78918a;
-    font-size: 19px
+    font-size: 19px;
+    cursor: pointer
 }
+
+.more:hover,
+.more:focus-visible {
+    background: #24413d;
+    color: #e9f4f1;
+    outline: none
+}
+
+.account-menu { position:absolute;right:5px;bottom:45px;z-index:5;min-width:142px;padding:5px;border:1px solid #36504b;border-radius:8px;background:#1c3531;box-shadow:0 8px 20px rgba(0,0,0,.2) }
+.account-menu[hidden] { display:none }
+.account-menu button { width:100%;padding:9px 10px;border:0;border-radius:5px;background:transparent;color:#e9f4f1;text-align:left;font:inherit;font-size:12px;cursor:pointer }
+.account-menu button:hover,.account-menu button:focus-visible { background:#29443e;outline:none }
 
 .main {
     margin-left: 250px;

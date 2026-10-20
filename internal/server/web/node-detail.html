@@ -84,7 +84,8 @@
 
     <div class="sidebar-bottom">
       <a class="back-link" href="/nodes"><span aria-hidden="true">←</span>返回节点列表</a>
-      <div class="account"><span class="avatar">管</span><span><b>管理员</b><small>本地控制中心</small></span><span class="more">···</span></div>
+      <a class="node-nav" href="/settings"><span>⚙</span>设置</a>
+      <div class="account"><button class="avatar account-trigger" id="logout-button" type="button" aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div>
     </div>
   </aside>
 
@@ -224,6 +225,7 @@
     </section>
   </main>
   <script src="/static/node-detail.js" defer></script>
+  <script src="/static/account.js" defer></script>
   <script src="/static/theme.js" defer></script>
 </body>
 

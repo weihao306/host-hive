@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -44,6 +46,15 @@ func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logge
 	}
 	defer store.Close()
 
+	username, password, initialized, err := store.InitializeAuth(context.Background())
+	if err != nil {
+		return err
+	}
+	if initialized {
+		if _, err := fmt.Fprintf(os.Stdout, "Host Hive administrator credentials (save now; shown once)\nUsername: %s\nPassword: %s\n", username, password); err != nil {
+			return err
+		}
+	}
 	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}}
 	ctx, cancel := context.WithCancel(context.Background())
 	var sampler sync.WaitGroup
@@ -74,10 +85,13 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
-	if err := registerStaticRoutes(r); err != nil {
+	if err := registerStaticRoutes(r, s); err != nil {
 		return nil, err
 	}
-	registerAPIRoutes(r, s)
+	api := r.Group("/api", s.requireAPIAuth())
+	registerAPIRoutes(api, s)
+	registerAuthRoutes(r, s)
+	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 
 	return r, nil
 }
@@ -99,7 +113,7 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 	}
 }
 
-func registerStaticRoutes(r *gin.Engine) error {
+func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	staticFS, err := fs.Sub(webFiles, "web/static")
 	if err != nil {
 		return err
@@ -120,42 +134,71 @@ func registerStaticRoutes(r *gin.Engine) error {
 	if err != nil {
 		return err
 	}
+	loginHTML, err := webFiles.ReadFile("web/login.html")
+	if err != nil {
+		return err
+	}
+	settingsHTML, err := webFiles.ReadFile("web/settings.html")
+	if err != nil {
+		return err
+	}
+	if err := fs.WalkDir(staticFS, ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || path == "theme.css" {
+			return nil
+		}
+		r.GET("/static/"+path, func(c *gin.Context) {
+			if !s.validRequestSession(c) {
+				c.AbortWithStatus(http.StatusUnauthorized)
+				return
+			}
+			c.FileFromFS(path, http.FS(staticFS))
+		})
+		return nil
+	}); err != nil {
+		return err
+	}
+	r.GET("/static/theme.css", func(c *gin.Context) { c.FileFromFS("theme.css", http.FS(staticFS)) })
 
-	r.GET("/", func(c *gin.Context) {
+	r.GET("/login", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", loginHTML) })
+	r.GET("/settings", s.requirePageAuth(), func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", settingsHTML) })
+	r.GET("/", s.requirePageAuth(), func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
 	})
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
-	r.GET("/nodes", func(c *gin.Context) {
+	r.GET("/nodes", s.requirePageAuth(), func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", nodesHTML)
 	})
-	r.GET("/nodes/:id", func(c *gin.Context) {
+	r.GET("/nodes/:id", s.requirePageAuth(), func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", nodeDetailHTML)
 	})
-	r.GET("/nodes/:id/websites", func(c *gin.Context) {
+	r.GET("/nodes/:id/websites", s.requirePageAuth(), func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", websitesHTML)
 	})
-	r.StaticFS("/static", http.FS(staticFS))
-
 	return nil
 }
 
-func registerAPIRoutes(r *gin.Engine, s *Server) {
-	r.GET("/healthz", func(c *gin.Context) {
-		// The dashboard reads health.status directly, not from an API envelope.
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
+func registerAuthRoutes(r *gin.Engine, s *Server) {
+	r.POST("/api/auth/login", s.login)
+	protected := r.Group("/api", s.requireAPIAuth())
+	protected.POST("/auth/logout", s.logout)
+	protected.GET("/auth", s.authStatus)
+	protected.PUT("/auth/credentials", s.changeCredentials)
+	protected.POST("/auth/credentials", s.changeCredentials)
+}
 
-	api := r.Group("/api")
-	node := api.Group("/node")
-	node.GET("/metrics", s.Metrics)
-	node.GET("/", s.ListNodes)
-	api.GET("/nodes", s.ListNodes)
-	api.GET("/nodes/:id", s.GetNode)
-	api.POST("/nodes/:id/nginx/install", s.InstallNginx)
-	api.GET("/nodes/:id/websites", s.ListWebsites)
-	api.POST("/nodes/:id/websites", s.CreateWebsite)
-	api.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
-	api.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)
+func registerAPIRoutes(r gin.IRoutes, s *Server) {
+	r.GET("/node/metrics", s.Metrics)
+	r.GET("/node/", s.ListNodes)
+	r.GET("/nodes", s.ListNodes)
+	r.GET("/nodes/:id", s.GetNode)
+	r.POST("/nodes/:id/nginx/install", s.InstallNginx)
+	r.GET("/nodes/:id/websites", s.ListWebsites)
+	r.POST("/nodes/:id/websites", s.CreateWebsite)
+	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
+	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)
 }

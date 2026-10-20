@@ -15,6 +15,7 @@ func Execute() error {
 		SilenceErrors: true,
 	}
 	rootCmd.AddCommand(serverCommand())
+	rootCmd.AddCommand(authCommand())
 	return rootCmd.Execute()
 }
 
