@@ -1,0 +1,224 @@
+package command
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"host-hive/internal/system"
+	"host-hive/pkg/types"
+
+	"github.com/spf13/cobra"
+)
+
+const agentReportInterval = 30 * time.Second
+
+type agentConfig struct {
+	Server     string `json:"server"`
+	NodeID     string `json:"node_id"`
+	Credential string `json:"credential"`
+}
+
+func agentCommand() *cobra.Command {
+	var serverURL, enrollmentToken, name, configPath string
+	cmd := &cobra.Command{
+		Use: "agent", Short: "Run Host Hive as a managed host agent",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer cancel()
+			return runAgent(ctx, serverURL, enrollmentToken, name, configPath, logger, system.LocalNode)
+		},
+	}
+	cmd.Flags().StringVar(&serverURL, "server", "", "Host Hive server base URL")
+	cmd.Flags().StringVar(&enrollmentToken, "token", "", "one-time enrollment token (first run only)")
+	cmd.Flags().StringVar(&name, "name", "", "display name for this node (defaults to hostname)")
+	cmd.Flags().StringVar(&configPath, "config", "/etc/host-hive/agent.json", "agent credential configuration file")
+	_ = cmd.MarkFlagRequired("server")
+	return cmd
+}
+
+func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
+	base, err := validateAgentServerURL(serverURL)
+	if err != nil {
+		return err
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if collect == nil {
+		collect = system.LocalNode
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	config, err := readAgentConfig(configPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		if strings.TrimSpace(enrollmentToken) == "" {
+			return fmt.Errorf("agent is not enrolled; provide --token for initial registration")
+		}
+		node, err := collect()
+		if err != nil {
+			return fmt.Errorf("collect local host: %w", err)
+		}
+		if strings.TrimSpace(name) != "" {
+			node.Name = strings.TrimSpace(name)
+		}
+		var response struct {
+			NodeID     string `json:"node_id"`
+			Credential string `json:"credential"`
+		}
+		if err := postAgentJSON(ctx, client, base+"/api/agent/enroll", "", map[string]any{"token": enrollmentToken, "node": node}, &response); err != nil {
+			return fmt.Errorf("enroll agent: %w", err)
+		}
+		if response.NodeID == "" || response.Credential == "" {
+			return fmt.Errorf("server returned incomplete agent credentials")
+		}
+		config = agentConfig{Server: base, NodeID: response.NodeID, Credential: response.Credential}
+		if err := writeAgentConfig(configPath, config); err != nil {
+			return fmt.Errorf("save agent credentials: %w", err)
+		}
+		logger.Info("agent enrolled", "node_id", config.NodeID, "config", configPath)
+	} else if config.Server != base {
+		return fmt.Errorf("configured server %q does not match --server %q", config.Server, base)
+	}
+
+	backoff := time.Second
+	for {
+		node, collectErr := collect()
+		if collectErr == nil {
+			node.ID = config.NodeID
+			if strings.TrimSpace(name) != "" {
+				node.Name = strings.TrimSpace(name)
+			}
+			collectErr = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", config.Credential, node, nil)
+		}
+		if collectErr == nil {
+			backoff = time.Second
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(agentReportInterval):
+			}
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		logger.Warn("agent report failed; retrying", "error", collectErr, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+		}
+	}
+}
+
+func validateAgentServerURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", fmt.Errorf("--server must be an absolute HTTP(S) URL without credentials, query, or fragment")
+	}
+	if u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
+		return "", fmt.Errorf("agent connections to non-local servers require HTTPS")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func postAgentJSON(ctx context.Context, client *http.Client, endpoint, credential string, payload any, result any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+		req.Method = http.MethodPut
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+	}
+	if result != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result); err != nil {
+			return fmt.Errorf("decode server response: %w", err)
+		}
+	}
+	return nil
+}
+
+func readAgentConfig(path string) (agentConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return agentConfig{}, err
+	}
+	var config agentConfig
+	if err := json.Unmarshal(data, &config); err != nil {
+		return agentConfig{}, fmt.Errorf("decode agent config: %w", err)
+	}
+	if config.NodeID == "" || config.Credential == "" || config.Server == "" {
+		return agentConfig{}, fmt.Errorf("agent config is incomplete")
+	}
+	return config, nil
+}
+
+func writeAgentConfig(path string, config agentConfig) error {
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".agent-config-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if err := temp.Chmod(0o600); err != nil {
+		temp.Close()
+		return err
+	}
+	if _, err := temp.Write(data); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
+}

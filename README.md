@@ -82,6 +82,16 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口应仅通过 HTTPS 暴露；注册凭据有效期为 60 至 86400 秒且只能使用一次，节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 agent 节点标记为离线。此阶段没有 server 到 agent 的连接或远程命令执行能力。
 
+## Agent 部署
+
+Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择运行模式。管理员先通过 `POST /api/agents/enrollment` 创建注册 token，然后在远程 Linux 主机首次运行：
+
+```bash
+host-hive agent --server https://host-hive.example.com --token <一次性注册凭据> --name web-01
+```
+
+Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 每 30 秒采集并上报一次，网络或采集失败时指数退避重试，收到 SIGINT/SIGTERM 后退出。非本机 HTTP URL 会被拒绝，远程通信必须使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
+
 ## 开发与测试
 
 运行全部 Go 测试：

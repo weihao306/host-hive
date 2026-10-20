@@ -60,7 +60,7 @@ func (s *Server) enrollAgent(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "token and valid node metadata are required"})
 		return
 	}
-	credential, err := s.store.EnrollAgent(c.Request.Context(), request.Token, request.Node)
+	nodeID, credential, err := s.store.EnrollAgent(c.Request.Context(), request.Token, request.Node)
 	if err != nil {
 		if errors.Is(err, storage.ErrInvalidAgentToken) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired enrollment token"})
@@ -70,8 +70,7 @@ func (s *Server) enrollAgent(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "could not enroll node"})
 		return
 	}
-	parts := strings.SplitN(credential, ":", 2)
-	c.JSON(http.StatusCreated, gin.H{"node_id": parts[0], "credential": parts[1]})
+	c.JSON(http.StatusCreated, gin.H{"node_id": nodeID, "credential": credential})
 }
 
 func (s *Server) agentHeartbeat(c *gin.Context) {

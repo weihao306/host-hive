@@ -1,0 +1,120 @@
+package command
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"host-hive/pkg/types"
+)
+
+func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
+	var nodeID, credential string
+	var cancel context.CancelFunc
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/agent/enroll":
+			if r.Method != http.MethodPost {
+				t.Errorf("enroll method = %s", r.Method)
+			}
+			var req struct {
+				Token string     `json:"token"`
+				Node  types.Node `json:"node"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			if req.Token != "one-use" || req.Node.Name != "named" {
+				t.Errorf("enroll request = %#v", req)
+			}
+			nodeID, credential = "agent_test", "secret-credential"
+			_ = json.NewEncoder(w).Encode(map[string]string{"node_id": nodeID, "credential": credential})
+		case "/api/agent/heartbeat":
+			if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer "+credential {
+				t.Errorf("heartbeat request method/auth = %s/%q", r.Method, r.Header.Get("Authorization"))
+			}
+			var node types.Node
+			if err := json.NewDecoder(r.Body).Decode(&node); err != nil {
+				t.Error(err)
+			}
+			if node.ID != nodeID || node.Name != "named" {
+				t.Errorf("reported node = %#v", node)
+			}
+			if cancel != nil {
+				cancel()
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	collectCount := 0
+	collect := func() (types.Node, error) {
+		collectCount++
+		return types.Node{ID: "local", Name: "host", Hostname: "host", OS: "Linux", Arch: "amd64", Metrics: types.Metrics{CPUCount: 2, LoadAverage: []float64{0, 0, 0}}}, nil
+	}
+	err := runAgent(ctx, server.URL, "one-use", "named", configPath, nil, collect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if collectCount != 2 {
+		t.Fatalf("collect called %d times, want enrollment and heartbeat", collectCount)
+	}
+
+	config, err := readAgentConfig(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.NodeID != nodeID || config.Credential != credential || config.Server != strings.TrimRight(server.URL, "/") {
+		t.Fatalf("config = %#v", config)
+	}
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("config mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestAgentRejectsInsecureRemoteHTTP(t *testing.T) {
+	if _, err := validateAgentServerURL("http://example.com"); err == nil {
+		t.Fatal("expected non-local HTTP URL to be rejected")
+	}
+	if got, err := validateAgentServerURL("http://127.0.0.1:8080/base/"); err != nil || got != "http://127.0.0.1:8080/base" {
+		t.Fatalf("validated URL = %q, error = %v", got, err)
+	}
+}
+
+func TestRunAgentRequiresEnrollmentTokenForMissingConfig(t *testing.T) {
+	err := runAgent(context.Background(), "https://example.com", "", "", filepath.Join(t.TempDir(), "missing.json"), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "--token") {
+		t.Fatalf("error = %v, want missing enrollment token", err)
+	}
+}
+
+func TestAgentConfigWriteIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "agent.json")
+	if err := writeAgentConfig(path, agentConfig{Server: "https://example.com", NodeID: "agent_x", Credential: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o", info.Mode().Perm())
+	}
+}

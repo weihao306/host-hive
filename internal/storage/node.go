@@ -204,14 +204,14 @@ func (s *Store) CreateEnrollment(ctx context.Context, token string, expires time
 	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), ExpiresAt: expires}).Error
 }
 
-func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, error) {
+func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, string, error) {
 	credential, err := randomCredential(64)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	nodeID, err := randomCredential(32)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	node.ID = "agent_" + nodeID
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -231,9 +231,9 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 		return tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return node.ID + ":" + credential, nil
+	return node.ID, credential, nil
 }
 
 func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
