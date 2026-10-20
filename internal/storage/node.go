@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -31,6 +33,7 @@ type Node struct {
 	NginxInstallMethods []string    `gorm:"column:nginx_install_methods;serializer:json;type:text;not null;default:'[]'"`
 	CreatedAt           Timestamp   `gorm:"type:text;not null"`
 	UpdatedAt           Timestamp   `gorm:"type:text;not null"`
+	LastSeenAt          *Timestamp  `gorm:"column:last_seen_at;type:text;index"`
 	Metric              *NodeMetric `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
@@ -108,6 +111,9 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 
 // ListNodes 返回所有已持久化节点及其最近一次指标，最近更新的节点排在前面。
 func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at < ?", "agent", time.Now().UTC().Add(-90*time.Second)).Update("status", "offline").Error; err != nil {
+		return nil, fmt.Errorf("mark stale agents offline: %w", err)
+	}
 	var records []Node
 	if err := s.db.WithContext(ctx).
 		Preload("Metric").
@@ -126,6 +132,7 @@ func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
 
 // GetNode 返回单个节点及其最近一次指标。
 func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
+	_ = s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND last_seen_at < ?", id, "agent", time.Now().UTC().Add(-90*time.Second)).Update("status", "offline").Error
 	var record Node
 	err := s.db.WithContext(ctx).
 		Preload("Metric").
@@ -156,6 +163,9 @@ func (n Node) toTypes() types.Node {
 			InstallMethods: nonNilStrings(n.NginxInstallMethods),
 		},
 	}
+	if n.LastSeenAt != nil {
+		node.LastSeenAt = n.LastSeenAt.UTC().Format(time.RFC3339)
+	}
 	if n.Metric != nil {
 		node.Metrics = types.Metrics{
 			CPUCount:      n.Metric.CPUCount,
@@ -168,6 +178,93 @@ func (n Node) toTypes() types.Node {
 		}
 	}
 	return node
+}
+
+type AgentEnrollment struct {
+	ID        string    `gorm:"primaryKey;size:64"`
+	TokenHash string    `gorm:"uniqueIndex;not null"`
+	ExpiresAt time.Time `gorm:"index;not null"`
+	UsedAt    *time.Time
+}
+
+type AgentCredential struct {
+	NodeID    string `gorm:"primaryKey;size:64"`
+	TokenHash string `gorm:"uniqueIndex;not null"`
+	RevokedAt *time.Time
+}
+
+func hashAgentToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+var ErrInvalidAgentToken = errors.New("invalid agent token")
+
+func (s *Store) CreateEnrollment(ctx context.Context, token string, expires time.Time) error {
+	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), ExpiresAt: expires}).Error
+}
+
+func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, error) {
+	credential, err := randomCredential(64)
+	if err != nil {
+		return "", err
+	}
+	nodeID, err := randomCredential(32)
+	if err != nil {
+		return "", err
+	}
+	node.ID = "agent_" + nodeID
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var enrollment AgentEnrollment
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND used_at IS NULL AND expires_at > ?", hashAgentToken(token), time.Now()).Take(&enrollment).Error; err != nil {
+			return ErrInvalidAgentToken
+		}
+		node.ConnectionType = "agent"
+		node.Status = "online"
+		if err := saveNodeTx(ctx, tx, node); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		if err := tx.Model(&enrollment).Update("used_at", now).Error; err != nil {
+			return err
+		}
+		return tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error
+	})
+	if err != nil {
+		return "", err
+	}
+	return node.ID + ":" + credential, nil
+}
+
+func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
+	var credential AgentCredential
+	err := s.db.WithContext(ctx).Where("token_hash = ? AND revoked_at IS NULL", hashAgentToken(token)).Take(&credential).Error
+	if err != nil {
+		return "", ErrInvalidAgentToken
+	}
+	return credential.NodeID, nil
+}
+
+func (s *Store) RevokeAgent(ctx context.Context, nodeID string) error {
+	now := time.Now().UTC()
+	return s.db.WithContext(ctx).Model(&AgentCredential{}).Where("node_id = ? AND revoked_at IS NULL", nodeID).Update("revoked_at", now).Error
+}
+
+func (s *Store) SaveAgentNode(ctx context.Context, node types.Node) error {
+	node.ConnectionType = "agent"
+	node.Status = "online"
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return saveNodeTx(ctx, tx, node) })
+}
+
+func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
+	// Keep the established persistence behavior for metadata and metrics.
+	now := Timestamp{Time: time.Now().UTC()}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
+	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error
 }
 
 func nonNilStrings(values []string) []string {

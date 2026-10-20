@@ -1,0 +1,107 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"host-hive/internal/storage"
+	"host-hive/pkg/types"
+
+	"github.com/gin-gonic/gin"
+)
+
+const agentOfflineAfter = 90 * time.Second
+
+func registerAgentRoutes(r *gin.Engine, s *Server) {
+	r.POST("/api/agent/enroll", s.enrollAgent)
+	r.PUT("/api/agent/heartbeat", s.agentHeartbeat)
+}
+
+func bearer(c *gin.Context) string {
+	parts := strings.Fields(c.GetHeader("Authorization"))
+	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+		return parts[1]
+	}
+	return ""
+}
+
+func (s *Server) createAgentEnrollment(c *gin.Context) {
+	var request struct {
+		TTLSeconds int `json:"ttl_seconds"`
+	}
+	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ttl_seconds must be between 60 and 86400"})
+		return
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not generate token"})
+		return
+	}
+	token := hex.EncodeToString(raw)
+	if err := s.store.CreateEnrollment(c.Request.Context(), token, time.Now().Add(time.Duration(request.TTLSeconds)*time.Second)); err != nil {
+		s.logger.Error("create agent enrollment", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create enrollment"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"token": token, "expires_at": time.Now().Add(time.Duration(request.TTLSeconds) * time.Second).UTC().Format(time.RFC3339)})
+}
+
+func (s *Server) enrollAgent(c *gin.Context) {
+	var request struct {
+		Token string     `json:"token"`
+		Node  types.Node `json:"node"`
+	}
+	if c.ShouldBindJSON(&request) != nil || request.Token == "" || request.Node.Name == "" || request.Node.Hostname == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "token and valid node metadata are required"})
+		return
+	}
+	credential, err := s.store.EnrollAgent(c.Request.Context(), request.Token, request.Node)
+	if err != nil {
+		if errors.Is(err, storage.ErrInvalidAgentToken) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired enrollment token"})
+			return
+		}
+		s.logger.Error("enroll agent", "error", err)
+		c.JSON(http.StatusConflict, gin.H{"error": "could not enroll node"})
+		return
+	}
+	parts := strings.SplitN(credential, ":", 2)
+	c.JSON(http.StatusCreated, gin.H{"node_id": parts[0], "credential": parts[1]})
+}
+
+func (s *Server) agentHeartbeat(c *gin.Context) {
+	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		return
+	}
+	var node types.Node
+	if c.ShouldBindJSON(&node) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid node report"})
+		return
+	}
+	if node.ID != nodeID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "credential is not valid for this node"})
+		return
+	}
+	if err := s.store.SaveAgentNode(c.Request.Context(), node); err != nil {
+		s.logger.Error("save agent report", "node_id", nodeID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save node report"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func (s *Server) revokeAgentCredential(c *gin.Context) {
+	if err := s.store.RevokeAgent(c.Request.Context(), c.Param("id")); err != nil {
+		s.logger.Error("revoke agent credential", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not revoke credential"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
+}

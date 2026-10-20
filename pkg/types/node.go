@@ -13,6 +13,7 @@ type Node struct {
 	Capabilities   []string `json:"capabilities"`
 	Metrics        Metrics  `json:"metrics"`
 	Nginx          Nginx    `json:"nginx"`
+	LastSeenAt     string   `json:"last_seen_at,omitempty"`
 }
 
 // Nginx describes Nginx availability on a node.

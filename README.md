@@ -9,6 +9,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
+- Agent MVP：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和按心跳超时标记离线，不支持 server 下发命令。
 
 ## 环境要求
 
@@ -68,6 +69,10 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
 | `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |
+| `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"ttl_seconds":3600}`，凭据只在响应中明文返回 |
+| `DELETE` | `/api/agents/:id/credentials` | 管理员会话撤销节点 agent 凭证 |
+| `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
+| `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
@@ -75,7 +80,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 ## 数据采集
 
-服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。
+服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口应仅通过 HTTPS 暴露；注册凭据有效期为 60 至 86400 秒且只能使用一次，节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 agent 节点标记为离线。此阶段没有 server 到 agent 的连接或远程命令执行能力。
 
 ## 开发与测试
 

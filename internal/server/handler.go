@@ -90,6 +90,7 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	}
 	api := r.Group("/api", s.requireAPIAuth())
 	registerAPIRoutes(api, s)
+	registerAgentRoutes(r, s)
 	registerAuthRoutes(r, s)
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 
@@ -189,6 +190,8 @@ func registerAuthRoutes(r *gin.Engine, s *Server) {
 	protected.GET("/auth", s.authStatus)
 	protected.PUT("/auth/credentials", s.changeCredentials)
 	protected.POST("/auth/credentials", s.changeCredentials)
+	protected.POST("/agents/enrollment", s.createAgentEnrollment)
+	protected.DELETE("/agents/:id/credentials", s.revokeAgentCredential)
 }
 
 func registerAPIRoutes(r gin.IRoutes, s *Server) {
