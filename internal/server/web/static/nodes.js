@@ -1,4 +1,6 @@
 const state = { nodes: [], pending: [], filter: 'all' };
+const refreshInterval = 10_000;
+let loadingNodes = false;
 const $ = (id) => document.getElementById(id);
 const escapeHTML = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const percent = (used, total) => total ? Math.round((used / total) * 100) : 0;
@@ -50,6 +52,8 @@ function updateCounts() {
 }
 
 async function loadNodes() {
+  if (loadingNodes) return;
+  loadingNodes = true;
   try {
     const response = await fetch('/api/nodes', { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error('节点接口暂时不可用');
@@ -60,7 +64,8 @@ async function loadNodes() {
   } catch (error) {
     $('error').textContent = error.message;
     $('error').hidden = false;
-    $('nodes').innerHTML = '<p class="loading">节点数据加载失败</p>';
+  } finally {
+    loadingNodes = false;
   }
 }
 
@@ -122,3 +127,4 @@ $('copy-enrollment').addEventListener('click', async () => { await navigator.cli
 $('enrollments').addEventListener('click', (event) => { const button = event.target.closest('[data-revoke-enrollment]'); if (button) revokeEnrollment(button.dataset.revokeEnrollment); });
 $('pending-nodes').addEventListener('click', async (event) => { const button = event.target.closest('[data-approve], [data-reject]'); if (!button) return; try { button.disabled = true; await updatePending(button.dataset.approve || button.dataset.reject, button.dataset.approve ? 'approve' : 'reject'); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; button.disabled = false; } });
 loadNodes();
+setInterval(loadNodes, refreshInterval);
