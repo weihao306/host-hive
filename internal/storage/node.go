@@ -14,6 +14,11 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const (
+	agentWarningAfter = 30 * time.Second
+	agentFailedAfter  = 90 * time.Second
+)
+
 // ErrNodeNotFound 表示数据库中不存在指定节点。
 var ErrNodeNotFound = errors.New("node not found")
 
@@ -111,8 +116,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 
 // ListNodes 返回所有已持久化节点及其最近一次指标，最近更新的节点排在前面。
 func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
-	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at < ?", "agent", time.Now().UTC().Add(-90*time.Second)).Update("status", "offline").Error; err != nil {
-		return nil, fmt.Errorf("mark stale agents offline: %w", err)
+	if err := s.updateAgentStatuses(ctx); err != nil {
+		return nil, err
 	}
 	var records []Node
 	if err := s.db.WithContext(ctx).
@@ -133,7 +138,9 @@ func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
 
 // GetNode 返回单个节点及其最近一次指标。
 func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
-	_ = s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND last_seen_at < ?", id, "agent", time.Now().UTC().Add(-90*time.Second)).Update("status", "offline").Error
+	if err := s.updateAgentStatuses(ctx); err != nil {
+		return types.Node{}, err
+	}
 	var record Node
 	err := s.db.WithContext(ctx).
 		Preload("Metric").
@@ -146,6 +153,24 @@ func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
 		return types.Node{}, fmt.Errorf("get node %q: %w", id, err)
 	}
 	return record.toTypes(), nil
+}
+
+// updateAgentStatuses 按最近心跳的年龄划分连接状态：30 秒后异常，90 秒后失败。
+func (s *Store) updateAgentStatuses(ctx context.Context) error {
+	now := time.Now().UTC()
+	failedBefore := Timestamp{Time: now.Add(-agentFailedAfter)}
+	warnBefore := Timestamp{Time: now.Add(-agentWarningAfter)}
+	db := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at IS NOT NULL", "agent")
+	if err := db.Where("last_seen_at < ?", failedBefore).Update("status", "failed").Error; err != nil {
+		return fmt.Errorf("mark stale agents failed: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at >= ? AND last_seen_at < ?", "agent", failedBefore, warnBefore).Update("status", "warning").Error; err != nil {
+		return fmt.Errorf("mark delayed agents warning: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at >= ?", "agent", warnBefore).Update("status", "online").Error; err != nil {
+		return fmt.Errorf("mark recent agents online: %w", err)
+	}
+	return nil
 }
 
 func (n Node) toTypes() types.Node {

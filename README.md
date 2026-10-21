@@ -9,7 +9,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
-- Agent MVP：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和按心跳超时标记离线，不支持 server 下发命令。
+- Agent MVP：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态（约 30 秒未上报为连接异常，约 90 秒未上报为连接失败），不支持 server 下发命令。
 
 ## 环境要求
 
@@ -81,7 +81,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
 
 ## 数据采集
 

@@ -48,11 +48,12 @@ function paintNode(node) {
   document.title = `节点概览 · ${name} · Host Hive`;
   $('topbar-node').textContent = name;
   $('sidebar-name').textContent = name;
-  $('sidebar-status').textContent = online ? '在线' : '离线';
+  const statusLabel = ({ warning: '连接异常', failed: '连接失败', offline: '连接失败' })[node.status] || (online ? '连接稳定' : '连接失败');
+  $('sidebar-status').textContent = statusLabel;
   $('sidebar-hostname').textContent = hostname;
   $('sidebar-dot').classList.toggle('offline', !online);
   $('node-name').textContent = name;
-  $('node-status').textContent = online ? '在线' : '离线';
+  $('node-status').textContent = statusLabel;
   $('node-badge').classList.toggle('offline', !online);
   $('node-id').textContent = node.id || '—';
   $('hostname').textContent = hostname;

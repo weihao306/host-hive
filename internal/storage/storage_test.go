@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"host-hive/pkg/types"
 
@@ -75,6 +76,63 @@ func TestSaveNodeRoundTrip(t *testing.T) {
 	}
 	if len(nodes) != 1 || !reflect.DeepEqual(nodes[0], want) {
 		t.Fatalf("list nodes = %#v, want %#v", nodes, want)
+	}
+}
+
+func TestAgentHeartbeatTimeoutMarksNodeOffline(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	node := testNode()
+	node.ID = "agent_amlma-01"
+	node.ConnectionType = "agent"
+	if err := store.SaveAgentNode(ctx, node); err != nil {
+		t.Fatalf("save agent node: %v", err)
+	}
+	stale := Timestamp{Time: time.Now().UTC().Add(-2 * time.Minute)}
+	if err := store.db.Model(&Node{}).Where("id = ?", node.ID).Update("last_seen_at", stale).Error; err != nil {
+		t.Fatalf("age agent heartbeat: %v", err)
+	}
+
+	got, err := store.GetNode(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("get stale agent: %v", err)
+	}
+	if got.Status != "failed" {
+		t.Fatalf("agent status = %q, want failed", got.Status)
+	}
+}
+
+func TestAgentHeartbeatStatusLevels(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	node := testNode()
+	node.ID = "agent-status-levels"
+	node.ConnectionType = "agent"
+	if err := store.SaveAgentNode(ctx, node); err != nil {
+		t.Fatalf("save agent node: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		want string
+	}{
+		{name: "one missed heartbeat", age: 45 * time.Second, want: "warning"},
+		{name: "three missed heartbeats", age: 2 * time.Minute, want: "failed"},
+		{name: "recent heartbeat recovers", age: 5 * time.Second, want: "online"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := Timestamp{Time: time.Now().UTC().Add(-tc.age)}
+			if err := store.db.Model(&Node{}).Where("id = ?", node.ID).Update("last_seen_at", seen).Error; err != nil {
+				t.Fatalf("set last seen: %v", err)
+			}
+			got, err := store.GetNode(ctx, node.ID)
+			if err != nil {
+				t.Fatalf("get node: %v", err)
+			}
+			if got.Status != tc.want {
+				t.Fatalf("status = %q, want %q", got.Status, tc.want)
+			}
+		})
 	}
 }
 
