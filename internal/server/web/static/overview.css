@@ -162,8 +162,17 @@ body {
     font-size: 12px
 }
 
-.avatar.account-trigger { padding: 0; border: 0; cursor: pointer }
-.avatar.account-trigger:hover,.avatar.account-trigger:focus-visible { outline: 2px solid #67e8c2; outline-offset: 2px }
+.avatar.account-trigger {
+    padding: 0;
+    border: 0;
+    cursor: pointer
+}
+
+.avatar.account-trigger:hover,
+.avatar.account-trigger:focus-visible {
+    outline: 2px solid #67e8c2;
+    outline-offset: 2px
+}
 
 .sidebar-bottom b {
     font-size: 11px;
@@ -205,12 +214,31 @@ body {
     border: 1px solid #36504b;
     border-radius: 8px;
     background: #1c3531;
-    box-shadow: 0 8px 20px rgba(0,0,0,.2)
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .2)
 }
 
-.account-menu[hidden] { display: none }
-.account-menu button { width: 100%; padding: 9px 10px; border: 0; border-radius: 5px; background: transparent; color: #e9f4f1; text-align: left; font: inherit; font-size: 12px; cursor: pointer }
-.account-menu button:hover, .account-menu button:focus-visible { background: #29443e; outline: none }
+.account-menu[hidden] {
+    display: none
+}
+
+.account-menu button {
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: #e9f4f1;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer
+}
+
+.account-menu button:hover,
+.account-menu button:focus-visible {
+    background: #29443e;
+    outline: none
+}
 
 .main {
     margin-left: 236px;
@@ -256,20 +284,53 @@ body {
     font-size: 10px
 }
 
-.topbar .theme-control { margin-left: auto; flex: 0 0 auto }
-.topbar .breadcrumb { min-width: 0; white-space: nowrap }
+.topbar .theme-control {
+    margin-left: auto;
+    flex: 0 0 auto
+}
+
+.topbar .breadcrumb {
+    min-width: 0;
+    white-space: nowrap
+}
 
 @media(max-width:740px) {
-    .topbar { gap: 10px; padding: 0 14px }
-    .topbar .breadcrumb { overflow: hidden; text-overflow: ellipsis }
-    .top-status { gap: 6px; padding: 6px 9px; white-space: nowrap }
-    .topbar .theme-control { gap: 1px }
+    .topbar {
+        gap: 10px;
+        padding: 0 14px
+    }
+
+    .topbar .breadcrumb {
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .top-status {
+        gap: 6px;
+        padding: 6px 9px;
+        white-space: nowrap
+    }
+
+    .topbar .theme-control {
+        gap: 1px
+    }
 }
 
 @media(max-width:480px) {
-    .topbar { gap: 7px; padding: 0 10px }
-    .top-status { font-size: 0; padding: 8px }
-    .top-status i { width: 8px; height: 8px }
+    .topbar {
+        gap: 7px;
+        padding: 0 10px
+    }
+
+    .top-status {
+        font-size: 0;
+        padding: 8px
+    }
+
+    .top-status i {
+        width: 8px;
+        height: 8px
+    }
 }
 
 .top-status i,

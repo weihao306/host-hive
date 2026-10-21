@@ -28,7 +28,7 @@
     cursor: pointer;
 }
 
-.theme-option > span:first-child {
+.theme-option>span:first-child {
     font-size: 14px;
     line-height: 1;
 }
@@ -94,7 +94,7 @@ html[data-theme="dark"] .service-row b {
 
 html[data-theme="dark"] .subtitle,
 html[data-theme="dark"] .heading p:last-child,
-html[data-theme="dark"] .host-detail > span,
+html[data-theme="dark"] .host-detail>span,
 html[data-theme="dark"] .service-row,
 html[data-theme="dark"] .info-list span,
 html[data-theme="dark"] .metric-caption,
@@ -131,7 +131,7 @@ html[data-theme="dark"] .node-row:first-of-type {
     background: #202d29;
 }
 
-html[data-theme="dark"] .info-list > div,
+html[data-theme="dark"] .info-list>div,
 html[data-theme="dark"] .service-row,
 html[data-theme="dark"] .table-head,
 html[data-theme="dark"] .node-row,

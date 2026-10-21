@@ -1,45 +1,257 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142a29"><title>账号设置 · Host Hive</title><link rel="stylesheet" href="/static/overview.css"><link rel="stylesheet" href="/static/theme.css"><style>.settings-content{max-width:760px;margin:0 auto}.settings-card{padding:26px;border:1px solid #e8efec;border-radius:13px;background:#fff;box-shadow:0 5px 16px rgba(24,58,54,.04)}.settings-card h2{margin:0;font-size:17px}.settings-card>p{margin:8px 0 22px;color:#82928f;font-size:13px;line-height:1.6}.settings-form{display:grid;gap:17px}.settings-form label{display:grid;gap:7px;color:#344945;font-size:12px;font-weight:600}.settings-form input{height:42px;padding:0 12px;border:1px solid #dfe8e4;border-radius:7px;background:#fbfcfb;color:#1c302e;font:inherit;font-weight:400;outline:none}.settings-form input:focus{border-color:#34b58d;box-shadow:0 0 0 3px rgba(39,185,143,.13)}.settings-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:5px}.settings-actions button{padding:10px 15px;border:0;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}.settings-actions .save{background:#173e37;color:#f4fffc;font-weight:600}.settings-actions .cancel{background:#f1f5f3;color:#526662;text-decoration:none}.settings-error{padding:10px 12px;border:1px solid #f0d4d0;border-radius:7px;background:#fff6f4;color:#ad4036;font-size:12px}.settings-error[hidden]{display:none}.settings-page .sidebar-bottom{position:relative}.settings-page .account-menu{position:absolute;right:5px;bottom:52px;z-index:5;min-width:142px;padding:5px;border:1px solid #36504b;border-radius:8px;background:#1c3531;box-shadow:0 8px 20px rgba(0,0,0,.2)}.settings-page .account-menu[hidden]{display:none}.settings-page .account-menu button{width:100%;padding:9px 10px;border:0;border-radius:5px;background:transparent;color:#e9f4f1;text-align:left;font:inherit;font-size:12px;cursor:pointer}html[data-theme="dark"] .settings-card{background:#1a2522;border-color:#2c3a36}html[data-theme="dark"] .settings-card>p{color:#9aaba5}html[data-theme="dark"] .settings-form label{color:#c3d1cb}html[data-theme="dark"] .settings-form input{background:#202d29;color:#e1ece8;border-color:#364640}</style></head>
-<body class="settings-page">
-<aside class="sidebar"><a class="brand" href="/" aria-label="Host Hive 首页"><span class="brand-mark">h</span><span><b>Host Hive</b><small>SERVER CONTROL</small></span></a><p class="nav-label">工作台</p><a class="nav-item" href="/"><span class="nav-icon">▦</span>本机总览</a><a class="nav-item" href="/nodes"><span class="nav-icon">▤</span>节点管理</a><a class="nav-item disabled" href="#tasks"><span class="nav-icon">≡</span>任务记录</a><a class="nav-item disabled" href="#monitor"><span class="nav-icon">⌁</span>监控</a><a class="nav-item disabled" href="#audit"><span class="nav-icon">▧</span>操作审计</a><p class="nav-label system-label">系统</p><a class="nav-item active" href="/settings" aria-current="page"><span class="nav-icon">⚙</span>设置</a><div class="sidebar-bottom"><button class="avatar account-trigger" id="logout-button" type="button" aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div></aside>
-<main class="main"><header class="topbar"><div class="breadcrumb">系统 <span>›</span> <b>设置</b></div><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div></header><section class="content settings-content"><div class="page-heading"><div><p class="eyebrow">HOST HIVE <span>/</span> SETTINGS</p><h1>设置</h1><p class="subtitle">管理控制中心的管理员账号与安全选项</p></div></div><div class="section-title"><h2>管理员账号</h2></div><section class="settings-card"><h2>修改登录凭证</h2><p>更新用户名和密码后，当前会话将结束。请妥善保管新的登录凭证。</p><form class="settings-form" id="auth-form"><label>当前用户名<input name="username" autocomplete="username" required></label><label>当前密码<input name="current_password" type="password" autocomplete="current-password" required></label><label>新用户名（8 位字母或数字）<input name="new_username" minlength="8" maxlength="8" required></label><label>新密码（16 位字母或数字）<input name="new_password" type="password" minlength="16" maxlength="16" autocomplete="new-password" required></label><label>确认新密码<input name="confirm_password" type="password" minlength="16" maxlength="16" required></label><p class="settings-error" id="error" role="alert" hidden></p><div class="settings-actions"><a class="cancel" href="/">取消</a><button class="save" type="submit">保存并重新登录</button></div></form></section></section></main>
-<script>
-(async()=>{const response=await fetch('/api/auth');if(!response.ok){location.assign('/login');return}document.querySelector('[name=username]').value=(await response.json()).username})();
-const authForm = document.querySelector('#auth-form');
-const authError = document.querySelector('#error');
-const saveButton = authForm.querySelector('.save');
-authForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  authError.hidden = true;
-  const data = Object.fromEntries(new FormData(authForm));
-  if (data.new_password !== data.confirm_password) {
-    authError.textContent = '两次输入的新密码不一致';
-    authError.hidden = false;
-    return;
-  }
-  delete data.confirm_password;
-  saveButton.disabled = true;
-  try {
-    const response = await fetch('/api/auth/credentials', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Origin': location.origin },
-      body: JSON.stringify(data),
-    });
-    if (!response.ok) {
-      authError.textContent = response.status === 401 ? '当前用户名或密码不正确。'
-        : response.status === 400 ? '用户名须为 8 位、密码须为 16 位，且只能包含 ASCII 字母或数字。'
-        : response.status === 409 ? '用户名已存在。'
-        : '无法更新凭证，请稍后重试。';
-      authError.hidden = false;
-      return;
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142a29">
+  <title>账号设置 · Host Hive</title>
+  <link rel="stylesheet" href="/static/overview.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <style>
+    .settings-content {
+      max-width: 760px;
+      margin: 0 auto
     }
-    location.assign('/login');
-  } catch {
-    authError.textContent = '无法连接到控制中心，请检查网络后重试。';
-    authError.hidden = false;
-  } finally {
-    saveButton.disabled = false;
-  }
-});
-</script><script src="/static/account.js" defer></script><script src="/static/theme.js" defer></script></body></html>
+
+    .settings-card {
+      padding: 26px;
+      border: 1px solid #e8efec;
+      border-radius: 13px;
+      background: #fff;
+      box-shadow: 0 5px 16px rgba(24, 58, 54, .04)
+    }
+
+    .settings-card h2 {
+      margin: 0;
+      font-size: 17px
+    }
+
+    .settings-card>p {
+      margin: 8px 0 22px;
+      color: #82928f;
+      font-size: 13px;
+      line-height: 1.6
+    }
+
+    .settings-form {
+      display: grid;
+      gap: 17px
+    }
+
+    .settings-form label {
+      display: grid;
+      gap: 7px;
+      color: #344945;
+      font-size: 12px;
+      font-weight: 600
+    }
+
+    .settings-form input {
+      height: 42px;
+      padding: 0 12px;
+      border: 1px solid #dfe8e4;
+      border-radius: 7px;
+      background: #fbfcfb;
+      color: #1c302e;
+      font: inherit;
+      font-weight: 400;
+      outline: none
+    }
+
+    .settings-form input:focus {
+      border-color: #34b58d;
+      box-shadow: 0 0 0 3px rgba(39, 185, 143, .13)
+    }
+
+    .settings-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 5px
+    }
+
+    .settings-actions button {
+      padding: 10px 15px;
+      border: 0;
+      border-radius: 7px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer
+    }
+
+    .settings-actions .save {
+      background: #173e37;
+      color: #f4fffc;
+      font-weight: 600
+    }
+
+    .settings-actions .cancel {
+      background: #f1f5f3;
+      color: #526662;
+      text-decoration: none
+    }
+
+    .settings-error {
+      padding: 10px 12px;
+      border: 1px solid #f0d4d0;
+      border-radius: 7px;
+      background: #fff6f4;
+      color: #ad4036;
+      font-size: 12px
+    }
+
+    .settings-error[hidden] {
+      display: none
+    }
+
+    .settings-page .sidebar-bottom {
+      position: relative
+    }
+
+    .settings-page .account-menu {
+      position: absolute;
+      right: 5px;
+      bottom: 52px;
+      z-index: 5;
+      min-width: 142px;
+      padding: 5px;
+      border: 1px solid #36504b;
+      border-radius: 8px;
+      background: #1c3531;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, .2)
+    }
+
+    .settings-page .account-menu[hidden] {
+      display: none
+    }
+
+    .settings-page .account-menu button {
+      width: 100%;
+      padding: 9px 10px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: #e9f4f1;
+      text-align: left;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer
+    }
+
+    html[data-theme="dark"] .settings-card {
+      background: #1a2522;
+      border-color: #2c3a36
+    }
+
+    html[data-theme="dark"] .settings-card>p {
+      color: #9aaba5
+    }
+
+    html[data-theme="dark"] .settings-form label {
+      color: #c3d1cb
+    }
+
+    html[data-theme="dark"] .settings-form input {
+      background: #202d29;
+      color: #e1ece8;
+      border-color: #364640
+    }
+  </style>
+</head>
+
+<body class="settings-page">
+  <aside class="sidebar"><a class="brand" href="/" aria-label="Host Hive 首页"><span
+        class="brand-mark">h</span><span><b>Host Hive</b><small>SERVER CONTROL</small></span></a>
+    <p class="nav-label">工作台</p><a class="nav-item" href="/"><span class="nav-icon">▦</span>本机总览</a><a class="nav-item"
+      href="/nodes"><span class="nav-icon">▤</span>节点管理</a><a class="nav-item disabled" href="#tasks"><span
+        class="nav-icon">≡</span>任务记录</a><a class="nav-item disabled" href="#monitor"><span
+        class="nav-icon">⌁</span>监控</a><a class="nav-item disabled" href="#audit"><span
+        class="nav-icon">▧</span>操作审计</a>
+    <p class="nav-label system-label">系统</p><a class="nav-item active" href="/settings" aria-current="page"><span
+        class="nav-icon">⚙</span>设置</a>
+    <div class="sidebar-bottom"><button class="avatar account-trigger" id="logout-button" type="button"
+        aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="breadcrumb">系统 <span>›</span> <b>设置</b></div>
+      <div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option"
+          type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span
+            class="theme-option-label">自动</span></button><button class="theme-option" type="button"
+          data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span
+            class="theme-option-label">白天</span></button><button class="theme-option" type="button"
+          data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span
+            class="theme-option-label">黑夜</span></button></div>
+    </header>
+    <section class="content settings-content">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">HOST HIVE <span>/</span> SETTINGS</p>
+          <h1>设置</h1>
+          <p class="subtitle">管理控制中心的管理员账号与安全选项</p>
+        </div>
+      </div>
+      <div class="section-title">
+        <h2>管理员账号</h2>
+      </div>
+      <section class="settings-card">
+        <h2>修改登录凭证</h2>
+        <p>更新用户名和密码后，当前会话将结束。请妥善保管新的登录凭证。</p>
+        <form class="settings-form" id="auth-form"><label>当前用户名<input name="username" autocomplete="username"
+              required></label><label>当前密码<input name="current_password" type="password" autocomplete="current-password"
+              required></label><label>新用户名（8 位字母或数字）<input name="new_username" minlength="8" maxlength="8"
+              required></label><label>新密码（16 位字母或数字）<input name="new_password" type="password" minlength="16"
+              maxlength="16" autocomplete="new-password" required></label><label>确认新密码<input name="confirm_password"
+              type="password" minlength="16" maxlength="16" required></label>
+          <p class="settings-error" id="error" role="alert" hidden></p>
+          <div class="settings-actions"><a class="cancel" href="/">取消</a><button class="save"
+              type="submit">保存并重新登录</button></div>
+        </form>
+      </section>
+    </section>
+  </main>
+  <script>
+    (async () => { const response = await fetch('/api/auth'); if (!response.ok) { location.assign('/login'); return } document.querySelector('[name=username]').value = (await response.json()).username })();
+    const authForm = document.querySelector('#auth-form');
+    const authError = document.querySelector('#error');
+    const saveButton = authForm.querySelector('.save');
+    authForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      authError.hidden = true;
+      const data = Object.fromEntries(new FormData(authForm));
+      if (data.new_password !== data.confirm_password) {
+        authError.textContent = '两次输入的新密码不一致';
+        authError.hidden = false;
+        return;
+      }
+      delete data.confirm_password;
+      saveButton.disabled = true;
+      try {
+        const response = await fetch('/api/auth/credentials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Origin': location.origin },
+          body: JSON.stringify(data),
+        });
+        if (!response.ok) {
+          authError.textContent = response.status === 401 ? '当前用户名或密码不正确。'
+            : response.status === 400 ? '用户名须为 8 位、密码须为 16 位，且只能包含 ASCII 字母或数字。'
+              : response.status === 409 ? '用户名已存在。'
+                : '无法更新凭证，请稍后重试。';
+          authError.hidden = false;
+          return;
+        }
+        location.assign('/login');
+      } catch {
+        authError.textContent = '无法连接到控制中心，请检查网络后重试。';
+        authError.hidden = false;
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+  </script>
+  <script src="/static/account.js" defer></script>
+  <script src="/static/theme.js" defer></script>
+</body>
+
+</html>

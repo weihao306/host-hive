@@ -22,12 +22,20 @@
     <a class="nav-item disabled" href="#audit"><span class="nav-icon">▧</span>操作审计</a>
     <p class="nav-label system-label">系统</p>
     <a class="nav-item" href="/settings"><span class="nav-icon">⚙</span>设置</a>
-    <div class="sidebar-bottom"><button class="avatar account-trigger" id="logout-button" type="button" aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div>
+    <div class="sidebar-bottom"><button class="avatar account-trigger" id="logout-button" type="button"
+        aria-label="管理员菜单" title="管理员菜单">管</button><span><b>管理员</b><small>本地控制中心</small></span></div>
   </aside>
   <main class="main">
     <header class="topbar">
       <div class="breadcrumb">工作台 <span>›</span> <b>本机总览</b></div>
-      <div class="top-status"><i></i><span id="service-status">正在连接</span></div><div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option" type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span class="theme-option-label">自动</span></button><button class="theme-option" type="button" data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span class="theme-option-label">白天</span></button><button class="theme-option" type="button" data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span class="theme-option-label">黑夜</span></button></div>
+      <div class="top-status"><i></i><span id="service-status">正在连接</span></div>
+      <div class="theme-control" role="group" aria-label="外观" data-theme-control><button class="theme-option"
+          type="button" data-theme-value="system" aria-label="跟随系统" title="跟随系统"><span aria-hidden="true">◐</span><span
+            class="theme-option-label">自动</span></button><button class="theme-option" type="button"
+          data-theme-value="light" aria-label="白天模式" title="白天模式"><span aria-hidden="true">☀</span><span
+            class="theme-option-label">白天</span></button><button class="theme-option" type="button"
+          data-theme-value="dark" aria-label="黑夜模式" title="黑夜模式"><span aria-hidden="true">☾</span><span
+            class="theme-option-label">黑夜</span></button></div>
     </header>
     <section class="content">
       <div class="page-heading">
@@ -114,7 +122,8 @@
           </div>
           <div class="service-row"><span>健康检查</span><b id="health-result">等待响应</b></div>
           <div class="service-row"><span>节点数据</span><b id="updated-at">—</b></div>
-            <div class="service-row"><span>自动刷新</span><b id="auto-refresh">每 30 秒</b></div><button class="text-button" id="check-again">重新检查
+          <div class="service-row"><span>自动刷新</span><b id="auto-refresh">每 30 秒</b></div><button class="text-button"
+            id="check-again">重新检查
             <span>↗</span></button>
         </article>
       </section>
