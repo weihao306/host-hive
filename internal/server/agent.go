@@ -31,8 +31,9 @@ func bearer(c *gin.Context) string {
 
 func (s *Server) createAgentEnrollment(c *gin.Context) {
 	var request struct {
-		TTLSeconds int    `json:"ttl_seconds"`
-		Mode       string `json:"mode"`
+		TTLSeconds      int    `json:"ttl_seconds"`
+		Mode            string `json:"mode"`
+		RequireApproval bool   `json:"require_approval"`
 	}
 	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 || (request.Mode != "" && request.Mode != "single" && request.Mode != "batch") {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be single or batch and ttl_seconds must be between 60 and 86400"})
@@ -48,12 +49,49 @@ func (s *Server) createAgentEnrollment(c *gin.Context) {
 	}
 	token := hex.EncodeToString(raw)
 	expiresAt := time.Now().UTC().Add(time.Duration(request.TTLSeconds) * time.Second)
-	if err := s.store.CreateEnrollment(c.Request.Context(), token, request.Mode, expiresAt); err != nil {
+	create := s.store.CreateEnrollment
+	if request.RequireApproval {
+		create = s.store.CreateApprovalEnrollment
+	}
+	if err := create(c.Request.Context(), token, request.Mode, expiresAt); err != nil {
 		s.logger.Error("create agent enrollment", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create enrollment"})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"id": storage.EnrollmentID(token), "mode": request.Mode, "token": token, "expires_at": expiresAt.Format(time.RFC3339)})
+	c.JSON(http.StatusCreated, gin.H{"id": storage.EnrollmentID(token), "mode": request.Mode, "require_approval": request.RequireApproval, "token": token, "expires_at": expiresAt.Format(time.RFC3339)})
+}
+
+func (s *Server) listPendingNodes(c *gin.Context) {
+	rows, err := s.store.ListPendingNodes(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取待审批节点"})
+		return
+	}
+	c.JSON(http.StatusOK, rows)
+}
+
+func (s *Server) approvePendingNode(c *gin.Context) {
+	if err := s.store.ApprovePendingNode(c.Request.Context(), c.Param("id")); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "待审批节点不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法接纳节点"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "approved"})
+}
+
+func (s *Server) rejectPendingNode(c *gin.Context) {
+	if err := s.store.RejectPendingNode(c.Request.Context(), c.Param("id")); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "待审批节点不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法拒绝节点"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "rejected"})
 }
 
 func (s *Server) listAgentEnrollments(c *gin.Context) {

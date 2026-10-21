@@ -5,7 +5,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 ## 当前功能
 
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
-- 节点管理：从本地数据库读取节点，支持按名称、主机名或 ID 搜索，以及按在线状态和本机筛选。当前实现只会自动登记控制中心所在的本机。
+- 节点管理：从本地数据库读取节点，支持按名称、主机名或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。
 - 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
@@ -73,6 +73,9 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |
 | `DELETE` | `/api/agents/enrollment/:id` | 管理员会话撤销尚有效的注册凭据 |
 | `DELETE` | `/api/agents/:id/credentials` | 管理员会话撤销节点 agent 凭证 |
+| `GET` | `/api/agents/pending` | 管理员会话查看待审批 Agent 的主机身份信息 |
+| `POST` | `/api/agents/pending/:id/approve` | 管理员会话接纳待审批节点，之后允许心跳并保存指标 |
+| `DELETE` | `/api/agents/pending/:id` | 管理员会话拒绝待审批节点并撤销其凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
 
@@ -86,7 +89,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 ## Agent 部署
 
-Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择运行模式。在节点管理页面点击“添加节点”，选择单次接入或批量接入并生成 token；token 只展示一次，可复制 agent 命令。单次 token 注册成功即失效；批量 token 可用于多台主机注册，但可在凭据列表随时撤销，且仅赋予注册权限，不可作为节点心跳凭证：
+Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择运行模式。在节点管理页面点击“添加节点”，选择单次接入或批量接入、是否需要审批并生成 token；token 只展示一次，可复制 agent 命令。审批模式下注册只保存主机身份信息，接纳后才保存资源指标。单次 token 注册成功即失效；批量 token 可用于多台主机注册，但可在凭据列表随时撤销，且仅赋予注册权限，不可作为节点心跳凭证：
 
 ```bash
 host-hive agent --server https://host-hive.example.com --token <一次性注册凭据> --name web-01

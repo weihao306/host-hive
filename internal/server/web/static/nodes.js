@@ -1,4 +1,4 @@
-const state = { nodes: [], filter: 'all' };
+const state = { nodes: [], pending: [], filter: 'all' };
 const $ = (id) => document.getElementById(id);
 const escapeHTML = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const percent = (used, total) => total ? Math.round((used / total) * 100) : 0;
@@ -28,6 +28,12 @@ function render() {
   $('pagination').textContent = `显示 ${nodes.length ? 1 : 0}–${nodes.length} / 共 ${nodes.length} 个节点`;
 }
 
+function renderPending() {
+  const container = $('pending-nodes');
+  if (!state.pending.length) { container.innerHTML = '<p class="loading">暂无待审批节点</p>'; return; }
+  container.innerHTML = state.pending.map((node) => `<article class="pending-row"><div><strong>${escapeHTML(node.name)}</strong><small>${escapeHTML(node.hostname)}</small></div><div>${escapeHTML(node.os)} · ${escapeHTML(node.arch)}<small>Agent 节点</small></div><code>${escapeHTML(node.id.slice(0, 12))}…</code><span>${new Date(node.first_seen_at).toLocaleString()}</span><div class="pending-actions"><button type="button" data-approve="${escapeHTML(node.id)}">接纳</button><button type="button" data-reject="${escapeHTML(node.id)}">拒绝</button></div></article>`).join('');
+}
+
 function updateCounts() {
   const online = state.nodes.filter((node) => node.status === 'online').length;
   const local = state.nodes.filter((node) => node.id === 'local').length;
@@ -49,11 +55,23 @@ async function loadNodes() {
     state.nodes = await response.json();
     updateCounts();
     render();
+    await loadPending();
   } catch (error) {
     $('error').textContent = error.message;
     $('error').hidden = false;
     $('nodes').innerHTML = '<p class="loading">节点数据加载失败</p>';
   }
+}
+
+async function loadPending() {
+  try { const response = await fetch('/api/agents/pending', { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error('无法读取待审批节点'); state.pending = await response.json(); renderPending(); $('pending-card').hidden = state.pending.length === 0; } catch (error) { $('pending-card').hidden = true; }
+}
+
+async function updatePending(id, action) {
+  const options = action === 'approve' ? { method: 'POST' } : { method: 'DELETE' };
+  const response = await fetch(`/api/agents/pending/${encodeURIComponent(id)}${action === 'approve' ? '/approve' : ''}`, options);
+  const data = await response.json(); if (!response.ok) throw new Error(data.error || '操作失败');
+  await loadNodes();
 }
 
 document.querySelectorAll('[data-filter]').forEach((button) => button.addEventListener('click', () => {
@@ -69,7 +87,7 @@ function hideEnrollmentModal() { $('node-modal').hidden = true; }
 async function createEnrollment() {
   const button = $('create-enrollment'); button.disabled = true; $('enrollment-error').hidden = true;
   try {
-    const response = await fetch('/api/agents/enrollment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: $('enrollment-mode').value, ttl_seconds: Number($('enrollment-ttl').value) }) });
+    const response = await fetch('/api/agents/enrollment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: $('enrollment-mode').value, ttl_seconds: Number($('enrollment-ttl').value), require_approval: $('require-approval').checked }) });
     const data = await response.json(); if (!response.ok) throw new Error(data.error || '生成注册凭据失败');
     $('enrollment-create').hidden = true; $('enrollment-result').hidden = false;
     $('enrollment-message').textContent = data.mode === 'batch' ? `批量凭据有效至 ${new Date(data.expires_at).toLocaleString()}，可注册多个节点。` : `单次凭据有效至 ${new Date(data.expires_at).toLocaleString()}，成功注册一个节点后立即失效。`;
@@ -101,4 +119,5 @@ $('node-modal').addEventListener('click', (event) => { if (event.target === $('n
 $('create-enrollment').addEventListener('click', createEnrollment);
 $('copy-enrollment').addEventListener('click', async () => { await navigator.clipboard.writeText($('enrollment-token').value); $('copy-enrollment').textContent = '已复制'; });
 $('enrollments').addEventListener('click', (event) => { const button = event.target.closest('[data-revoke-enrollment]'); if (button) revokeEnrollment(button.dataset.revokeEnrollment); });
+$('pending-nodes').addEventListener('click', async (event) => { const button = event.target.closest('[data-approve], [data-reject]'); if (!button) return; try { button.disabled = true; await updatePending(button.dataset.approve || button.dataset.reject, button.dataset.approve ? 'approve' : 'reject'); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; button.disabled = false; } });
 loadNodes();

@@ -194,6 +194,9 @@ func registerAuthRoutes(r *gin.Engine, s *Server) {
 	protected.GET("/agents/enrollment", s.listAgentEnrollments)
 	protected.DELETE("/agents/enrollment/:id", s.revokeAgentEnrollment)
 	protected.DELETE("/agents/:id/credentials", s.revokeAgentCredential)
+	protected.GET("/agents/pending", s.listPendingNodes)
+	protected.POST("/agents/pending/:id/approve", s.approvePendingNode)
+	protected.DELETE("/agents/pending/:id", s.rejectPendingNode)
 }
 
 func registerAPIRoutes(r gin.IRoutes, s *Server) {

@@ -367,6 +367,23 @@ p {
     font-size: 10px
 }
 
+.pending { margin-top: 24px; padding: 22px 23px 12px }
+.section-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px }
+.section-heading h2 { margin:0; font-size:17px }
+.section-heading p { margin:7px 0 18px; color:#82928f; font-size:11px }
+.approval-note { padding:8px 12px; border:1px solid #f4e3c3; border-radius:7px; background:#fff9ed; color:#a9782e; font-size:10px; white-space:nowrap }
+.pending-head, .pending-row { display:grid; grid-template-columns:1.5fr 1fr 1fr .8fr 160px; gap:20px; align-items:center }
+.pending-head { padding:12px 8px; border-top:1px solid #ecf1ef; color:#82928f; font-size:10px }
+.pending-row { min-height:68px; padding:10px 8px; border-top:1px solid #ecf1ef; font-size:11px; color:#405551 }
+.pending-row strong, .pending-row small { display:block }
+.pending-row strong { color:#243b37; font-size:12px }
+.pending-row small { margin-top:6px; color:#8b9a96; font-size:10px }
+.pending-row code { color:#526762; font-size:10px }
+.pending-actions { display:flex; gap:8px }
+.pending-actions button { border:0; border-radius:7px; padding:8px 13px; background:#e7f7f0; color:#228365; cursor:pointer; font:inherit }
+.pending-actions button + button { border:1px solid #eadede; background:#fff; color:#a85b55 }
+.pending-foot { margin:10px 0 0; padding:7px 10px; border-radius:6px; background:#f7faf8; color:#82928f; font-size:10px }
+
 .toolbar {
     height: 62px;
     margin-top: 24px;
@@ -680,6 +697,11 @@ footer {
     input {
         width: 240px
     }
+
+    .pending-head { display:none }
+    .pending-row { grid-template-columns:1fr auto; gap:8px 12px }
+    .pending-row code, .pending-row>span { display:none }
+    .pending-actions { grid-column:1 / -1 }
 }
 
 @media(max-width:560px) {

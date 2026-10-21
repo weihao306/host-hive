@@ -116,6 +116,7 @@ func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
 	}
 	var records []Node
 	if err := s.db.WithContext(ctx).
+		Where("status <> ?", "pending").
 		Preload("Metric").
 		Order("updated_at DESC").
 		Order("id ASC").
@@ -136,7 +137,7 @@ func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
 	var record Node
 	err := s.db.WithContext(ctx).
 		Preload("Metric").
-		Where("id = ?", id).
+		Where("id = ? AND status <> ?", id, "pending").
 		Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return types.Node{}, ErrNodeNotFound
@@ -181,13 +182,14 @@ func (n Node) toTypes() types.Node {
 }
 
 type AgentEnrollment struct {
-	ID        string    `gorm:"primaryKey;size:64"`
-	TokenHash string    `gorm:"uniqueIndex;not null"`
-	Mode      string    `gorm:"not null;default:'single'"`
-	CreatedAt time.Time `gorm:"not null;default:CURRENT_TIMESTAMP"`
-	ExpiresAt time.Time `gorm:"index;not null"`
-	UsedAt    *time.Time
-	RevokedAt *time.Time
+	ID              string    `gorm:"primaryKey;size:64"`
+	TokenHash       string    `gorm:"uniqueIndex;not null"`
+	Mode            string    `gorm:"not null;default:'single'"`
+	CreatedAt       time.Time `gorm:"not null;default:CURRENT_TIMESTAMP"`
+	ExpiresAt       time.Time `gorm:"index;not null"`
+	UsedAt          *time.Time
+	RevokedAt       *time.Time
+	RequireApproval bool `gorm:"not null;default:false"`
 }
 
 type AgentCredential struct {
@@ -210,6 +212,12 @@ func (s *Store) CreateEnrollment(ctx context.Context, token, mode string, expire
 	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), Mode: mode, CreatedAt: now, ExpiresAt: expires}).Error
 }
 
+// CreateApprovalEnrollment creates a credential whose first node must be approved in the console.
+func (s *Store) CreateApprovalEnrollment(ctx context.Context, token, mode string, expires time.Time) error {
+	now := time.Now().UTC()
+	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), Mode: mode, CreatedAt: now, ExpiresAt: expires, RequireApproval: true}).Error
+}
+
 func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, string, error) {
 	credential, err := randomCredential(64)
 	if err != nil {
@@ -222,12 +230,22 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 	node.ID = "agent_" + nodeID
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var enrollment AgentEnrollment
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (mode = ? OR used_at IS NULL)", hashAgentToken(token), time.Now(), "batch").Take(&enrollment).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (mode = ? OR used_at IS NULL)", hashAgentToken(token), time.Now().UTC(), "batch").Take(&enrollment).Error; err != nil {
 			return ErrInvalidAgentToken
 		}
 		node.ConnectionType = "agent"
-		node.Status = "online"
-		if err := saveNodeTx(ctx, tx, node); err != nil {
+		if enrollment.RequireApproval {
+			node.Status = "pending"
+			if err := savePendingNodeTx(ctx, tx, node); err != nil {
+				return err
+			}
+		} else {
+			node.Status = "online"
+			if err := saveNodeTx(ctx, tx, node); err != nil {
+				return err
+			}
+		}
+		if err := tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error; err != nil {
 			return err
 		}
 		if enrollment.Mode != "batch" {
@@ -236,7 +254,7 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 				return err
 			}
 		}
-		return tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error
+		return nil
 	})
 	if err != nil {
 		return "", "", err
@@ -276,7 +294,53 @@ func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
 	if err != nil {
 		return "", ErrInvalidAgentToken
 	}
+	var node Node
+	if err := s.db.WithContext(ctx).Select("status").Where("id = ?", credential.NodeID).Take(&node).Error; err != nil || node.Status == "pending" {
+		return "", ErrInvalidAgentToken
+	}
 	return credential.NodeID, nil
+}
+
+type PendingNodeInfo struct {
+	types.Node
+	FirstSeenAt string `json:"first_seen_at,omitempty"`
+}
+
+func (s *Store) ListPendingNodes(ctx context.Context) ([]PendingNodeInfo, error) {
+	var rows []Node
+	if err := s.db.WithContext(ctx).Where("connection_type = ? AND status = ?", "agent", "pending").Order("created_at ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]PendingNodeInfo, 0, len(rows))
+	for _, row := range rows {
+		node := row.toTypes()
+		out = append(out, PendingNodeInfo{Node: node, FirstSeenAt: row.CreatedAt.UTC().Format(time.RFC3339)})
+	}
+	return out, nil
+}
+
+func (s *Store) ApprovePendingNode(ctx context.Context, id string) error {
+	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status = ?", id, "agent", "pending").Update("status", "offline")
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNodeNotFound
+	}
+	return nil
+}
+
+func (s *Store) RejectPendingNode(ctx context.Context, id string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("id = ? AND connection_type = ? AND status = ?", id, "agent", "pending").Delete(&Node{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNodeNotFound
+		}
+		return tx.Model(&AgentCredential{}).Where("node_id = ?", id).Update("revoked_at", time.Now().UTC()).Error
+	})
 }
 
 func (s *Store) RevokeAgent(ctx context.Context, nodeID string) error {
@@ -299,6 +363,12 @@ func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 		return err
 	}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error
+}
+
+func savePendingNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
+	now := Timestamp{Time: time.Now().UTC()}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: "agent", Status: "pending", OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}
+	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "os", "arch", "capabilities", "updated_at"})}).Create(&record).Error
 }
 
 func nonNilStrings(values []string) []string {
