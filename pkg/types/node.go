@@ -8,6 +8,7 @@ type Node struct {
 	Hostname       string   `json:"hostname"`
 	ConnectionType string   `json:"connection_type"`
 	Status         string   `json:"status"`
+	Disabled       bool     `json:"disabled,omitempty"`
 	OS             string   `json:"os"`
 	Arch           string   `json:"arch"`
 	Capabilities   []string `json:"capabilities"`

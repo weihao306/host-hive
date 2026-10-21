@@ -42,6 +42,8 @@ type Node struct {
 	Metric              *NodeMetric `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE"`
 }
 
+var ErrNodeInactive = errors.New("node is inactive")
+
 // NodeMetric 保存节点最近一次采集到的资源快照。
 type NodeMetric struct {
 	NodeID           string    `gorm:"primaryKey;size:64"`
@@ -160,14 +162,14 @@ func (s *Store) updateAgentStatuses(ctx context.Context) error {
 	now := time.Now().UTC()
 	failedBefore := Timestamp{Time: now.Add(-agentFailedAfter)}
 	warnBefore := Timestamp{Time: now.Add(-agentWarningAfter)}
-	db := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at IS NOT NULL", "agent")
+	db := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at IS NOT NULL", "agent", "disabled")
 	if err := db.Where("last_seen_at < ?", failedBefore).Update("status", "failed").Error; err != nil {
 		return fmt.Errorf("mark stale agents failed: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at >= ? AND last_seen_at < ?", "agent", failedBefore, warnBefore).Update("status", "warning").Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ? AND last_seen_at < ?", "agent", "disabled", failedBefore, warnBefore).Update("status", "warning").Error; err != nil {
 		return fmt.Errorf("mark delayed agents warning: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND last_seen_at >= ?", "agent", warnBefore).Update("status", "online").Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ?", "agent", "disabled", warnBefore).Update("status", "online").Error; err != nil {
 		return fmt.Errorf("mark recent agents online: %w", err)
 	}
 	return nil
@@ -180,6 +182,7 @@ func (n Node) toTypes() types.Node {
 		Hostname:       n.Hostname,
 		ConnectionType: n.ConnectionType,
 		Status:         n.Status,
+		Disabled:       n.Status == "disabled",
 		OS:             n.OS,
 		Arch:           n.Arch,
 		Capabilities:   nonNilStrings(n.Capabilities),
@@ -320,7 +323,7 @@ func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
 		return "", ErrInvalidAgentToken
 	}
 	var node Node
-	if err := s.db.WithContext(ctx).Select("status").Where("id = ?", credential.NodeID).Take(&node).Error; err != nil || node.Status == "pending" {
+	if err := s.db.WithContext(ctx).Select("status").Where("id = ?", credential.NodeID).Take(&node).Error; err != nil || node.Status == "pending" || node.Status == "disabled" {
 		return "", ErrInvalidAgentToken
 	}
 	return credential.NodeID, nil
@@ -376,7 +379,53 @@ func (s *Store) RevokeAgent(ctx context.Context, nodeID string) error {
 func (s *Store) SaveAgentNode(ctx context.Context, node types.Node) error {
 	node.ConnectionType = "agent"
 	node.Status = "online"
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return saveNodeTx(ctx, tx, node) })
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing Node
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").Where("id = ?", node.ID).Take(&existing).Error
+		if err == nil && existing.Status == "disabled" {
+			return ErrNodeInactive
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return saveNodeTx(ctx, tx, node)
+	})
+}
+
+func (s *Store) SetNodeDisabled(ctx context.Context, id string, disabled bool) error {
+	if id == "local" {
+		return errors.New("local node cannot be disabled")
+	}
+	status := "offline"
+	if disabled {
+		status = "disabled"
+	}
+	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status <> ?", id, "agent", "pending").Update("status", status)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrNodeNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteNode(ctx context.Context, id string) error {
+	if id == "local" {
+		return errors.New("local node cannot be deleted")
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ?", id).Delete(&Node{}).Error; err != nil {
+			return err
+		}
+		if tx.RowsAffected == 0 {
+			return ErrNodeNotFound
+		}
+		if err := tx.Where("node_id = ?", id).Delete(&NodeMetric{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&AgentCredential{}).Where("node_id = ? AND revoked_at IS NULL", id).Update("revoked_at", time.Now().UTC()).Error
+	})
 }
 
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {

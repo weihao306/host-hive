@@ -5,7 +5,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 ## 当前功能
 
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
-- 节点管理：从本地数据库读取节点，支持按名称、主机名或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。
+- 节点管理：从本地数据库读取节点，支持按名称、主机名或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
 - 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
@@ -62,6 +62,8 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `POST` | `/api/auth/credentials` | 验证当前用户名和密码并修改用户名和密码 |
 | `GET` | `/api/nodes` | 已持久化节点及各自最近一次指标快照的 JSON 数组 |
 | `GET` | `/api/nodes/:id` | 指定节点；节点不存在时返回 `404` |
+| `PUT` | `/api/nodes/:id/status` | 停用/启用远程节点，请求 `{"disabled":true}` 或 `false`；停用时拒绝该节点后续 Agent 上报 |
+| `DELETE` | `/api/nodes/:id` | 删除远程节点、最近指标快照并撤销节点凭证；本机节点不可删除 |
 | `GET` | `/api/node/` | 与 `/api/nodes` 相同的节点列表 |
 | `GET` | `/api/node/metrics` | 刷新并持久化本机指标后，以单元素 JSON 数组返回本机节点 |
 | `POST` | `/api/nodes/local/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，仅接受本机回环连接，在本机使用 dnf/yum 安装 Nginx；Host Hive 不会主动启用或启动服务 |

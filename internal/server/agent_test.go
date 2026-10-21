@@ -180,3 +180,47 @@ func TestPendingAgentRequiresApprovalBeforeHeartbeat(t *testing.T) {
 		t.Fatalf("approved node=%#v err=%v", node, err)
 	}
 }
+
+func TestDisabledAgentRejectsHeartbeat(t *testing.T) {
+	s := newTestServer(t)
+	if err := s.store.CreateEnrollment(t.Context(), "disable-secret", "single", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(`{"token":"disable-secret","node":{"name":"edge","hostname":"edge-1"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	var enrolled struct {
+		NodeID     string `json:"node_id"`
+		Credential string `json:"credential"`
+	}
+	if res.Code != http.StatusCreated {
+		t.Fatalf("enroll status=%d body=%s", res.Code, res.Body)
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.SetNodeDisabled(t.Context(), enrolled.NodeID, true); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"id":"` + enrolled.NodeID + `","name":"edge","hostname":"edge-1","metrics":{"cpu_count":99}}`
+	req = httptest.NewRequest(http.MethodPut, "/api/agent/heartbeat", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	req.Header.Set("Content-Type", "application/json")
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("disabled heartbeat status=%d body=%s", res.Code, res.Body)
+	}
+	node, err := s.store.GetNode(t.Context(), enrolled.NodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Status != "disabled" || node.Metrics.CPUCount != 0 {
+		t.Fatalf("disabled node was modified: %#v", node)
+	}
+}

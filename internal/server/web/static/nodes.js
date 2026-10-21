@@ -16,12 +16,22 @@ function filteredNodes() {
 
 function renderRow(node) {
   const online = node.status === 'online';
-  const statusLabel = ({ warning: '连接异常', failed: '连接失败', offline: '连接失败' })[node.status] || (online ? '连接稳定' : '连接失败');
+  const disabled = node.status === 'disabled';
+  const statusLabel = disabled ? '已停用' : (({ warning: '连接异常', failed: '连接失败', offline: '连接失败' })[node.status] || (online ? '连接稳定' : '连接失败'));
   const memory = percent(node.metrics?.memory_used_bytes, node.metrics?.memory_total_bytes);
   const loads = Array.isArray(node.metrics?.load_average) ? node.metrics.load_average : [];
   const load = Number.isFinite(loads[0]) ? Number(loads[0]).toFixed(2) : '—';
   const cores = Number.isFinite(node.metrics?.cpu_count) ? node.metrics.cpu_count : 0;
-  return `<article class="node-row"><div class="node-name"><span class="node-icon ${online ? 'online' : ''}">${node.id === 'local' ? '⌂' : '⌘'}</span><div><strong>${escapeHTML(node.name)}</strong><span class="badge ${online ? '' : 'offline'}">● ${statusLabel}</span><small>${escapeHTML(node.hostname)}　·　${escapeHTML(node.id)}</small></div></div><div class="system"><span>${escapeHTML(node.os)} · ${escapeHTML(node.arch)}</span><b>${node.connection_type === 'local' ? '本机 · 直连' : 'Agent · 已认证'}</b></div><div class="resources"><span>负载 ${load}${cores ? ` · ${cores} 核` : ''}　　内存 ${memory}%</span><i><b style="width:${memory}%"></b></i></div><div class="last"><span>${escapeHTML(node.last_seen_at || '—')}</span><b class="${online ? '' : 'warn'}">${statusLabel}</b></div><a class="detail-link ${online ? '' : 'muted'}" href="/nodes/${encodeURIComponent(node.id)}" aria-label="查看 ${escapeHTML(node.name)} 详情">详情　›</a></article>`;
+  return `<article class="node-row"><div class="node-name"><span class="node-icon ${online ? 'online' : ''}">${node.id === 'local' ? '⌂' : '⌘'}</span><div><strong>${escapeHTML(node.name)}</strong><span class="badge ${online ? '' : 'offline'}">● ${statusLabel}</span><small>${escapeHTML(node.hostname)}　·　${escapeHTML(node.id)}</small></div></div><div class="system"><span>${escapeHTML(node.os)} · ${escapeHTML(node.arch)}</span><b>${node.connection_type === 'local' ? '本机 · 直连' : 'Agent · 已认证'}</b></div><div class="resources"><span>负载 ${load}${cores ? ` · ${cores} 核` : ''}　　内存 ${memory}%</span><i><b style="width:${memory}%"></b></i></div><div class="last"><span>${escapeHTML(node.last_seen_at || '—')}</span><b class="${online ? '' : 'warn'}">${statusLabel}</b></div><div class="node-actions"><a class="detail-link ${online ? '' : 'muted'}" href="/nodes/${encodeURIComponent(node.id)}" aria-label="查看 ${escapeHTML(node.name)} 详情">详情</a>${node.id !== 'local' ? `<button type="button" data-toggle-node="${escapeHTML(node.id)}" data-disabled="${!disabled}">${disabled ? '启用' : '停用'}</button><button type="button" class="delete-node" data-delete-node="${escapeHTML(node.id)}">删除</button>` : ''}</div></article>`;
+}
+
+async function changeNode(id, action, disabled) {
+  if (action === 'delete' && !confirm('删除此节点及其指标快照？此操作不可撤销，节点凭证也将失效。')) return;
+  if (action === 'disable' && !confirm('停用此节点？停用后服务端将拒绝该节点的后续信息。')) return;
+  const response = await fetch(`/api/nodes/${encodeURIComponent(id)}${action === 'delete' ? '' : '/status'}`, action === 'delete' ? { method: 'DELETE' } : { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || '节点操作失败');
+  await loadNodes();
 }
 
 function render() {
@@ -126,5 +136,6 @@ $('create-enrollment').addEventListener('click', createEnrollment);
 $('copy-enrollment').addEventListener('click', async () => { await navigator.clipboard.writeText($('enrollment-token').value); $('copy-enrollment').textContent = '已复制'; });
 $('enrollments').addEventListener('click', (event) => { const button = event.target.closest('[data-revoke-enrollment]'); if (button) revokeEnrollment(button.dataset.revokeEnrollment); });
 $('pending-nodes').addEventListener('click', async (event) => { const button = event.target.closest('[data-approve], [data-reject]'); if (!button) return; try { button.disabled = true; await updatePending(button.dataset.approve || button.dataset.reject, button.dataset.approve ? 'approve' : 'reject'); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; button.disabled = false; } });
+$('nodes').addEventListener('click', async (event) => { const button = event.target.closest('[data-toggle-node], [data-delete-node]'); if (!button) return; try { button.disabled = true; await changeNode(button.dataset.toggleNode || button.dataset.deleteNode, button.dataset.deleteNode ? 'delete' : (button.dataset.disabled === 'true' ? 'disable' : 'enable'), button.dataset.disabled === 'true'); } catch (error) { $('error').textContent = error.message; $('error').hidden = false; button.disabled = false; } });
 loadNodes();
 setInterval(loadNodes, refreshInterval);

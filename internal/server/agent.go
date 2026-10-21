@@ -151,6 +151,10 @@ func (s *Server) agentHeartbeat(c *gin.Context) {
 		return
 	}
 	if err := s.store.SaveAgentNode(c.Request.Context(), node); err != nil {
+		if errors.Is(err, storage.ErrNodeInactive) || errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "node is inactive"})
+			return
+		}
 		s.logger.Error("save agent report", "node_id", nodeID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save node report"})
 		return

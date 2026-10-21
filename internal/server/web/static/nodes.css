@@ -708,7 +708,7 @@ input:focus {
 .table-head,
 .node-row {
     display: grid;
-    grid-template-columns: 1.5fr 1fr 1fr .8fr 66px;
+    grid-template-columns: 1.5fr 1fr 1fr .7fr 174px;
     gap: 20px;
     align-items: center
 }
@@ -841,6 +841,11 @@ input:focus {
     color: #71837f
 }
 
+.node-actions { display:flex; justify-self:end; align-items:center; gap:5px }
+.node-actions button { border:1px solid #f1e2c7; border-radius:6px; padding:7px 8px; background:#fff8ec; color:#a9782e; cursor:pointer; font:inherit; font-size:10px; white-space:nowrap }
+.node-actions button.delete-node { border-color:#eadada; background:#fff; color:#a85b55 }
+.node-actions button:disabled { opacity:.55; cursor:wait }
+
 footer {
     border-top: 1px solid #ecf1ef;
     padding-top: 16px;
@@ -936,6 +941,7 @@ footer {
     .last {
         display: none
     }
+    .node-actions { grid-column:1 / -1; justify-self:start }
 
     .filters {
         margin-left: 12px;

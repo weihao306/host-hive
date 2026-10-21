@@ -84,6 +84,37 @@ func (s *Server) GetNode(c *gin.Context) {
 	c.JSON(http.StatusOK, node)
 }
 
+func (s *Server) SetNodeStatus(c *gin.Context) {
+	var request struct {
+		Disabled bool `json:"disabled"`
+	}
+	if c.ShouldBindJSON(&request) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid node status"})
+		return
+	}
+	if err := s.store.SetNodeDisabled(c.Request.Context(), c.Param("id"), request.Disabled); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无法修改节点状态"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": map[bool]string{true: "disabled", false: "enabled"}[request.Disabled]})
+}
+
+func (s *Server) DeleteNode(c *gin.Context) {
+	if err := s.store.DeleteNode(c.Request.Context(), c.Param("id")); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无法删除节点"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "deleted"})
+}
+
 type nginxInstallRequest struct {
 	Method    string `json:"method"`
 	Confirmed bool   `json:"confirmed"`
