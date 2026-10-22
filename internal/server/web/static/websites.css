@@ -147,6 +147,10 @@
     color: #a54c3c
 }
 
+#installer-log-panel { margin-top: 14px; border: 1px solid #c6ddd5; border-radius: 8px; padding: 10px 14px; }
+#installer-log-panel summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+#installer-log { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 ui-monospace, SFMono-Regular, monospace; }
+
 html[data-theme="dark"] .install-method {
     background: #1a2522;
     border-color: #2c3a36

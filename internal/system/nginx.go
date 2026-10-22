@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 
 	"host-hive/pkg/types"
 )
@@ -28,6 +30,11 @@ var errNginxInstallUnsupported = errors.New("Nginx package installation is not s
 // InstallNginx installs Nginx using the supported system package manager.
 // Installation intentionally does not enable or start the Nginx service.
 func InstallNginx(ctx context.Context, method string) error {
+	return InstallNginxWithOutput(ctx, method, nil)
+}
+
+// InstallNginxWithOutput installs Nginx and streams package-manager output as it is produced.
+func InstallNginxWithOutput(ctx context.Context, method string, output func(string)) error {
 	if method != types.NginxInstallMethodPackageManager {
 		return errNginxInstallUnsupported
 	}
@@ -42,7 +49,40 @@ func InstallNginx(ctx context.Context, method string) error {
 	}
 
 	return runPackageManagerInstall(ctx, manager, os.Geteuid(), exec.LookPath, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
+		cmd := exec.CommandContext(ctx, name, args...)
+		pipe, err := cmd.StdoutPipe()
+		if err != nil {
+			return nil, err
+		}
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			return nil, err
+		}
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		var captured strings.Builder
+		copyOutput := func(reader io.Reader) {
+			scanner := bufio.NewScanner(reader)
+			scanner.Buffer(make([]byte, 4096), 1024*1024)
+			for scanner.Scan() {
+				line := scanner.Text() + "\n"
+				captured.WriteString(line)
+				if output != nil {
+					output(line)
+				}
+			}
+			if err := scanner.Err(); err != nil {
+				captured.WriteString(err.Error())
+			}
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); copyOutput(pipe) }()
+		go func() { defer wg.Done(); copyOutput(stderr) }()
+		err = cmd.Wait()
+		wg.Wait()
+		return []byte(captured.String()), err
 	})
 }
 

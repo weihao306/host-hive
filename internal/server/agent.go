@@ -19,6 +19,9 @@ const agentOfflineAfter = 90 * time.Second
 func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.POST("/api/agent/enroll", s.enrollAgent)
 	r.PUT("/api/agent/heartbeat", s.agentHeartbeat)
+	r.PUT("/api/agent/tasks/:taskID", s.updateAgentTask)
+	r.PUT("/api/agent/tasks/:taskID/log", s.appendAgentTaskLog)
+	r.GET("/api/agent/tasks/next", s.claimAgentTask)
 }
 
 func bearer(c *gin.Context) string {
@@ -157,6 +160,77 @@ func (s *Server) agentHeartbeat(c *gin.Context) {
 		}
 		s.logger.Error("save agent report", "node_id", nodeID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save node report"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func (s *Server) updateAgentTask(c *gin.Context) {
+	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		return
+	}
+	var request struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	}
+	if c.ShouldBindJSON(&request) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid task result"})
+		return
+	}
+	if err := s.store.UpdateAgentTask(c.Request.Context(), nodeID, c.Param("taskID"), request.Status, request.Error); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "task not found"})
+			return
+		}
+		if errors.Is(err, storage.ErrTaskConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "invalid task state transition"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not update task"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func (s *Server) claimAgentTask(c *gin.Context) {
+	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		return
+	}
+	task, err := s.store.ClaimAgentTask(c.Request.Context(), nodeID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not claim agent task"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"task": task})
+}
+
+func (s *Server) appendAgentTaskLog(c *gin.Context) {
+	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		return
+	}
+	var request struct {
+		Chunk string `json:"chunk"`
+	}
+	if c.ShouldBindJSON(&request) != nil || len(request.Chunk) > 64*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid task log chunk"})
+		return
+	}
+	if err := s.store.AppendAgentTaskLog(c.Request.Context(), nodeID, c.Param("taskID"), request.Chunk); err != nil {
+		if errors.Is(err, storage.ErrNodeNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "task not found"})
+			return
+		}
+		if errors.Is(err, storage.ErrTaskConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "task is not running"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not append task log"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})

@@ -62,6 +62,8 @@ function paintNode(node) {
   $('uptime').innerHTML = formatUptime(metrics.uptime_seconds);
 
   const nginx = node.nginx || {};
+  const agentInstall = node.connection_type === 'agent' && !node.disabled && Array.isArray(nginx.install_methods) && nginx.install_methods.includes('package_manager');
+  $('nginx-agent-installer').hidden = !agentInstall || Boolean(nginx.installed);
   if (nginx.installed) {
     $('nginx-state').textContent = 'Nginx 已安装';
     $('nginx-detail').textContent = nginx.version ? `版本 ${nginx.version} · 网站管理功能尚未开放。` : '已找到 nginx 可执行文件，版本信息不可用。';
@@ -114,6 +116,19 @@ function paintNode(node) {
   setState($('cpu-state'), cpuBusy ? '负载偏高' : '正常', cpuBusy);
 }
 
+async function queueAgentNginxInstall() {
+  if (!window.confirm('确认以 root 权限在此 Agent 节点上安装 Nginx？只安装软件包，不会启用或启动服务。')) return;
+  const button = $('install-agent-nginx'); button.disabled = true;
+  $('agent-install-state').textContent = '正在创建任务…';
+  try {
+    const response = await fetch(`/api/nodes/${encodeURIComponent(pathNodeID)}/nginx/install`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ method: 'package_manager', confirmed: true }) });
+    const result = await response.json(); if (!response.ok) throw new Error(result.error || '无法创建安装任务');
+    $('agent-install-state').textContent = '等待 Agent 执行；此操作将以 root 安装软件包，不会启动 Nginx。';
+    const poll = async () => { const status = await fetch(`/api/nodes/${encodeURIComponent(pathNodeID)}/nginx/install`, { headers: { Accept: 'application/json' } }); if (!status.ok) return; const task = await status.json(); const labels = { queued: '等待 Agent 执行', running: 'Agent 正在安装 Nginx', succeeded: '安装完成；Host Hive 未启动服务', failed: `安装失败：${task.error || '未知错误'}`, expired: '任务已超时' }; $('agent-install-state').textContent = labels[task.status] || task.status; if (task.status === 'queued' || task.status === 'running') setTimeout(poll, 5000); else { await loadNode(); button.disabled = false; } };
+    setTimeout(poll, 1500);
+  } catch (error) { $('agent-install-state').textContent = error.message; button.disabled = false; }
+}
+
 function paintOperation() {
   $('operations').innerHTML = `<div class="operation"><span class="operation-icon">✓</span><div><b>采集节点资源</b><small>读取系统负载与根分区 · ${clock()}</small></div><span class="operation-state">成功</span></div>`;
 }
@@ -146,5 +161,6 @@ async function loadNode() {
 }
 
 $('refresh').addEventListener('click', loadNode);
+$('install-agent-nginx').addEventListener('click', queueAgentNginxInstall);
 loadNode();
 setInterval(loadNode, refreshInterval);

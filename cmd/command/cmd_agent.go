@@ -108,6 +108,21 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 				node.Name = strings.TrimSpace(name)
 			}
 			collectErr = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", config.Credential, node, nil)
+			if collectErr == nil {
+				var taskResponse struct {
+					Task *struct {
+						ID     string `json:"id"`
+						Type   string `json:"type"`
+						Method string `json:"method"`
+					} `json:"task"`
+				}
+				collectErr = getAgentJSON(ctx, client, base+"/api/agent/tasks/next", config.Credential, &taskResponse)
+				if collectErr == nil && taskResponse.Task != nil {
+					if err := runAgentTask(ctx, client, base, config.Credential, *taskResponse.Task, collect); err != nil {
+						logger.Warn("agent task failed", "task_id", taskResponse.Task.ID, "error", err)
+					}
+				}
+			}
 		}
 		if collectErr == nil {
 			backoff = time.Second
@@ -134,6 +149,89 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 			}
 		}
 	}
+}
+
+func getAgentJSON(ctx context.Context, client *http.Client, endpoint, credential string, result any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+credential)
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result)
+}
+
+type agentTask struct {
+	ID     string
+	Type   string
+	Method string
+}
+
+func runAgentTask(ctx context.Context, client *http.Client, base, credential string, task struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Method string `json:"method"`
+}, collect func() (types.Node, error)) error {
+	status, message := "failed", "unsupported task"
+	if task.ID == "" || task.Type != "nginx.install" || task.Method != types.NginxInstallMethodPackageManager {
+		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
+	}
+	if err := postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": "running"}, nil); err != nil {
+		return err
+	}
+	local, err := collect()
+	if err == nil && !local.Nginx.Installed {
+		err = system.InstallNginxWithOutput(ctx, task.Method, func(chunk string) {
+			logCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if logErr := postTaskLog(logCtx, client, base, credential, task.ID, chunk); logErr != nil {
+				fmt.Fprintf(os.Stderr, "report Nginx install log failed for task %s: %v\n", task.ID, logErr)
+			}
+		})
+	}
+	if err == nil {
+		local, err = collect()
+	}
+	if err == nil && !local.Nginx.Installed {
+		err = errors.New("nginx executable was not detected after installation")
+	}
+	if err != nil {
+		message = err.Error()
+	} else {
+		status, message = "succeeded", ""
+	}
+	return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
+}
+
+func postTaskLog(ctx context.Context, client *http.Client, base, credential, taskID, chunk string) error {
+	body, err := json.Marshal(map[string]string{"chunk": chunk})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/api/agent/tasks/"+url.PathEscape(taskID)+"/log", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+credential)
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+	}
+	return nil
 }
 
 func validateAgentServerURL(raw string) (string, error) {

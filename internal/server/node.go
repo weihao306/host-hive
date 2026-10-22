@@ -122,12 +122,12 @@ type nginxInstallRequest struct {
 
 // InstallNginx runs an explicitly confirmed package-manager install on the local host only.
 func (s *Server) InstallNginx(c *gin.Context) {
-	if !isLoopbackRequest(c.Request.RemoteAddr) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 安装仅允许通过本机回环地址访问控制台"})
+	if c.Param("id") != localNodeID {
+		s.QueueAgentNginxInstall(c)
 		return
 	}
-	if c.Param("id") != localNodeID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在或不支持本机安装"})
+	if !isLoopbackRequest(c.Request.RemoteAddr) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 安装仅允许通过本机回环地址访问控制台"})
 		return
 	}
 
@@ -198,6 +198,42 @@ func (s *Server) InstallNginx(c *gin.Context) {
 		message = "Nginx 安装完成。Host Hive 未主动启用或启动服务。"
 	}
 	c.JSON(http.StatusOK, gin.H{"message": message, "nginx": node.Nginx})
+}
+
+func (s *Server) QueueAgentNginxInstall(c *gin.Context) {
+	var request nginxInstallRequest
+	if c.ShouldBindJSON(&request) != nil || !request.Confirmed || request.Method != types.NginxInstallMethodPackageManager {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "确认安装并选择 package_manager 是必需的"})
+		return
+	}
+	task, err := s.store.CreateNginxInstallTask(c.Request.Context(), c.Param("id"))
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+		return
+	}
+	if errors.Is(err, storage.ErrTaskConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": "节点已安装 Nginx、不支持该方式或已有未完成任务"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("queue agent Nginx install", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建安装任务"})
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"task": task})
+}
+
+func (s *Server) GetAgentNginxInstall(c *gin.Context) {
+	task, err := s.store.LatestAgentTask(c.Request.Context(), c.Param("id"))
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "没有安装任务"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取安装任务"})
+		return
+	}
+	c.JSON(http.StatusOK, task)
 }
 
 func isLoopbackRequest(remoteAddr string) bool {

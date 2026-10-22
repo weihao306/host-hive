@@ -9,7 +9,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 节点详情与网站页：展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
-- Agent MVP：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态（约 30 秒未上报为连接异常，约 90 秒未上报为连接失败），不支持 server 下发命令。
+- Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。管理员可为已接纳 Agent 节点创建固定的 Nginx 包管理器安装任务；以 root 运行的 Agent 通过心跳领取任务并执行，仅支持 RedHat 系 dnf/yum，不支持任意命令。
 
 ## 环境要求
 
@@ -67,6 +67,8 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `GET` | `/api/node/` | 与 `/api/nodes` 相同的节点列表 |
 | `GET` | `/api/node/metrics` | 刷新并持久化本机指标后，以单元素 JSON 数组返回本机节点 |
 | `POST` | `/api/nodes/local/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，仅接受本机回环连接，在本机使用 dnf/yum 安装 Nginx；Host Hive 不会主动启用或启动服务 |
+| `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
+| `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/local/websites` | 获取网站列表 |
 | `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
@@ -83,7 +85,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。编译和 Docker 安装暂不可用。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。Agent 安装任务仅支持固定操作 `nginx.install`，Agent 应以 root 运行；操作不接收任意命令或脚本。Server 到 Agent 的高权限操作能力意味着应保护管理员账户、限制 API 网络暴露并使用 HTTPS。编译和 Docker 安装暂不可用。
 
 ## 数据采集
 

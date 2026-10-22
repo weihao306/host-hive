@@ -226,6 +226,145 @@ type AgentCredential struct {
 	RevokedAt *time.Time
 }
 
+// AgentTask is a narrowly-scoped operation; task type and method are never user commands.
+type AgentTask struct {
+	ID         string     `gorm:"primaryKey;size:64" json:"id"`
+	NodeID     string     `gorm:"index;not null;size:64" json:"node_id"`
+	Type       string     `gorm:"not null" json:"type"`
+	Method     string     `gorm:"not null" json:"method"`
+	Status     string     `gorm:"index;not null" json:"status"`
+	Error      string     `gorm:"not null;default:''" json:"error,omitempty"`
+	Log        string     `gorm:"type:text;not null;default:''" json:"log"`
+	CreatedAt  time.Time  `gorm:"index;not null" json:"created_at"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+var ErrTaskConflict = errors.New("agent task conflict")
+
+func (s *Store) CreateNginxInstallTask(ctx context.Context, nodeID string) (AgentTask, error) {
+	var task AgentTask
+	id, idErr := randomCredential(32)
+	if idErr != nil {
+		return task, idErr
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var node Node
+		if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNodeNotFound
+			}
+			return err
+		}
+		if node.NginxInstalled || !hasString(node.NginxInstallMethods, types.NginxInstallMethodPackageManager) {
+			return ErrTaskConflict
+		}
+		var count int64
+		if err := tx.Model(&AgentTask{}).Where("node_id = ? AND type = ? AND status IN ?", nodeID, "nginx.install", []string{"queued", "running"}).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrTaskConflict
+		}
+		task = AgentTask{ID: id, NodeID: nodeID, Type: "nginx.install", Method: types.NginxInstallMethodPackageManager, Status: "queued", CreatedAt: time.Now().UTC()}
+		return tx.Create(&task).Error
+	})
+	return task, err
+}
+
+func hasString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) LatestAgentTask(ctx context.Context, nodeID string) (AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Where("node_id = ? AND type = ?", nodeID, "nginx.install").Order("created_at DESC").Take(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentTask{}, ErrNodeNotFound
+	}
+	return task, err
+}
+
+func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("node_id = ? AND status = ?", nodeID, "queued").Order("created_at ASC").Take(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		now := time.Now().UTC()
+		result := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", task.ID, "queued").Updates(map[string]any{"status": "running", "started_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			task = AgentTask{}
+			return nil
+		}
+		task.Status, task.StartedAt = "running", &now
+		return nil
+	})
+	if err != nil || task.ID == "" {
+		return nil, err
+	}
+	return &task, nil
+}
+
+func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, message string) error {
+	if len(message) > 2048 {
+		message = message[:2048]
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task AgentTask
+		if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNodeNotFound
+			}
+			return err
+		}
+		if task.Status == status && (status == "succeeded" || status == "failed") {
+			return nil
+		}
+		if task.Status != "running" || (status != "succeeded" && status != "failed") {
+			return ErrTaskConflict
+		}
+		now := time.Now().UTC()
+		return tx.Model(&task).Updates(map[string]any{"status": status, "error": message, "finished_at": now}).Error
+	})
+}
+
+const maxAgentTaskLogBytes = 1 << 20
+
+func (s *Store) AppendAgentTaskLog(ctx context.Context, nodeID, taskID, chunk string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task AgentTask
+		if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNodeNotFound
+			}
+			return err
+		}
+		if task.Status != "running" {
+			return ErrTaskConflict
+		}
+		remaining := maxAgentTaskLogBytes - len(task.Log)
+		if remaining <= 0 {
+			return nil
+		}
+		if len(chunk) > remaining {
+			chunk = chunk[:remaining]
+		}
+		return tx.Model(&task).Update("log", gorm.Expr("log || ?", chunk)).Error
+	})
+}
+
 func hashAgentToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -415,10 +554,11 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 		return errors.New("local node cannot be deleted")
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ?", id).Delete(&Node{}).Error; err != nil {
-			return err
+		result := tx.Where("id = ?", id).Delete(&Node{})
+		if result.Error != nil {
+			return result.Error
 		}
-		if tx.RowsAffected == 0 {
+		if result.RowsAffected == 0 {
 			return ErrNodeNotFound
 		}
 		if err := tx.Where("node_id = ?", id).Delete(&NodeMetric{}).Error; err != nil {

@@ -207,6 +207,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.PUT("/nodes/:id/status", s.SetNodeStatus)
 	r.DELETE("/nodes/:id", s.DeleteNode)
 	r.POST("/nodes/:id/nginx/install", s.InstallNginx)
+	r.GET("/nodes/:id/nginx/install", s.GetAgentNginxInstall)
 	r.GET("/nodes/:id/websites", s.ListWebsites)
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)

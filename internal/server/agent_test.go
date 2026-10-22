@@ -54,6 +54,42 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 		t.Fatalf("stored node=%#v", node)
 	}
 
+	// An administrator can create a fixed package-manager task; the Agent claims it separately.
+	node.Nginx.InstallMethods = []string{"package_manager"}
+	if err := s.store.SaveAgentNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.store.CreateNginxInstallTask(t.Context(), enrolled.NodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/agent/tasks/next", nil)
+	request.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	response = httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	var heartbeat struct {
+		Task *struct {
+			ID     string `json:"id"`
+			Type   string `json:"type"`
+			Method string `json:"method"`
+		} `json:"task"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &heartbeat); err != nil || heartbeat.Task == nil || heartbeat.Task.ID != task.ID {
+		t.Fatalf("claimed task=%#v err=%v body=%s", heartbeat, err, response.Body)
+	}
+	request = httptest.NewRequest(http.MethodPut, "/api/agent/tasks/"+task.ID, strings.NewReader(`{"status":"succeeded"}`))
+	request.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("task result status=%d body=%s", response.Code, response.Body)
+	}
+	storedTask, err := s.store.LatestAgentTask(t.Context(), enrolled.NodeID)
+	if err != nil || storedTask.Status != "succeeded" {
+		t.Fatalf("stored task=%#v err=%v", storedTask, err)
+	}
+
 	request = httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(`{"token":"enroll-secret","node":{"name":"edge-again","hostname":"edge-2"}}`))
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()

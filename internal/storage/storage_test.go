@@ -164,6 +164,31 @@ func TestSaveNodeUpdatesExistingNode(t *testing.T) {
 	}
 }
 
+func TestDeleteNodeRemovesNodeAndMetrics(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	node := testNode()
+	node.ID = "agent_alma10-01"
+	node.ConnectionType = "agent"
+	if err := store.SaveAgentNode(ctx, node); err != nil {
+		t.Fatalf("save agent node: %v", err)
+	}
+
+	if err := store.DeleteNode(ctx, node.ID); err != nil {
+		t.Fatalf("delete node: %v", err)
+	}
+	if _, err := store.GetNode(ctx, node.ID); !errors.Is(err, ErrNodeNotFound) {
+		t.Fatalf("get deleted node error = %v, want ErrNodeNotFound", err)
+	}
+	var metrics int64
+	if err := store.db.Model(&NodeMetric{}).Where("node_id = ?", node.ID).Count(&metrics).Error; err != nil {
+		t.Fatalf("count remaining metrics: %v", err)
+	}
+	if metrics != 0 {
+		t.Fatalf("remaining metrics = %d, want 0", metrics)
+	}
+}
+
 func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
 	store, _ := openTestStore(t)
 	node := testNode()
