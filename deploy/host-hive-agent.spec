@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        Host Hive managed host agent
 License:        AGPL-3.0-or-later
 URL:            https://github.com/host-hive/host-hive
-BuildArch:      x86_64
+BuildArch:      %{_arch}
 Requires:       systemd
 %define _unitdir /usr/lib/systemd/system
 
