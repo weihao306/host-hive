@@ -97,6 +97,7 @@ func nginxInstallMethods() []string {
 	return []string{types.NginxInstallMethodPackageManager}
 }
 
+// packageManagerForOS 只识别 RedHat 系发行版，并优先使用 dnf，其次 yum。
 func packageManagerForOS(id, idLike string, lookPath lookPathFunc) (packageManager, bool) {
 	redHatFamily := map[string]bool{
 		"almalinux": true,
@@ -132,6 +133,7 @@ func hasFamily(values []string, family map[string]bool) bool {
 	return false
 }
 
+// runPackageManagerInstall 在非 root 时使用 sudo -n，避免安装过程因交互式密码提示而挂起。
 func runPackageManagerInstall(ctx context.Context, manager packageManager, effectiveUID int, lookPath lookPathFunc, run commandRunner) error {
 	command := manager.path
 	args := []string{"install", "-y", "nginx"}

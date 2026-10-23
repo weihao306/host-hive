@@ -22,6 +22,7 @@ import (
 var websiteDomainPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 var websitePathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`)
 
+// websiteTemplate 为每个启用站点生成一个 server 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`server {
     listen 80;
     server_name {{.Domain}};
@@ -45,6 +46,8 @@ type WebsiteManager struct {
 	Runner    func(context.Context, string, ...string) ([]byte, error)
 }
 
+// Apply 以原子替换方式更新配置文件：先写临时文件，nginx -t 通过后 reload；
+// 校验或重载失败时恢复旧配置，避免留下无法加载的配置。
 func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) error {
 	if strings.TrimSpace(m.ConfigDir) == "" {
 		return errors.New("nginx config directory is empty")
@@ -116,6 +119,7 @@ func (m WebsiteManager) run(ctx context.Context, args ...string) ([]byte, error)
 	return exec.CommandContext(ctx, path, args...).CombinedOutput()
 }
 
+// ValidateWebsite 同时承担 Nginx 配置注入防护：拒绝换行和分号，并限制 URL/Rewrite 字符集。
 func ValidateWebsite(website types.Website) error {
 	if !websiteDomainPattern.MatchString(strings.TrimSpace(website.Domain)) || strings.Contains(website.Domain, "..") {
 		return errors.New("域名格式无效")
@@ -142,6 +146,7 @@ func ValidateWebsite(website types.Website) error {
 	return nil
 }
 
+// RenderWebsites 只渲染启用的站点；UNIX Socket 目标会转换为 http://unix:... 形式。
 func RenderWebsites(websites []types.Website) ([]byte, error) {
 	var output bytes.Buffer
 	for _, website := range websites {

@@ -32,6 +32,7 @@ func bearer(c *gin.Context) string {
 	return ""
 }
 
+// createAgentEnrollment 生成注册令牌；明文只返回给调用方，数据库只保存哈希。
 func (s *Server) createAgentEnrollment(c *gin.Context) {
 	var request struct {
 		TTLSeconds      int    `json:"ttl_seconds"`
@@ -116,6 +117,7 @@ func (s *Server) revokeAgentEnrollment(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
 }
 
+// enrollAgent 用注册令牌换取节点专属凭据；单次令牌注册后即失效，批量令牌可重复使用。
 func (s *Server) enrollAgent(c *gin.Context) {
 	var request struct {
 		Token string     `json:"token"`
@@ -138,6 +140,7 @@ func (s *Server) enrollAgent(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"node_id": nodeID, "credential": credential})
 }
 
+// 心跳只能更新凭据绑定的节点，请求体中的节点 ID 必须与凭据一致。
 func (s *Server) agentHeartbeat(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
 	if err != nil {
@@ -208,6 +211,7 @@ func (s *Server) claimAgentTask(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"task": task})
 }
 
+// 单次日志块上限 64 KiB，数据库侧还会限制任务日志总量。
 func (s *Server) appendAgentTaskLog(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
 	if err != nil {

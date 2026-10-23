@@ -58,6 +58,7 @@ func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logge
 	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}}
 	ctx, cancel := context.WithCancel(context.Background())
 	var sampler sync.WaitGroup
+	// 后台采样跟随 HTTP 服务生命周期，服务退出时先停止采样再关闭数据库。
 	sampler.Add(1)
 	go func() {
 		defer sampler.Done()
@@ -88,6 +89,7 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	if err := registerStaticRoutes(r, s); err != nil {
 		return nil, err
 	}
+	// 控制台 API 统一要求会话认证；Agent 接口使用 Bearer 凭据，登录接口单独注册。
 	api := r.Group("/api", s.requireAPIAuth())
 	registerAPIRoutes(api, s)
 	registerAgentRoutes(r, s)
@@ -161,6 +163,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	}); err != nil {
 		return err
 	}
+	// 登录页也需要主题样式，因此该文件不要求会话。
 	r.GET("/static/theme.css", func(c *gin.Context) { c.FileFromFS("theme.css", http.FS(staticFS)) })
 
 	r.GET("/login", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", loginHTML) })

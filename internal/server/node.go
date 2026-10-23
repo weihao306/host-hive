@@ -123,6 +123,7 @@ type nginxInstallRequest struct {
 // InstallNginx runs an explicitly confirmed package-manager install on the local host only.
 func (s *Server) InstallNginx(c *gin.Context) {
 	if c.Param("id") != localNodeID {
+		// 远程节点只创建任务，由 Agent 拉取执行；本机节点在下方直接安装。
 		s.QueueAgentNginxInstall(c)
 		return
 	}
@@ -236,6 +237,8 @@ func (s *Server) GetAgentNginxInstall(c *gin.Context) {
 	c.JSON(http.StatusOK, task)
 }
 
+// isLoopbackRequest 只检查 TCP 连接来源，不信任 X-Forwarded-For 等请求头。
+// 经本机反向代理转发时请求都会表现为回环，访问控制需由代理负责。
 func isLoopbackRequest(remoteAddr string) bool {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {

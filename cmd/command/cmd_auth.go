@@ -97,6 +97,7 @@ func prompt(reader *bufio.Reader, cmd *cobra.Command, label string) (string, err
 	return strings.TrimSpace(value), nil
 }
 
+// readSecret 在终端下关闭回显；从管道读取时退回普通行读取，便于脚本使用。
 func readSecret(reader *bufio.Reader, cmd *cobra.Command, label string) (string, error) {
 	_, _ = fmt.Fprint(cmd.OutOrStdout(), label)
 	if file, ok := cmd.InOrStdin().(*os.File); ok && term.IsTerminal(int(file.Fd())) {

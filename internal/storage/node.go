@@ -242,6 +242,7 @@ type AgentTask struct {
 
 var ErrTaskConflict = errors.New("agent task conflict")
 
+// CreateNginxInstallTask 在事务内复核节点状态和未完成任务，避免重复排队。
 func (s *Store) CreateNginxInstallTask(ctx context.Context, nodeID string) (AgentTask, error) {
 	var task AgentTask
 	id, idErr := randomCredential(32)
@@ -290,6 +291,7 @@ func (s *Store) LatestAgentTask(ctx context.Context, nodeID string) (AgentTask, 
 	return task, err
 }
 
+// ClaimAgentTask 以 queued -> running 的条件更新抢占任务，防止同一任务被并发领取。
 func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, error) {
 	var task AgentTask
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -317,6 +319,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, 
 	return &task, nil
 }
 
+// UpdateAgentTask 只允许 running 进入 succeeded/failed；重复上报终态视为成功以便 Agent 重试。
 func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, message string) error {
 	if len(message) > 2048 {
 		message = message[:2048]
@@ -340,6 +343,7 @@ func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, mes
 	})
 }
 
+// maxAgentTaskLogBytes 限制单个任务的日志总量，避免 Agent 无限追加占满数据库。
 const maxAgentTaskLogBytes = 1 << 20
 
 func (s *Store) AppendAgentTaskLog(ctx context.Context, nodeID, taskID, chunk string) error {
@@ -370,6 +374,7 @@ func hashAgentToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// EnrollmentID 返回令牌对应的持久化 ID，控制台可据此引用令牌而不暴露明文。
 func EnrollmentID(token string) string { return hashAgentToken(token) }
 
 var ErrInvalidAgentToken = errors.New("invalid agent token")
@@ -385,6 +390,7 @@ func (s *Store) CreateApprovalEnrollment(ctx context.Context, token, mode string
 	return s.db.WithContext(ctx).Create(&AgentEnrollment{ID: hashAgentToken(token), TokenHash: hashAgentToken(token), Mode: mode, CreatedAt: now, ExpiresAt: expires, RequireApproval: true}).Error
 }
 
+// EnrollAgent 校验注册令牌并签发节点凭据；单次令牌在事务内标记已用，节点和凭据同时创建。
 func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) (string, string, error) {
 	credential, err := randomCredential(64)
 	if err != nil {
@@ -455,6 +461,7 @@ func (s *Store) RevokeEnrollment(ctx context.Context, id string) error {
 	return s.db.WithContext(ctx).Model(&AgentEnrollment{}).Where("id = ? AND revoked_at IS NULL", id).Update("revoked_at", now).Error
 }
 
+// AgentNode 解析 Agent 凭据；已撤销凭据、待审批或已禁用的节点都视为无效。
 func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
 	var credential AgentCredential
 	err := s.db.WithContext(ctx).Where("token_hash = ? AND revoked_at IS NULL", hashAgentToken(token)).Take(&credential).Error
@@ -486,6 +493,7 @@ func (s *Store) ListPendingNodes(ctx context.Context) ([]PendingNodeInfo, error)
 	return out, nil
 }
 
+// ApprovePendingNode 把待审批节点置为 offline，等待下一次心跳再转为 online。
 func (s *Store) ApprovePendingNode(ctx context.Context, id string) error {
 	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status = ?", id, "agent", "pending").Update("status", "offline")
 	if result.Error != nil {
@@ -515,6 +523,7 @@ func (s *Store) RevokeAgent(ctx context.Context, nodeID string) error {
 	return s.db.WithContext(ctx).Model(&AgentCredential{}).Where("node_id = ? AND revoked_at IS NULL", nodeID).Update("revoked_at", now).Error
 }
 
+// SaveAgentNode 保存心跳上报；已禁用的节点不能通过心跳自行恢复。
 func (s *Store) SaveAgentNode(ctx context.Context, node types.Node) error {
 	node.ConnectionType = "agent"
 	node.Status = "online"
@@ -569,7 +578,7 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 }
 
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
-	// Keep the established persistence behavior for metadata and metrics.
+	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
 	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
 	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
@@ -579,6 +588,7 @@ func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error
 }
 
+// savePendingNodeTx 只保存待审批节点的基本信息，审批通过后由心跳补齐指标。
 func savePendingNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	now := Timestamp{Time: time.Now().UTC()}
 	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: "agent", Status: "pending", OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}

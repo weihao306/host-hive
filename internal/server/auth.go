@@ -16,6 +16,7 @@ import (
 const authCookieName = "host_hive_session"
 const authSessionLifetime = 12 * time.Hour
 
+// API 未认证时返回 401；页面请求则重定向到登录页，见 requirePageAuth。
 func (s *Server) requireAPIAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if s.validRequestSession(c) {
@@ -85,6 +86,7 @@ func (s *Server) authStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"username": c.GetString("username")})
 }
 
+// 反向代理终止 TLS 时依赖 X-Forwarded-Proto 判断是否设置 Secure Cookie。
 func requestIsHTTPS(c *gin.Context) bool {
 	return c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 }
@@ -139,6 +141,8 @@ func (s *Server) changeCredentials(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+// sameOriginRequest 比对 Origin 与 Host（或代理转发的 X-Forwarded-Host）来拦截跨站写请求。
+// 缺少 Origin 的请求一律拒绝，因此写操作需要走同源页面或带 Origin 的客户端。
 func sameOriginRequest(c *gin.Context) bool {
 	origin := c.GetHeader("Origin")
 	if origin == "" {

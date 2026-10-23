@@ -70,6 +70,7 @@ func (s *Store) InitializeAuth(ctx context.Context) (string, string, bool, error
 	return username, password, true, nil
 }
 
+// randomCredential 使用 crypto/rand 从字母数字表生成指定长度的凭据。
 func randomCredential(length int) (string, error) {
 	result := make([]byte, length)
 	for i := range result {
@@ -93,6 +94,7 @@ func (s *Store) Authenticate(ctx context.Context, username, password string) err
 	return nil
 }
 
+// ChangeAuth 更新唯一管理员账号，并删除所有会话，强制使用新凭据重新登录。
 func (s *Store) ChangeAuth(ctx context.Context, username, password string) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -106,6 +108,7 @@ func (s *Store) ChangeAuth(ctx context.Context, username, password string) error
 	})
 }
 
+// ResetAuth 重新生成管理员凭据并注销所有会话；仅用于命令行找回访问权限。
 func (s *Store) ResetAuth(ctx context.Context) (string, string, error) {
 	username, err := randomCredential(8)
 	if err != nil {
@@ -150,6 +153,7 @@ func (s *Store) ValidSession(ctx context.Context, id string) bool {
 	return s.db.WithContext(ctx).Where("id = ? AND expires_at > ?", id, time.Now()).Take(&session).Error == nil
 }
 
+// SessionUsername 在查询时校验会话有效期，过期会话不会返回用户名。
 func (s *Store) SessionUsername(ctx context.Context, id string) (string, bool) {
 	var credential AuthCredential
 	err := s.db.WithContext(ctx).Table("auth_credentials").Select("auth_credentials.username").Joins("JOIN auth_sessions ON auth_sessions.id = ? AND auth_sessions.expires_at > ?", id, time.Now()).Take(&credential).Error

@@ -50,6 +50,8 @@ func agentCommand() *cobra.Command {
 	return cmd
 }
 
+// runAgent 首次运行时用注册令牌换取凭据并写入配置文件，之后循环上报心跳、领取任务；
+// 上报失败按指数退避重试，最长 30 秒。
 func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
 	if logger == nil {
 		logger = slog.Default()
@@ -175,6 +177,7 @@ type agentTask struct {
 	Method string
 }
 
+// runAgentTask 只处理 nginx.install 任务，执行前先把状态改为 running，结束后上报终态。
 func runAgentTask(ctx context.Context, client *http.Client, base, credential string, task struct {
 	ID     string `json:"id"`
 	Type   string `json:"type"`
@@ -242,6 +245,7 @@ func validateAgentServerURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+// postAgentJSON 在携带凭据时改用 PUT，因为心跳和任务上报接口都是 PUT。
 func postAgentJSON(ctx context.Context, client *http.Client, endpoint, credential string, payload any, result any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -288,6 +292,7 @@ func readAgentConfig(path string) (agentConfig, error) {
 	return config, nil
 }
 
+// writeAgentConfig 以 0600 权限原子写入凭据文件，避免明文凭据被其他用户读取。
 func writeAgentConfig(path string, config agentConfig) error {
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {

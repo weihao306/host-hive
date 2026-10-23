@@ -114,6 +114,7 @@ func (s *Server) DeleteWebsite(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// websiteNode 目前只接受本机节点，远程节点的网站管理尚未实现。
 func (s *Server) websiteNode(c *gin.Context, id string) (types.Node, bool) {
 	if id != localNodeID {
 		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在或暂不支持网站管理"})
@@ -136,6 +137,7 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 	_, _ = rand.Read(randomID[:])
 	proxyHost := strings.TrimSpace(input.ProxyHost)
 	if proxyHost == "" {
+		// 未指定发送主机时沿用请求的 Host，避免反向代理后丢失原始域名。
 		proxyHost = "$host"
 	}
 	enabled := true
@@ -158,6 +160,8 @@ func validateWebsiteInput(website types.Website) error {
 	return system.ValidateWebsite(website)
 }
 
+// applyWebsiteChange 基于完整网站列表重新生成 Nginx 配置，配置生效后再写入数据库。
+// 失败时函数已写入错误响应，调用方只需返回。
 func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, update bool) error {
 	websites, err := s.store.ListWebsites(c.Request.Context(), website.NodeID)
 	if err != nil {
