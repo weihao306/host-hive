@@ -32,7 +32,35 @@ go run ./cmd server
 go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hive.db
 ```
 
+Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数优先。JSON5 支持注释、单引号字符串、未加引号的键和尾随逗号；普通 JSON 文件也兼容：
+
+```json
+{
+  // HTTP listener; keep loopback unless protected by a trusted proxy
+  address: '127.0.0.1:8080',
+  database: '/var/lib/host-hive/host-hive.db',
+  nginx_config_dir: '/etc/nginx/conf.d',
+}
+```
+
+使用 `host-hive server --config /etc/host-hive/server.json5` 加载配置。未填写字段沿用默认值。
+
 网站配置默认写入 `/etc/nginx/conf.d/host-hive-websites.conf`。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload。
+
+## 构建与 RPM 打包
+
+推荐使用容器化构建，以避免依赖本机 Go、CGO 和 RPM 工具链。构建镜像基于 Alpine，SQLite 和 Go 运行时静态链接到单个 Linux amd64 二进制中；RPM 只依赖 systemd（操作系统基础组件），不需要额外安装 Go 或 SQLite。当前阶段提供二进制与 x86_64 RPM，DEB 暂不支持。需要 Docker 或兼容的 nerdctl：
+
+```bash
+make binary                       # 生成 dist/host-hive
+make rpm                          # 生成 Server RPM
+make agent-rpm                    # 生成 Agent RPM
+make package                      # 二进制以及 Server/Agent 两种 RPM
+make package CONTAINER_ENGINE='sudo nerdctl'
+make package VERSION=1.2.3
+```
+
+构建会使用 Git 描述作为默认版本；也可通过 `VERSION`、`COMMIT` 和 `BUILD_DATE` 覆盖。若 nerdctl 需要提权，可设置 `CONTAINER_ENGINE='sudo nerdctl'`（也支持 `CONTAINER_ENGINE_ARGS` 传入额外参数）。Server RPM 安装 `/usr/bin/host-hive`、server systemd unit 和默认配置 `/etc/host-hive/server.json5`。Agent RPM 独立安装 `/usr/bin/host-hive-agent`、`host-hive-agent.service` 和权限为 `0600` 的 `/etc/host-hive/agent.json`。两种默认配置都以 `%config(noreplace)` 管理，升级时保留管理员修改。安装后自行配置并启用对应服务：Server 使用 `systemctl enable --now host-hive`；Agent 见下文。Agent 以 root 运行，因为它需要执行固定的 Nginx 包安装任务；仅应连接可信 Server，优先使用 HTTPS。Server 服务以动态非特权用户运行；其网站管理需要修改系统 Nginx 配置并 reload，目前默认权限不包含这些能力。两个 RPM 当前均按 x86_64 构建，不代表所有 Linux ABI/CPU 均兼容；系统采集依然要求 Linux。
 
 将地址绑定到非本机接口会使服务可从网络访问。Host Hive 使用单管理员账号认证；生产环境应通过提供 HTTPS 的上层反向代理访问，并正确传递 `X-Forwarded-Proto`。
 
@@ -102,6 +130,10 @@ Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择�
 host-hive agent --server https://host-hive.example.com --token <一次性注册凭据> --name web-01
 ```
 
+Agent 同样支持 JSON5 配置文件：可提供 `server`、`token`、`name`。命令行参数覆盖文件中的值；默认路径仍为 `/etc/host-hive/agent.json`。首次注册成功后，程序会用节点凭据替换该文件内容（不再保存 token），后续启动从该文件读取 server 和凭据。包含注册 token 的初始配置应限制为仅服务用户可读。JSON5 注释等格式同样可用，普通 JSON 也兼容。
+
+安装 `host-hive-agent` RPM 后，编辑 `/etc/host-hive/agent.json` 设置 `server`、`token` 和可选 `name`，然后执行 `systemctl enable --now host-hive-agent`。首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
+
 Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 每 30 秒采集并上报一次，网络或采集失败时指数退避重试，收到 SIGINT/SIGTERM 后退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
 
 ## 开发与测试
@@ -112,7 +144,7 @@ Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（�
 go test ./...
 ```
 
-Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md)、[网站反向代理管理](docs/verification/website-proxy.md) 和 [Agent 接入](docs/verification/agent.md)。这些流程仅用于测试，不需要为验证增加应用代码依赖。
+Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md)、[网站反向代理管理](docs/verification/website-proxy.md) 和 [Agent 接入](docs/verification/agent.md)。构建包可使用 Docker，也可用 `CONTAINER_ENGINE=nerdctl`；这些工具仅为开发打包依赖，不进入应用运行依赖。
 
 ## 许可证
 

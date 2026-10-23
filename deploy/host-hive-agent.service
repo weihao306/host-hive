@@ -1,0 +1,17 @@
+[Unit]
+Description=Host Hive managed host agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/host-hive-agent agent --config /etc/host-hive/agent.json
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

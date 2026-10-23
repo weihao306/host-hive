@@ -21,6 +21,7 @@ import (
 	"host-hive/pkg/types"
 
 	"github.com/spf13/cobra"
+	"github.com/titanous/json5"
 )
 
 const agentReportInterval = 30 * time.Second
@@ -29,6 +30,8 @@ type agentConfig struct {
 	Server     string `json:"server"`
 	NodeID     string `json:"node_id"`
 	Credential string `json:"credential"`
+	Token      string `json:"token,omitempty"`
+	Name       string `json:"name,omitempty"`
 }
 
 func agentCommand() *cobra.Command {
@@ -39,6 +42,26 @@ func agentCommand() *cobra.Command {
 			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
+			if configPath != "" {
+				data, err := os.ReadFile(configPath)
+				if err == nil {
+					var settings agentConfig
+					if err := json5.Unmarshal(data, &settings); err != nil {
+						return fmt.Errorf("decode agent config: %w", err)
+					}
+					if !cmd.Flags().Changed("server") {
+						serverURL = settings.Server
+					}
+					if !cmd.Flags().Changed("token") {
+						enrollmentToken = settings.Token
+					}
+					if !cmd.Flags().Changed("name") {
+						name = settings.Name
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("read agent config: %w", err)
+				}
+			}
 			return runAgent(ctx, serverURL, enrollmentToken, name, configPath, logger, system.LocalNode)
 		},
 	}
@@ -46,7 +69,6 @@ func agentCommand() *cobra.Command {
 	cmd.Flags().StringVar(&enrollmentToken, "token", "", "one-time enrollment token (first run only)")
 	cmd.Flags().StringVar(&name, "name", "", "display name for this node (defaults to hostname)")
 	cmd.Flags().StringVar(&configPath, "config", "/etc/host-hive/agent.json", "agent credential configuration file")
-	_ = cmd.MarkFlagRequired("server")
 	return cmd
 }
 
@@ -71,7 +93,10 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) || config.NodeID == "" || config.Credential == "" {
+		if strings.TrimSpace(enrollmentToken) == "" {
+			enrollmentToken = config.Token
+		}
 		if strings.TrimSpace(enrollmentToken) == "" {
 			return fmt.Errorf("agent is not enrolled; provide --token for initial registration")
 		}
@@ -283,10 +308,10 @@ func readAgentConfig(path string) (agentConfig, error) {
 		return agentConfig{}, err
 	}
 	var config agentConfig
-	if err := json.Unmarshal(data, &config); err != nil {
+	if err := json5.Unmarshal(data, &config); err != nil {
 		return agentConfig{}, fmt.Errorf("decode agent config: %w", err)
 	}
-	if config.NodeID == "" || config.Credential == "" || config.Server == "" {
+	if config.Server == "" || ((config.NodeID == "") != (config.Credential == "")) {
 		return agentConfig{}, fmt.Errorf("agent config is incomplete")
 	}
 	return config, nil

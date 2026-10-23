@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/titanous/json5"
 	"host-hive/pkg/types"
 )
 
@@ -116,5 +117,42 @@ func TestAgentConfigWriteIsPrivate(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %o", info.Mode().Perm())
+	}
+}
+
+func TestAgentConfigCanIncludeEnrollmentSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.json")
+	data := []byte(`{
+		// first-run registration settings
+		server: 'https://example.com',
+		token: 'one-use',
+		name: 'web-01',
+	}`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var config agentConfig
+	if err := json5.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Server != "https://example.com" || config.Token != "one-use" || config.Name != "web-01" {
+		t.Fatalf("config = %#v", config)
+	}
+	if err := writeAgentConfig(path, agentConfig{Server: config.Server, NodeID: "agent_node", Credential: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := readAgentConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Token != "" || stored.Credential != "secret" {
+		t.Fatalf("stored credentials = %#v", stored)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("config mode = %o, want 600", info.Mode().Perm())
 	}
 }

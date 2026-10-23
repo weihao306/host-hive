@@ -1,0 +1,19 @@
+[Unit]
+Description=Host Hive server management console
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=host-hive
+ExecStart=/usr/bin/host-hive server --config /etc/host-hive/server.json5
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/host-hive
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+{
+  // Keep the management UI bound to loopback unless protected by a trusted proxy.
+  address: '127.0.0.1:8080',
+  database: '/var/lib/host-hive/host-hive.db',
+  nginx_config_dir: '/etc/nginx/conf.d',
+}

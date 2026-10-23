@@ -1,0 +1,7 @@
+{
+  // Set the Host Hive server URL and a short-lived enrollment token before starting.
+  server: 'https://host-hive.example.com',
+  token: '',
+  // Optional display name; defaults to the system hostname.
+  name: '',
+}

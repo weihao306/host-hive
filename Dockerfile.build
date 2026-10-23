@@ -1,0 +1,38 @@
+# Build and package Host Hive without depending on the host toolchain.
+FROM golang:1.25-alpine AS builder
+
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cernet.edu.cn/g' /etc/apk/repositories \
+    && apk add --no-cache build-base rpm findutils coreutils
+
+WORKDIR /src
+COPY . .
+
+ARG VERSION=dev
+ARG RPM_VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+
+# The RPM specs fix BuildArch to x86_64, so refuse to produce a mislabelled package.
+RUN test "$(go env GOARCH)" = "amd64" || { echo "rpm packaging only supports linux/amd64" >&2; exit 1; }
+
+RUN CGO_ENABLED=1 GOOS=linux go build -mod=vendor -trimpath \
+    -ldflags="-s -w -linkmode external -extldflags '-static' -X host-hive/cmd/command.version=${VERSION} -X host-hive/cmd/command.commit=${COMMIT} -X host-hive/cmd/command.buildDate=${BUILD_DATE}" \
+    -o /out/host-hive ./cmd
+
+RUN mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS /out \
+    && cp /out/host-hive /root/rpmbuild/SOURCES/host-hive \
+    && cp deploy/host-hive-server.service /root/rpmbuild/SOURCES/host-hive.service \
+    && cp deploy/server.json5 /root/rpmbuild/SOURCES/server.json5 \
+    && cp deploy/host-hive-server.spec /root/rpmbuild/SPECS/host-hive-server.spec \
+    && rpmbuild -bb /root/rpmbuild/SPECS/host-hive-server.spec --define "version ${RPM_VERSION}" \
+    && cp /root/rpmbuild/RPMS/x86_64/*.rpm /out/host-hive-${RPM_VERSION}-1.x86_64.rpm \
+    && cp /out/host-hive /root/rpmbuild/SOURCES/host-hive-agent \
+    && cp deploy/host-hive-agent.service /root/rpmbuild/SOURCES/host-hive-agent.service \
+    && cp deploy/agent.json5 /root/rpmbuild/SOURCES/agent.json5 \
+    && cp deploy/host-hive-agent.spec /root/rpmbuild/SPECS/host-hive-agent.spec \
+    && rpmbuild -bb /root/rpmbuild/SPECS/host-hive-agent.spec --define "version ${RPM_VERSION}" \
+    && cp /root/rpmbuild/RPMS/x86_64/host-hive-agent-*.rpm /out/
+
+FROM scratch AS artifacts
+COPY --from=builder /out/host-hive /host-hive
+COPY --from=builder /out/host-hive-*.rpm /

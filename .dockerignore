@@ -1,0 +1,10 @@
+.git
+.gitignore
+.air.toml
+.claude
+.opencode
+.playwright
+.playwright-cli
+data
+dist
+tmp
