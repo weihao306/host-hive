@@ -27,7 +27,7 @@ RUN mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS /out \
     && cp deploy/server.json5 /root/rpmbuild/SOURCES/server.json5 \
     && cp deploy/host-hive-server.spec /root/rpmbuild/SPECS/host-hive-server.spec \
     && rpmbuild -bb /root/rpmbuild/SPECS/host-hive-server.spec --define "version ${RPM_VERSION}" \
-    && cp /root/rpmbuild/RPMS/$(rpm --eval '%{_arch}')/host-hive-${RPM_VERSION}-1.$(rpm --eval '%{_arch}').rpm /out/host-hive-${RPM_VERSION}-1.$(rpm --eval '%{_arch}').rpm \
+    && cp /root/rpmbuild/RPMS/$(rpm --eval '%{_arch}')/host-hive-server-${RPM_VERSION}-1.$(rpm --eval '%{_arch}').rpm /out/host-hive-server-${RPM_VERSION}-1.$(rpm --eval '%{_arch}').rpm \
     && cp /out/host-hive /root/rpmbuild/SOURCES/host-hive-agent \
     && cp deploy/host-hive-agent.service /root/rpmbuild/SOURCES/host-hive-agent.service \
     && cp deploy/agent.json5 /root/rpmbuild/SOURCES/agent.json5 \
@@ -37,4 +37,5 @@ RUN mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS /out \
 
 FROM scratch AS artifacts
 COPY --from=builder /out/host-hive /host-hive
-COPY --from=builder /out/host-hive-*.rpm /
+COPY --from=builder /out/host-hive-server-*.rpm /
+COPY --from=builder /out/host-hive-agent-*.rpm /

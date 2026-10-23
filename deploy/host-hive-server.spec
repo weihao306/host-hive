@@ -1,4 +1,4 @@
-Name:           host-hive
+Name:           host-hive-server
 Version:        %{?version}%{!?version:0.1.0}
 Release:        1%{?dist}
 Summary:        Host Hive server management console

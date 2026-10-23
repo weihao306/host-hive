@@ -14,7 +14,7 @@ ARTIFACT_CONTAINER ?= host-hive-artifact
 build-image:
 	@set -eu; for platform in $(PLATFORMS); do \
 		arch=$${platform#linux/}; image=$(IMAGE)-$$arch; \
-		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) build --platform $$platform -f Dockerfile.build --target builder \
+		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) build --platform $$platform --pull=false -f Dockerfile.build --target builder \
 			--build-arg VERSION=$(VERSION) --build-arg RPM_VERSION=$(RPM_VERSION) \
 			--build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) \
 			-t $$image .; \
@@ -35,7 +35,7 @@ rpm: build-image
 		name=$(ARTIFACT_CONTAINER)-$$arch; image=$(IMAGE)-$$arch; rpmarch=x86_64; \
 		[ $$arch != arm64 ] || rpmarch=aarch64; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) create --name $$name $$image; \
-		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive-$(RPM_VERSION)-1.$$rpmarch.rpm dist/; \
+		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive-server-$(RPM_VERSION)-1.$$rpmarch.rpm dist/; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) rm $$name; \
 	done
 
@@ -56,7 +56,7 @@ package: build-image
 		[ $$arch != arm64 ] || rpmarch=aarch64; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) create --name $$name $$image; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive dist/host-hive-$$arch; \
-		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive-$(RPM_VERSION)-1.$$rpmarch.rpm dist/; \
+		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive-server-$(RPM_VERSION)-1.$$rpmarch.rpm dist/; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) cp $$name:/out/host-hive-agent-$(RPM_VERSION)-1.$$rpmarch.rpm dist/; \
 		$(CONTAINER_ENGINE) $(CONTAINER_ENGINE_ARGS) rm $$name; \
 	done
