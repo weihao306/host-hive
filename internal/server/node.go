@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"host-hive/internal/storage"
 	"host-hive/internal/system"
@@ -235,6 +237,69 @@ func (s *Server) GetAgentNginxInstall(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, task)
+}
+
+type taskSummary struct {
+	ID         string     `json:"id"`
+	NodeID     string     `json:"node_id"`
+	Type       string     `json:"type"`
+	Method     string     `json:"method"`
+	Status     string     `json:"status"`
+	Error      string     `json:"error,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+func summarizeTask(task storage.AgentTask) taskSummary {
+	return taskSummary{ID: task.ID, NodeID: task.NodeID, Type: task.Type, Method: task.Method, Status: task.Status, Error: task.Error, CreatedAt: task.CreatedAt, StartedAt: task.StartedAt, FinishedAt: task.FinishedAt}
+}
+
+func (s *Server) ListTasks(c *gin.Context) {
+	tasks, err := s.store.ListAgentTasks(c.Request.Context(), c.Param("id"))
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("list agent tasks", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取任务记录"})
+		return
+	}
+	result := make([]taskSummary, 0, len(tasks))
+	for _, task := range tasks {
+		result = append(result, summarizeTask(task))
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (s *Server) GetTask(c *gin.Context) {
+	task, err := s.store.GetAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"))
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("get agent task", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取任务记录"})
+		return
+	}
+	// 管理页面以 offset 轮询日志，只返回尚未读取的字节，避免任务日志增长时重复传输全文。
+	offset := 0
+	if raw := c.Query("offset"); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed >= 0 {
+			offset = parsed
+		}
+	}
+	if offset > len(task.Log) {
+		offset = len(task.Log)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"id": task.ID, "node_id": task.NodeID, "type": task.Type, "method": task.Method,
+		"status": task.Status, "error": task.Error, "created_at": task.CreatedAt,
+		"started_at": task.StartedAt, "finished_at": task.FinishedAt,
+		"log": task.Log[offset:], "log_offset": len(task.Log),
+	})
 }
 
 // isLoopbackRequest 只检查 TCP 连接来源，不信任 X-Forwarded-For 等请求头。

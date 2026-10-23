@@ -145,6 +145,10 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	if err != nil {
 		return err
 	}
+	taskLogsHTML, err := webFiles.ReadFile("web/task-logs.html")
+	if err != nil {
+		return err
+	}
 	if err := fs.WalkDir(staticFS, ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -183,6 +187,9 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/websites", s.requirePageAuth(), func(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", websitesHTML)
 	})
+	r.GET("/nodes/:id/tasks", s.requirePageAuth(), func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", taskLogsHTML)
+	})
 	return nil
 }
 
@@ -212,6 +219,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.POST("/nodes/:id/nginx/install", s.InstallNginx)
 	r.GET("/nodes/:id/nginx/install", s.GetAgentNginxInstall)
 	r.GET("/nodes/:id/websites", s.ListWebsites)
+	r.GET("/nodes/:id/tasks", s.ListTasks)
+	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
 	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)

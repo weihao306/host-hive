@@ -38,9 +38,11 @@ function paintNode(node) {
   const name = node.name || '未命名节点';
   const hostname = node.hostname || '—';
   const websitesURL = `/nodes/${encodeURIComponent(node.id || pathNodeID)}/websites`;
+  const tasksURL = `/nodes/${encodeURIComponent(node.id || pathNodeID)}/tasks`;
   $('websites-nav').href = websitesURL;
   $('websites-link').href = websitesURL;
   $('website-action').href = websitesURL;
+  $('tasks-nav').href = tasksURL;
   const loads = Array.isArray(metrics.load_average) ? metrics.load_average : [];
   const cores = Number.isFinite(metrics.cpu_count) ? metrics.cpu_count : 0;
   const load1 = Number.isFinite(loads[0]) ? loads[0] : null;
@@ -149,6 +151,15 @@ async function loadNode() {
     const node = await response.json();
     if (!node || !node.id) throw new Error('节点接口返回了无效的数据。');
     paintNode(node);
+    try {
+      const tasksResponse = await fetch(`/api/nodes/${encodeURIComponent(node.id)}/tasks`, { headers: { Accept: 'application/json' } });
+      if (tasksResponse.ok) {
+        const tasks = await tasksResponse.json();
+        $('task-count').textContent = String(Array.isArray(tasks) ? tasks.length : 0).padStart(2, '0');
+      }
+    } catch (_) {
+      // Task history is supplementary to the node overview.
+    }
     $('sampled-at').textContent = `最近采集 · 约 ${clock()}`;
     paintOperation();
   } catch (cause) {

@@ -44,6 +44,7 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `/nodes` | 已登记节点列表、搜索及筛选 |
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
+| `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 
@@ -70,6 +71,8 @@ go run ./cmd server --address 0.0.0.0:8080 --database /var/lib/host-hive/host-hi
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/local/websites` | 获取网站列表 |
+| `GET` | `/api/nodes/:id/tasks` | 获取当前节点的固定任务记录 |
+| `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
 | `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |

@@ -291,6 +291,31 @@ func (s *Store) LatestAgentTask(ctx context.Context, nodeID string) (AgentTask, 
 	return task, err
 }
 
+// ListAgentTasks returns fixed operations for a node, newest first.
+func (s *Store) ListAgentTasks(ctx context.Context, nodeID string) ([]AgentTask, error) {
+	var node Node
+	if err := s.db.WithContext(ctx).Select("id").Where("id = ?", nodeID).Take(&node).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNodeNotFound
+		}
+		return nil, err
+	}
+	var tasks []AgentTask
+	if err := s.db.WithContext(ctx).Where("node_id = ?", nodeID).Order("created_at DESC").Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
+func (s *Store) GetAgentTask(ctx context.Context, nodeID, taskID string) (AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Where("node_id = ? AND id = ?", nodeID, taskID).Take(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentTask{}, ErrNodeNotFound
+	}
+	return task, err
+}
+
 // ClaimAgentTask 以 queued -> running 的条件更新抢占任务，防止同一任务被并发领取。
 func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, error) {
 	var task AgentTask
