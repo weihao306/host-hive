@@ -52,17 +52,20 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 推荐使用容器化构建，以避免依赖本机 Go、CGO 和 RPM 工具链。构建镜像基于 Alpine，SQLite 和 Go 运行时静态链接到单个 Linux 二进制中；RPM 只依赖 systemd（操作系统基础组件），不需要额外安装 Go 或 SQLite。当前支持 x86_64 与 ARM64（RPM 架构名分别为 `x86_64` 和 `aarch64`），DEB 暂不支持。需要 Docker Buildx 或兼容的 nerdctl；跨架构构建需要对应的 QEMU/binfmt 支持，或原生架构 builder：
 
 ```bash
-make binary                       # 生成 dist/host-hive-amd64 和 dist/host-hive-arm64
-make rpm                          # 生成 Server RPM（x86_64、aarch64）
-make agent-rpm                    # 生成 Agent RPM（x86_64、aarch64）
-make package                      # 两架构二进制以及 Server/Agent RPM
+make binary                       # 生成当前 PLATFORMS 指定架构的二进制
+make rpm                          # 生成当前 PLATFORMS 指定架构的 Server 和 Agent RPM
+make package                      # 生成当前 PLATFORMS 指定架构的二进制及 Server/Agent RPM
 make package CONTAINER_ENGINE='sudo nerdctl'
 make package VERSION=1.2.3
-# 只构建其中一个架构
+# 默认只构建 linux/amd64；需要 ARM64 时显式设置
 make package PLATFORMS='linux/arm64'
+# 同时构建两个架构
+make package PLATFORMS='linux/amd64 linux/arm64'
+# 构建产物默认直接导出，不保存构建镜像；需要镜像时显式启用
+make rpm SAVE_IMAGE=1
 ```
 
-构建会使用 Git 描述作为默认版本；也可通过 `VERSION`、`COMMIT` 和 `BUILD_DATE` 覆盖。若 nerdctl 需要提权，可设置 `CONTAINER_ENGINE='sudo nerdctl'`（也支持 `CONTAINER_ENGINE_ARGS` 传入额外参数）。Server RPM 安装 `/usr/bin/host-hive`、server systemd unit 和默认配置 `/etc/host-hive/server.json5`。Agent RPM 独立安装 `/usr/bin/host-hive-agent`、`host-hive-agent.service` 和权限为 `0600` 的 `/etc/host-hive/agent.json`。两种默认配置都以 `%config(noreplace)` 管理，升级时保留管理员修改。安装后自行配置并启用对应服务：Server 使用 `systemctl enable --now host-hive`；Agent 见下文。Agent 以 root 运行，因为它需要执行固定的 Nginx 包安装任务；仅应连接可信 Server，优先使用 HTTPS。Server 服务以动态非特权用户运行；其网站管理需要修改系统 Nginx 配置并 reload，目前默认权限不包含这些能力。RPM 仅面向 x86_64 和 ARM64 的 Linux 系统，不代表所有 Linux ABI/CPU 均兼容；系统采集依然要求 Linux。
+构建会使用 Git 描述作为默认版本；也可通过 `VERSION`、`COMMIT` 和 `BUILD_DATE` 覆盖。`PLATFORMS` 默认是 `linux/amd64`；设置为 `linux/amd64 linux/arm64` 可同时构建两种架构。构建二进制和 RPM 时默认使用本地导出器，只将所需产物写入 `dist/`，不会在容器引擎中保存带标签的构建镜像。需要同时保存镜像时使用 `SAVE_IMAGE=1`，镜像名为 `$(IMAGE)-amd64`、`$(IMAGE)-arm64`（默认基础名 `host-hive-builder:local`）；也可单独运行 `make build-image` 显式构建并保存镜像。若 nerdctl 需要提权，可设置 `CONTAINER_ENGINE='sudo nerdctl'`（也支持 `CONTAINER_ENGINE_ARGS` 传入额外参数）。Server RPM 安装 `/usr/bin/host-hive`、server systemd unit 和默认配置 `/etc/host-hive/server.json5`。Agent RPM 独立安装 `/usr/bin/host-hive-agent`、`host-hive-agent.service` 和权限为 `0600` 的 `/etc/host-hive/agent.json`。两种默认配置都以 `%config(noreplace)` 管理，升级时保留管理员修改。安装后自行配置并启用对应服务：Server 使用 `systemctl enable --now host-hive`；Agent 见下文。Agent 以 root 运行，因为它需要执行固定的 Nginx 包安装任务；仅应连接可信 Server，优先使用 HTTPS。Server 服务以动态非特权用户运行；其网站管理需要修改系统 Nginx 配置并 reload，目前默认权限不包含这些能力。RPM 仅面向 x86_64 和 ARM64 的 Linux 系统，不代表所有 Linux ABI/CPU 均兼容；系统采集依然要求 Linux。
 
 将地址绑定到非本机接口会使服务可从网络访问。Host Hive 使用单管理员账号认证；生产环境应通过提供 HTTPS 的上层反向代理访问，并正确传递 `X-Forwarded-Proto`。
 
