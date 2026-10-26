@@ -19,3 +19,5 @@ data/
 .playwright-cli/
 tmp/
 dist/
+# VM ops notes (contain internal network details)
+deploy/vm-agent-deploy.md

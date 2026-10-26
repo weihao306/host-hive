@@ -52,13 +52,14 @@ function paintNode(node) {
   $('sidebar-name').textContent = name;
   const statusLabel = ({ warning: '连接异常', failed: '连接失败', offline: '连接失败' })[node.status] || (online ? '连接稳定' : '连接失败');
   $('sidebar-status').textContent = statusLabel;
-  $('sidebar-hostname').textContent = hostname;
+  $('sidebar-ip').textContent = node.ip || '—';
   $('sidebar-dot').classList.toggle('offline', !online);
   $('node-name').textContent = name;
   $('node-status').textContent = statusLabel;
   $('node-badge').classList.toggle('offline', !online);
   $('node-id').textContent = node.id || '—';
   $('hostname').textContent = hostname;
+  $('node-ip').textContent = node.ip || '—';
   $('node-os').textContent = node.os || '—';
   $('node-platform').textContent = `${node.arch || '未知架构'} · ${connectionLabel(node.connection_type)}`;
   $('uptime').innerHTML = formatUptime(metrics.uptime_seconds);

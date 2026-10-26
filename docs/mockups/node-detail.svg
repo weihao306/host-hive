@@ -31,7 +31,7 @@
   <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
   <g stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="39" y="116" width="20" height="17" rx="2"/><path d="M43 120h12m-12 4h12m-8 4h5M49 133v4m-5 0h10"/></g>
   <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">本机节点</text>
-  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">在线 · hive-control</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">在线 · 192.168.10.2</text>
   <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 
   <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
@@ -82,7 +82,7 @@
   <g filter="url(#shadow)"><rect x="284" y="202" width="1122" height="126" rx="14" class="card"/></g>
   <rect x="304" y="222" width="50" height="50" rx="13" fill="#EAF7F2"/><g stroke="#299B7D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="317" y="234" width="24" height="21" rx="3"/><path d="M322 239h14m-14 5h14m-10 5h6M329 255v4m-6 0h12"/></g>
   <text x="369" y="239" class="sans text medium" font-weight="700">本机节点</text><rect x="369" y="250" width="59" height="20" rx="10" fill="#E7F7F0"/><circle cx="381" cy="260" r="3" fill="#27B98F"/><text x="390" y="264" class="sans" fill="#228365" font-size="10" font-weight="600">在线</text>
-  <text x="304" y="301" class="sans muted small">节点 ID</text><text x="354" y="301" class="sans text small" font-family="monospace">local</text><text x="520" y="301" class="sans muted small">主机名</text><text x="573" y="301" class="sans text small">hive-control</text>
+  <text x="304" y="301" class="sans muted small">节点 ID</text><text x="354" y="301" class="sans text small" font-family="monospace">local</text><text x="430" y="301" class="sans muted small">主机名</text><text x="483" y="301" class="sans text small">hive-control</text><text x="580" y="301" class="sans muted small">IP 地址</text><text x="634" y="301" class="sans text small" font-family="monospace">192.168.10.2</text>
   <line x1="727" y1="222" x2="727" y2="306" class="line"/><text x="757" y="240" class="sans muted tiny">操作系统</text><text x="757" y="264" class="sans text body" font-weight="600">Ubuntu 24.04 LTS</text><text x="757" y="291" class="sans muted tiny">架构 · 连接方式</text><text x="757" y="309" class="sans text small">x86_64 · 本机直连</text>
   <line x1="1000" y1="222" x2="1000" y2="306" class="line"/><text x="1030" y="240" class="sans muted tiny">运行时间</text><text x="1030" y="266" class="sans text" font-size="20" font-weight="700">12<tspan font-size="12" font-weight="500" fill="#71837F"> 天</tspan> 04<tspan font-size="12" font-weight="500" fill="#71837F"> 小时</tspan></text><text x="1030" y="294" class="sans muted tiny">最近采集 · 约 20 秒前</text>
 
