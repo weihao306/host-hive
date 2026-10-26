@@ -117,7 +117,7 @@ func (s *Server) DeleteWebsite(c *gin.Context) {
 // websiteNode 目前只接受本机节点，远程节点的网站管理尚未实现。
 func (s *Server) websiteNode(c *gin.Context, id string) (types.Node, bool) {
 	if id != localNodeID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在或暂不支持网站管理"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Nginx 未启用，暂不支持网站管理。"})
 		return types.Node{}, false
 	}
 	node, err := s.store.GetNode(c.Request.Context(), id)

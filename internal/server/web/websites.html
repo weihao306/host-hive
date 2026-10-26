@@ -99,7 +99,14 @@
             <p id="nginx-detail">读取当前节点的 Nginx 安装状态。</p>
           </div>
         </div>
-        <span class="status-badge" id="nginx-badge">检测中</span>
+        <div class="nginx-controls" aria-label="Nginx 服务操作">
+          <span class="status-badge" id="nginx-badge">检测中</span>
+          <button type="button" class="nginx-action" disabled title="服务操作接口尚未提供">启动</button>
+          <button type="button" class="nginx-action" disabled title="服务操作接口尚未提供">停止</button>
+          <button type="button" class="nginx-action" disabled title="服务操作接口尚未提供">重启</button>
+          <button type="button" class="nginx-action" disabled title="服务操作接口尚未提供">重载</button>
+          <button type="button" class="nginx-action danger" disabled title="卸载接口尚未提供">卸载</button>
+        </div>
       </section>
       <section class="nginx-installer" id="nginx-installer" hidden>
         <div class="installer-heading">
