@@ -145,7 +145,7 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 				}
 				collectErr = getAgentJSON(ctx, client, base+"/api/agent/tasks/next", config.Credential, &taskResponse)
 				if collectErr == nil && taskResponse.Task != nil {
-					if err := runAgentTask(ctx, client, base, config.Credential, *taskResponse.Task, collect); err != nil {
+					if err := runAgentTask(ctx, client, base, config.Credential, config.NodeID, *taskResponse.Task, collect); err != nil {
 						logger.Warn("agent task failed", "task_id", taskResponse.Task.ID, "error", err)
 					}
 				}
@@ -202,18 +202,19 @@ type agentTask struct {
 	Method string
 }
 
-// runAgentTask 只处理 nginx.install 任务，执行前先把状态改为 running，结束后上报终态。
-func runAgentTask(ctx context.Context, client *http.Client, base, credential string, task struct {
+// runAgentTask 处理 nginx.install / nginx.start 任务，执行前先把状态改为 running，结束后上报终态；
+// 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态。
+func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task struct {
 	ID     string `json:"id"`
 	Type   string `json:"type"`
 	Method string `json:"method"`
 }, collect func() (types.Node, error)) error {
 	status, message := "failed", "unsupported task"
-	if task.ID == "" || task.Type != "nginx.install" || task.Method != types.NginxInstallMethodPackageManager {
+	if task.ID == "" || (task.Type != "nginx.install" || task.Method != types.NginxInstallMethodPackageManager) && (task.Type != "nginx.start" || task.Method != "") {
 		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
 	}
 	local, err := collect()
-	if err == nil && !local.Nginx.Installed {
+	if err == nil && task.Type == "nginx.install" && !local.Nginx.Installed {
 		err = system.InstallNginxWithOutput(ctx, task.Method, func(chunk string) {
 			logCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -221,6 +222,13 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential str
 				fmt.Fprintf(os.Stderr, "report Nginx install log failed for task %s: %v\n", task.ID, logErr)
 			}
 		})
+	}
+	if err == nil && task.Type == "nginx.start" {
+		if !local.Nginx.Installed {
+			err = errors.New("nginx is not installed")
+		} else {
+			err = system.StartNginx(ctx)
+		}
 	}
 	if err == nil {
 		local, err = collect()
@@ -232,6 +240,10 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential str
 		message = err.Error()
 	} else {
 		status, message = "succeeded", ""
+		local.ID = nodeID
+		if reportErr := postAgentJSON(ctx, client, base+"/api/agent/heartbeat", credential, local, nil); reportErr != nil {
+			fmt.Fprintf(os.Stderr, "report refreshed node state after task %s failed: %v\n", task.ID, reportErr)
+		}
 	}
 	return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
 }

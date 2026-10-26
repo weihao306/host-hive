@@ -239,6 +239,67 @@ func (s *Server) GetAgentNginxInstall(c *gin.Context) {
 	c.JSON(http.StatusOK, task)
 }
 
+// StartNginx starts Nginx now and enables its systemd unit at boot.
+func (s *Server) StartNginx(c *gin.Context) {
+	var request struct {
+		Confirmed bool `json:"confirmed"`
+	}
+	if c.ShouldBindJSON(&request) != nil || !request.Confirmed {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请先确认启动并设置开机自启"})
+		return
+	}
+	if c.Param("id") == localNodeID {
+		if !isLoopbackRequest(c.Request.RemoteAddr) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 服务操作仅允许通过本机回环地址访问控制台"})
+			return
+		}
+		s.nginxStart.Lock()
+		defer s.nginxStart.Unlock()
+		if err := s.refreshLocalNode(c.Request.Context()); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+			return
+		}
+		node, err := s.store.GetNode(c.Request.Context(), localNodeID)
+		if err != nil || !node.Nginx.Installed {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+			return
+		}
+		if err := system.StartNginx(c.Request.Context()); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("启动 Nginx 失败：%v", err)})
+			return
+		}
+		if err := s.refreshLocalNode(c.Request.Context()); err != nil {
+			c.JSON(http.StatusOK, gin.H{"message": "Nginx 启动命令已成功执行，但无法刷新状态，请重新加载页面。", "nginx": node.Nginx})
+			return
+		}
+		node, err = s.store.GetNode(c.Request.Context(), localNodeID)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"message": "Nginx 启动命令已成功执行，请重新加载页面确认状态。"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": "Nginx 已启动并设置为开机自启", "nginx": node.Nginx})
+		return
+	}
+	if c.Param("id") == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		return
+	}
+	task, err := s.store.CreateNginxStartTask(c.Request.Context(), c.Param("id"))
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+		return
+	}
+	if errors.Is(err, storage.ErrTaskConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": "Nginx 未安装或已有未完成任务"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建启动任务"})
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"task": task})
+}
+
 type taskSummary struct {
 	ID         string     `json:"id"`
 	NodeID     string     `json:"node_id"`

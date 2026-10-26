@@ -21,6 +21,8 @@ type Node struct {
 // Nginx describes Nginx availability on a node.
 type Nginx struct {
 	Installed      bool     `json:"installed"`
+	Running        bool     `json:"running"`
+	Enabled        bool     `json:"enabled"`
 	Version        string   `json:"version,omitempty"`
 	InstallMethods []string `json:"install_methods"`
 }

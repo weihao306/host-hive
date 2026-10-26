@@ -24,6 +24,7 @@ type Server struct {
 	store        *storage.Store
 	logger       *slog.Logger
 	nginxInstall sync.Mutex
+	nginxStart   sync.Mutex
 	installNginx func(context.Context, string) error
 	localNode    func() (system.Node, error)
 	websites     system.WebsiteManager
@@ -219,6 +220,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.DELETE("/nodes/:id", s.DeleteNode)
 	r.POST("/nodes/:id/nginx/install", s.InstallNginx)
 	r.GET("/nodes/:id/nginx/install", s.GetAgentNginxInstall)
+	r.POST("/nodes/:id/nginx/start", s.StartNginx)
 	r.GET("/nodes/:id/websites", s.ListWebsites)
 	r.GET("/nodes/:id/tasks", s.ListTasks)
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)

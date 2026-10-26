@@ -35,6 +35,8 @@ type Node struct {
 	Arch                string      `gorm:"not null"`
 	Capabilities        []string    `gorm:"serializer:json;type:text;not null"`
 	NginxInstalled      bool        `gorm:"column:nginx_installed;not null;default:false"`
+	NginxRunning        bool        `gorm:"column:nginx_running;not null;default:false"`
+	NginxEnabled        bool        `gorm:"column:nginx_enabled;not null;default:false"`
 	NginxVersion        string      `gorm:"column:nginx_version;not null;default:''"`
 	NginxInstallMethods []string    `gorm:"column:nginx_install_methods;serializer:json;type:text;not null;default:'[]'"`
 	CreatedAt           Timestamp   `gorm:"type:text;not null"`
@@ -73,6 +75,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		Arch:                node.Arch,
 		Capabilities:        nonNilStrings(node.Capabilities),
 		NginxInstalled:      node.Nginx.Installed,
+		NginxRunning:        node.Nginx.Running,
+		NginxEnabled:        node.Nginx.Enabled,
 		NginxVersion:        node.Nginx.Version,
 		NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods),
 		CreatedAt:           now,
@@ -95,8 +99,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"name", "hostname", "ip", "connection_type", "status",
-				"os", "arch", "capabilities", "nginx_installed",
-				"nginx_version", "nginx_install_methods", "updated_at",
+				"os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled",
+				"nginx_version", "nginx_install_methods", "nginx_running", "nginx_enabled", "updated_at",
 			}),
 		}).Create(&record).Error
 		if err != nil {
@@ -191,6 +195,8 @@ func (n Node) toTypes() types.Node {
 		Capabilities:   nonNilStrings(n.Capabilities),
 		Nginx: types.Nginx{
 			Installed:      n.NginxInstalled,
+			Running:        n.NginxRunning,
+			Enabled:        n.NginxEnabled,
 			Version:        n.NginxVersion,
 			InstallMethods: nonNilStrings(n.NginxInstallMethods),
 		},
@@ -247,6 +253,14 @@ var ErrTaskConflict = errors.New("agent task conflict")
 
 // CreateNginxInstallTask 在事务内复核节点状态和未完成任务，避免重复排队。
 func (s *Store) CreateNginxInstallTask(ctx context.Context, nodeID string) (AgentTask, error) {
+	return s.createNginxTask(ctx, nodeID, "nginx.install", types.NginxInstallMethodPackageManager, true)
+}
+
+func (s *Store) CreateNginxStartTask(ctx context.Context, nodeID string) (AgentTask, error) {
+	return s.createNginxTask(ctx, nodeID, "nginx.start", "", false)
+}
+
+func (s *Store) createNginxTask(ctx context.Context, nodeID, taskType, method string, requireMissing bool) (AgentTask, error) {
 	var task AgentTask
 	id, idErr := randomCredential(32)
 	if idErr != nil {
@@ -260,17 +274,21 @@ func (s *Store) CreateNginxInstallTask(ctx context.Context, nodeID string) (Agen
 			}
 			return err
 		}
-		if node.NginxInstalled || !hasString(node.NginxInstallMethods, types.NginxInstallMethodPackageManager) {
+		if requireMissing {
+			if node.NginxInstalled || !hasString(node.NginxInstallMethods, types.NginxInstallMethodPackageManager) {
+				return ErrTaskConflict
+			}
+		} else if !node.NginxInstalled {
 			return ErrTaskConflict
 		}
 		var count int64
-		if err := tx.Model(&AgentTask{}).Where("node_id = ? AND type = ? AND status IN ?", nodeID, "nginx.install", []string{"queued", "running"}).Count(&count).Error; err != nil {
+		if err := tx.Model(&AgentTask{}).Where("node_id = ? AND type IN ? AND status IN ?", nodeID, []string{"nginx.install", "nginx.start"}, []string{"queued", "running"}).Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
 			return ErrTaskConflict
 		}
-		task = AgentTask{ID: id, NodeID: nodeID, Type: "nginx.install", Method: types.NginxInstallMethodPackageManager, Status: "queued", CreatedAt: time.Now().UTC()}
+		task = AgentTask{ID: id, NodeID: nodeID, Type: taskType, Method: method, Status: "queued", CreatedAt: time.Now().UTC()}
 		return tx.Create(&task).Error
 	})
 	return task, err
@@ -287,7 +305,7 @@ func hasString(values []string, target string) bool {
 
 func (s *Store) LatestAgentTask(ctx context.Context, nodeID string) (AgentTask, error) {
 	var task AgentTask
-	err := s.db.WithContext(ctx).Where("node_id = ? AND type = ?", nodeID, "nginx.install").Order("created_at DESC").Take(&task).Error
+	err := s.db.WithContext(ctx).Where("node_id = ? AND type IN ?", nodeID, []string{"nginx.install", "nginx.start"}).Order("created_at DESC").Take(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return AgentTask{}, ErrNodeNotFound
 	}
@@ -634,9 +652,9 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
 	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
 		return err
 	}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error

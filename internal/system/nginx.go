@@ -27,6 +27,28 @@ type commandRunner func(context.Context, string, ...string) ([]byte, error)
 
 var errNginxInstallUnsupported = errors.New("Nginx package installation is not supported on this system")
 
+// StartNginx enables the systemd unit at boot and starts it now.
+func StartNginx(ctx context.Context) error {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return errors.New("systemd systemctl is not available")
+	}
+	args := []string{"enable", "--now", "nginx"}
+	command := "systemctl"
+	if os.Geteuid() != 0 {
+		sudo, err := exec.LookPath("sudo")
+		if err != nil {
+			return errors.New("Nginx service operation requires root or sudo -n")
+		}
+		command = sudo
+		args = append([]string{"-n", "systemctl"}, args...)
+	}
+	output, err := exec.CommandContext(ctx, command, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("start and enable Nginx: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 // InstallNginx installs Nginx using the supported system package manager.
 // Installation intentionally does not enable or start the Nginx service.
 func InstallNginx(ctx context.Context, method string) error {

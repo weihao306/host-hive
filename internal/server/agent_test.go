@@ -92,6 +92,19 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 		t.Fatalf("stored task=%#v err=%v", storedTask, err)
 	}
 
+	node.Nginx.Installed = true
+	if err := s.store.SaveAgentNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	startTask, err := s.store.CreateNginxStartTask(t.Context(), enrolled.NodeID)
+	if err != nil || startTask.Type != "nginx.start" {
+		t.Fatalf("start task=%#v err=%v", startTask, err)
+	}
+	latestTask, err := s.store.LatestAgentTask(t.Context(), enrolled.NodeID)
+	if err != nil || latestTask.ID != startTask.ID {
+		t.Fatalf("latest task=%#v err=%v", latestTask, err)
+	}
+
 	request = httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(`{"token":"enroll-secret","node":{"name":"edge-again","hostname":"edge-2"}}`))
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()

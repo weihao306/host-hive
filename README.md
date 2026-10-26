@@ -7,7 +7,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
 - 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
-- 网站页 Nginx 状态栏展示启动、停止、重启、重载和卸载操作入口；当前后端接口尚未设计，按钮暂不可用，不会执行操作。
+- 网站页 Nginx 状态栏支持启动并设置开机自启；服务操作目前支持本机和 Agent 节点，其他停止、重启、重载、卸载入口尚未开放。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。管理员可为已接纳 Agent 节点创建固定的 Nginx 包管理器安装任务；以 root 运行的 Agent 通过心跳领取任务并执行，仅支持 RedHat 系 dnf/yum，不支持任意命令。
@@ -102,6 +102,7 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/node/` | 与 `/api/nodes` 相同的节点列表 |
 | `GET` | `/api/node/metrics` | 刷新并持久化本机指标后，以单元素 JSON 数组返回本机节点 |
 | `POST` | `/api/nodes/local/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，仅接受本机回环连接，在本机使用 dnf/yum 安装 Nginx；Host Hive 不会主动启用或启动服务 |
+| `POST` | `/api/nodes/:id/nginx/start` | 请求 `{"confirmed":true}`；本机通过 systemd 启动并设置开机自启（仅回环请求），Agent 节点通过固定任务执行 |
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/local/websites` | 获取网站列表 |

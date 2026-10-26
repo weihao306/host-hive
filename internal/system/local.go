@@ -80,6 +80,8 @@ func detectNginx() types.Nginx {
 	}
 
 	result.Installed = true
+	result.Running = nginxServiceActive()
+	result.Enabled = nginxServiceEnabled()
 	output, err := exec.Command(path, "-v").CombinedOutput()
 	if err == nil {
 		if match := nginxVersionPattern.FindStringSubmatch(string(output)); len(match) == 2 {
@@ -87,6 +89,14 @@ func detectNginx() types.Nginx {
 		}
 	}
 	return result
+}
+
+func nginxServiceActive() bool {
+	return exec.Command("systemctl", "is-active", "--quiet", "nginx").Run() == nil
+}
+
+func nginxServiceEnabled() bool {
+	return exec.Command("systemctl", "is-enabled", "--quiet", "nginx").Run() == nil
 }
 
 // primaryIPv4 返回主机首个处于启用状态、非回环网卡上的全局 IPv4 地址，

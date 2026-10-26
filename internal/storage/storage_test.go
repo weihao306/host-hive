@@ -231,6 +231,8 @@ func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
 	node := testNode()
 	node.Nginx = types.Nginx{
 		Installed:      true,
+		Running:        true,
+		Enabled:        true,
 		Version:        "1.26.2",
 		InstallMethods: []string{types.NginxInstallMethodPackageManager},
 	}
