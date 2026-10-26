@@ -20,6 +20,7 @@ func testNode() types.Node {
 		ID:             "local",
 		Name:           "测试节点",
 		Hostname:       "node-01",
+		IP:             "192.168.10.2",
 		ConnectionType: "local",
 		Status:         "online",
 		OS:             "Fedora Linux",

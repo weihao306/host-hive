@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"regexp"
@@ -52,6 +53,7 @@ func LocalNode() (Node, error) {
 		ID:             "local",
 		Name:           hostname,
 		Hostname:       hostname,
+		IP:             primaryIPv4(),
 		ConnectionType: "local",
 		Status:         "online",
 		OS:             osName,
@@ -85,6 +87,35 @@ func detectNginx() types.Nginx {
 		}
 	}
 	return result
+}
+
+// primaryIPv4 返回主机首个处于启用状态、非回环网卡上的全局 IPv4 地址，
+// 用于在节点列表中标识主机。未找到时返回空字符串，不影响其他指标的采集。
+func primaryIPv4() string {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := ipNet.IP.To4()
+			if ip != nil && ip.IsGlobalUnicast() && !ip.IsLinkLocalUnicast() {
+				return ip.String()
+			}
+		}
+	}
+	return ""
 }
 
 func readLoadAverage() ([]float64, error) {

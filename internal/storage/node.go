@@ -28,6 +28,7 @@ type Node struct {
 	ID                  string      `gorm:"primaryKey;size:64"`
 	Name                string      `gorm:"not null"`
 	Hostname            string      `gorm:"not null"`
+	IP                  string      `gorm:"column:ip;not null;default:''"`
 	ConnectionType      string      `gorm:"column:connection_type;not null"`
 	Status              string      `gorm:"not null"`
 	OS                  string      `gorm:"column:os;not null"`
@@ -65,6 +66,7 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		ID:                  node.ID,
 		Name:                node.Name,
 		Hostname:            node.Hostname,
+		IP:                  node.IP,
 		ConnectionType:      node.ConnectionType,
 		Status:              node.Status,
 		OS:                  node.OS,
@@ -92,7 +94,7 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		err := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
-				"name", "hostname", "connection_type", "status",
+				"name", "hostname", "ip", "connection_type", "status",
 				"os", "arch", "capabilities", "nginx_installed",
 				"nginx_version", "nginx_install_methods", "updated_at",
 			}),
@@ -180,6 +182,7 @@ func (n Node) toTypes() types.Node {
 		ID:             n.ID,
 		Name:           n.Name,
 		Hostname:       n.Hostname,
+		IP:             n.IP,
 		ConnectionType: n.ConnectionType,
 		Status:         n.Status,
 		Disabled:       n.Status == "disabled",
@@ -605,9 +608,9 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
 	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
 		return err
 	}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error
@@ -616,8 +619,8 @@ func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 // savePendingNodeTx 只保存待审批节点的基本信息，审批通过后由心跳补齐指标。
 func savePendingNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, ConnectionType: "agent", Status: "pending", OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}
-	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "os", "arch", "capabilities", "updated_at"})}).Create(&record).Error
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: "agent", Status: "pending", OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}
+	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "os", "arch", "capabilities", "updated_at"})}).Create(&record).Error
 }
 
 func nonNilStrings(values []string) []string {

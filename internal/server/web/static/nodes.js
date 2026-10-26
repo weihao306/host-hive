@@ -9,7 +9,7 @@ function filteredNodes() {
   const query = $('search').value.trim().toLowerCase();
   return state.nodes.filter((node) => {
     const matchesFilter = state.filter === 'all' || (state.filter === 'local' && node.id === 'local') || (state.filter === 'online' && node.status === 'online') || (state.filter === 'offline' && node.status !== 'online');
-    const searchable = `${node.name} ${node.hostname} ${node.id}`.toLowerCase();
+    const searchable = `${node.name} ${node.hostname} ${node.ip || ''} ${node.id}`.toLowerCase();
     return matchesFilter && (!query || searchable.includes(query));
   });
 }
@@ -22,7 +22,7 @@ function renderRow(node) {
   const loads = Array.isArray(node.metrics?.load_average) ? node.metrics.load_average : [];
   const load = Number.isFinite(loads[0]) ? Number(loads[0]).toFixed(2) : '—';
   const cores = Number.isFinite(node.metrics?.cpu_count) ? node.metrics.cpu_count : 0;
-  return `<article class="node-row"><div class="node-name"><span class="node-icon ${online ? 'online' : ''}">${node.id === 'local' ? '⌂' : '⌘'}</span><div><strong>${escapeHTML(node.name)}</strong><span class="badge ${online ? '' : 'offline'}">● ${statusLabel}</span><small>${escapeHTML(node.hostname)}　·　${escapeHTML(node.id)}</small></div></div><div class="system"><span>${escapeHTML(node.os)} · ${escapeHTML(node.arch)}</span><b>${node.connection_type === 'local' ? '本机 · 直连' : 'Agent · 已认证'}</b></div><div class="resources"><span>负载 ${load}${cores ? ` · ${cores} 核` : ''}　　内存 ${memory}%</span><i><b style="width:${memory}%"></b></i></div><div class="last"><span>${escapeHTML(node.last_seen_at || '—')}</span><b class="${online ? '' : 'warn'}">${statusLabel}</b></div><div class="node-actions"><a class="detail-link ${online ? '' : 'muted'}" href="/nodes/${encodeURIComponent(node.id)}" aria-label="查看 ${escapeHTML(node.name)} 详情">详情</a>${node.id !== 'local' ? `<button type="button" data-toggle-node="${escapeHTML(node.id)}" data-disabled="${!disabled}">${disabled ? '启用' : '停用'}</button><button type="button" class="delete-node" data-delete-node="${escapeHTML(node.id)}">删除</button>` : ''}</div></article>`;
+  return `<article class="node-row"><div class="node-name"><span class="node-icon ${online ? 'online' : ''}">${node.id === 'local' ? '⌂' : '⌘'}</span><div><strong>${escapeHTML(node.name)}</strong><span class="badge ${online ? '' : 'offline'}">● ${statusLabel}</span><small>${escapeHTML(node.hostname)}${node.ip ? `　·　${escapeHTML(node.ip)}` : ''}　·　${escapeHTML(node.id)}</small></div></div><div class="system"><span>${escapeHTML(node.os)} · ${escapeHTML(node.arch)}</span><b>${node.connection_type === 'local' ? '本机 · 直连' : 'Agent · 已认证'}</b></div><div class="resources"><span>负载 ${load}${cores ? ` · ${cores} 核` : ''}　　内存 ${memory}%</span><i><b style="width:${memory}%"></b></i></div><div class="last"><span>${escapeHTML(node.last_seen_at || '—')}</span><b class="${online ? '' : 'warn'}">${statusLabel}</b></div><div class="node-actions"><a class="detail-link ${online ? '' : 'muted'}" href="/nodes/${encodeURIComponent(node.id)}" aria-label="查看 ${escapeHTML(node.name)} 详情">详情</a>${node.id !== 'local' ? `<button type="button" data-toggle-node="${escapeHTML(node.id)}" data-disabled="${!disabled}">${disabled ? '启用' : '停用'}</button><button type="button" class="delete-node" data-delete-node="${escapeHTML(node.id)}">删除</button>` : ''}</div></article>`;
 }
 
 async function changeNode(id, action, disabled) {

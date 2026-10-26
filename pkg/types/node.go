@@ -6,6 +6,7 @@ type Node struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
 	Hostname       string   `json:"hostname"`
+	IP             string   `json:"ip,omitempty"`
 	ConnectionType string   `json:"connection_type"`
 	Status         string   `json:"status"`
 	Disabled       bool     `json:"disabled,omitempty"`
