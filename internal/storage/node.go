@@ -360,7 +360,7 @@ func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, mes
 			}
 			return err
 		}
-		if task.Status == status && (status == "succeeded" || status == "failed") {
+		if task.Status == status && (status == "running" || status == "succeeded" || status == "failed") {
 			return nil
 		}
 		if task.Status != "running" || (status != "succeeded" && status != "failed") {
@@ -369,6 +369,32 @@ func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, mes
 		now := time.Now().UTC()
 		return tx.Model(&task).Updates(map[string]any{"status": status, "error": message, "finished_at": now}).Error
 	})
+}
+
+// FailStaleAgentTask marks a long-running task failed after an explicit administrator recovery request.
+func (s *Store) FailStaleAgentTask(ctx context.Context, nodeID, taskID string, staleAfter time.Duration) error {
+	if staleAfter <= 0 {
+		return ErrTaskConflict
+	}
+	cutoff := time.Now().UTC().Add(-staleAfter)
+	now := time.Now().UTC()
+	result := s.db.WithContext(ctx).Model(&AgentTask{}).
+		Where("id = ? AND node_id = ? AND status = ? AND started_at IS NOT NULL AND started_at < ?", taskID, nodeID, "running", cutoff).
+		Updates(map[string]any{"status": "failed", "error": "administrator marked stale task failed", "finished_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var task AgentTask
+		if err := s.db.WithContext(ctx).Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNodeNotFound
+			}
+			return err
+		}
+		return ErrTaskConflict
+	}
+	return nil
 }
 
 // maxAgentTaskLogBytes 限制单个任务的日志总量，避免 Agent 无限追加占满数据库。

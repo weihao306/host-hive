@@ -212,9 +212,6 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential str
 	if task.ID == "" || task.Type != "nginx.install" || task.Method != types.NginxInstallMethodPackageManager {
 		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
 	}
-	if err := postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": "running"}, nil); err != nil {
-		return err
-	}
 	local, err := collect()
 	if err == nil && !local.Nginx.Installed {
 		err = system.InstallNginxWithOutput(ctx, task.Method, func(chunk string) {

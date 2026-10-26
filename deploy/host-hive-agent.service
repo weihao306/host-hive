@@ -10,7 +10,6 @@ Group=root
 ExecStart=/usr/bin/host-hive-agent agent --config /etc/host-hive/agent.json
 Restart=on-failure
 RestartSec=5s
-NoNewPrivileges=true
 PrivateTmp=true
 
 [Install]

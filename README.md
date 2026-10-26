@@ -106,6 +106,7 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/local/websites` | 获取网站列表 |
 | `GET` | `/api/nodes/:id/tasks` | 获取当前节点的固定任务记录 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
+| `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
 | `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
 | `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
 | `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |

@@ -80,6 +80,42 @@ func TestSaveNodeRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAgentTaskRunningUpdateIsIdempotentAndStaleRecovery(t *testing.T) {
+	store, _ := openTestStore(t)
+	ctx := context.Background()
+	started := time.Now().UTC().Add(-11 * time.Minute)
+	task := AgentTask{ID: "stale-task", NodeID: "agent-test", Type: "nginx.install", Method: types.NginxInstallMethodPackageManager, Status: "running", CreatedAt: started, StartedAt: &started}
+	if err := store.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateAgentTask(ctx, task.NodeID, task.ID, "running", ""); err != nil {
+		t.Fatalf("idempotent running update: %v", err)
+	}
+	if err := store.FailStaleAgentTask(ctx, task.NodeID, task.ID, 10*time.Minute); err != nil {
+		t.Fatalf("fail stale task: %v", err)
+	}
+	got, err := store.GetAgentTask(ctx, task.NodeID, task.ID)
+	if err != nil || got.Status != "failed" || got.FinishedAt == nil {
+		t.Fatalf("recovered task = %#v, error = %v", got, err)
+	}
+}
+
+func TestFailStaleAgentTaskRejectsRecentAndMissingTasks(t *testing.T) {
+	store, _ := openTestStore(t)
+	ctx := context.Background()
+	started := time.Now().UTC()
+	task := AgentTask{ID: "recent-task", NodeID: "agent-test", Type: "nginx.install", Method: types.NginxInstallMethodPackageManager, Status: "running", CreatedAt: started, StartedAt: &started}
+	if err := store.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailStaleAgentTask(ctx, task.NodeID, task.ID, 10*time.Minute); !errors.Is(err, ErrTaskConflict) {
+		t.Fatalf("recent task error = %v, want conflict", err)
+	}
+	if err := store.FailStaleAgentTask(ctx, task.NodeID, "missing", 10*time.Minute); !errors.Is(err, ErrNodeNotFound) {
+		t.Fatalf("missing task error = %v, want not found", err)
+	}
+}
+
 func TestAgentHeartbeatTimeoutMarksNodeOffline(t *testing.T) {
 	ctx := context.Background()
 	store, _ := openTestStore(t)

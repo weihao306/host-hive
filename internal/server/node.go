@@ -251,6 +251,25 @@ type taskSummary struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
+func (s *Server) failStaleTask(c *gin.Context) {
+	const staleTaskAfter = 10 * time.Minute
+	err := s.store.FailStaleAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"), staleTaskAfter)
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		return
+	}
+	if errors.Is(err, storage.ErrTaskConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": "任务未运行或运行时间不足 10 分钟"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("mark stale task failed", "task_id", c.Param("taskID"), "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法结束卡住的任务"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "failed"})
+}
+
 func summarizeTask(task storage.AgentTask) taskSummary {
 	return taskSummary{ID: task.ID, NodeID: task.NodeID, Type: task.Type, Method: task.Method, Status: task.Status, Error: task.Error, CreatedAt: task.CreatedAt, StartedAt: task.StartedAt, FinishedAt: task.FinishedAt}
 }

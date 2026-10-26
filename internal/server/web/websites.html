@@ -83,54 +83,62 @@
           <p class="eyebrow">NODE PANEL <span>/</span> WEBSITES</p>
           <h1>网站</h1>
           <p class="subtitle" id="node-label">正在读取节点…</p>
-        </div><button type="button" class="primary-action" id="add-website">＋ 添加网站</button>
+        </div>
+        <div class="add-website-wrap"><button type="button" class="primary-action" id="add-website">＋
+            添加网站</button><span class="add-website-hint" id="add-website-hint" hidden>安装 Nginx 后可用</span></div>
       </div>
       <div id="error" class="error" hidden></div>
       <section class="website-status" id="websites">
-        <div>
-          <p class="eyebrow">WEB SERVER</p>
-          <h2 id="nginx-state">正在检测 Nginx</h2>
-          <p id="nginx-detail">读取当前节点的 Nginx 安装状态。</p>
+        <div class="status-lead">
+          <span class="status-icon" id="nginx-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M7 12h10M12 7v10"></path>
+            </svg></span>
+          <div>
+            <h2 id="nginx-state">正在检测 Nginx</h2>
+            <p id="nginx-detail">读取当前节点的 Nginx 安装状态。</p>
+          </div>
         </div>
         <span class="status-badge" id="nginx-badge">检测中</span>
       </section>
       <section class="nginx-installer" id="nginx-installer" hidden>
-        <h2>安装 Nginx</h2>
-        <p class="installer-note">安装操作会在控制中心所在的本机执行，只允许通过本机回环地址访问控制台，并需要 root 权限或免密 sudo。Host Hive 不会主动启用或启动 Nginx 服务。
-        </p>
-        <div class="install-methods">
-          <article class="install-method" id="method-package">
-            <div>
-              <p class="eyebrow">快速安装</p>
-              <h3>包管理器安装</h3>
-              <p id="package-detail">使用系统包管理器安装 Nginx。</p>
-            </div>
-            <button type="button" class="install-button" id="install-package" disabled>安装 Nginx</button>
-          </article>
-          <article class="install-method unavailable" aria-disabled="true">
-            <div>
-              <p class="eyebrow">自定义构建</p>
-              <h3>编译安装</h3>
-              <p>暂未开放</p>
-            </div>
-            <button type="button" class="install-button" disabled>暂不可用</button>
-          </article>
-          <article class="install-method unavailable" aria-disabled="true">
-            <div>
-              <p class="eyebrow">容器部署</p>
-              <h3>Docker 安装</h3>
-              <p>暂未开放</p>
-            </div>
-            <button type="button" class="install-button" disabled>暂不可用</button>
-          </article>
+        <div class="installer-heading">
+          <h2>网站列表</h2>
+          <p>当前节点尚未安装 Nginx，安装后可创建和管理反向代理网站</p>
         </div>
-        <p class="installer-message" id="installer-message" role="status" hidden></p>
-        <details id="installer-log-panel" hidden>
-          <summary>安装日志</summary>
-          <pre id="installer-log" aria-live="polite"></pre>
-        </details>
+        <div class="installer-empty">
+          <span class="installer-illustration" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none">
+              <circle cx="60" cy="60" r="52" fill="#eaf4f0"></circle>
+              <g stroke="#398e77" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="30" y="36" width="60" height="19" rx="5"></rect>
+                <rect x="30" y="65" width="60" height="19" rx="5"></rect>
+                <path d="M39 45.5h8m24 0h6M39 74.5h8m24 0h6"></path>
+              </g>
+              <path d="m86 88 16 16m0-16-16 16" stroke="#d59444" stroke-width="3" stroke-linecap="round"></path>
+            </svg></span>
+          <h3>当前节点未安装 Nginx</h3>
+          <p class="installer-desc">网站功能依赖 Nginx 提供反向代理。可通过包管理器安装，安装过程在后台执行。</p>
+          <div class="installer-actions">
+            <button type="button" class="install-button" id="install-package" aria-label="安装 Nginx"
+              disabled>包管理器安装（dnf/yum）</button>
+            <div class="install-alt"><button type="button" class="install-button alt" disabled>其他安装方式</button><small>编译安装、Docker
+                安装即将支持</small></div>
+          </div>
+          <p class="installer-message" id="installer-message" role="status" hidden></p>
+          <a id="installer-task-log-link" class="installer-task-log-link" hidden>查看任务日志</a>
+          <details id="installer-log-panel" hidden>
+            <summary>安装日志</summary>
+            <pre id="installer-log" aria-live="polite"></pre>
+          </details>
+          <ul class="installer-notes">
+            <li id="package-detail">仅支持 RedHat 系 Linux（AlmaLinux、Rocky、CentOS 等）</li>
+            <li>安装需要 root 或免密 sudo 权限，安装后不会自动启动服务</li>
+            <li>安装进度和结果可在「任务日志」中查看</li>
+          </ul>
+        </div>
+        <div class="installer-footer"><span>共 0 个网站</span><span>安装完成后将自动检测 Nginx 版本与配置目录。</span></div>
       </section>
-      <section class="website-dashboard" id="website-dashboard">
+      <section class="website-dashboard" id="website-dashboard" hidden>
         <div class="website-stats">
           <article><span>全部网站</span><b id="total-count">00</b></article>
           <article><span>已启用</span><b id="enabled-count">00</b></article>

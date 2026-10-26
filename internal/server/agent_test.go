@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"host-hive/pkg/types"
 )
 
 func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
@@ -108,6 +110,35 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 	engine.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked heartbeat status=%d", response.Code)
+	}
+}
+
+func TestAdminCanFailStaleAgentTask(t *testing.T) {
+	s := newTestServer(t)
+	node := types.Node{ID: "agent_stale", Name: "edge", Hostname: "edge", ConnectionType: "agent", Status: "online", Capabilities: []string{}, Nginx: types.Nginx{InstallMethods: []string{"package_manager"}}}
+	if err := s.store.SaveAgentNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.store.CreateNginxInstallTask(t.Context(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.ClaimAgentTask(t.Context(), node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateSession(t.Context(), "test-session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/nodes/"+node.ID+"/tasks/"+task.ID+"/fail-stale", strings.NewReader(`{}`))
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusConflict {
+		t.Fatalf("recent task recovery status = %d body = %s, want conflict", res.Code, res.Body)
 	}
 }
 
