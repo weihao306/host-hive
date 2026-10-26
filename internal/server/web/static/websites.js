@@ -1,7 +1,7 @@
 const nodeID = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || 'local');
 const $ = (id) => document.getElementById(id);
 const nodeURL = `/nodes/${encodeURIComponent(nodeID)}`;
-$('node-switch').href = '/nodes'; $('overview-link').href = nodeURL; $('breadcrumb-node').href = nodeURL;
+$('node-switch').href = '/nodes'; $('overview-link').href = nodeURL; $('breadcrumb-node').href = nodeURL; $('tasks-nav').href = `${nodeURL}/tasks`;
 let currentNode; let websites = []; let activeFilter = 'all';
 let remoteInstallActive = false;
 
