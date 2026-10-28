@@ -3,6 +3,8 @@
   import { initTheme } from "./lib/stores/theme";
   import AppShell from "./lib/components/layout/AppShell.svelte";
   import PendingPage from "./pages/PendingPage.svelte";
+  import Login from "./pages/Login.svelte";
+  import Settings from "./pages/Settings.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -51,11 +53,7 @@
 </script>
 
 {#if route.name === "login"}
-  <main style="display: grid; min-height: 100vh; place-items: center;">
-    <p style="color: var(--muted); font-size: 13px;">
-      登录页将在下一阶段迁移。
-    </p>
-  </main>
+  <Login />
 {:else if route.name === "overview"}
   <AppShell
     active="overview"
@@ -71,12 +69,7 @@
     <PendingPage title="节点管理" />
   </AppShell>
 {:else if route.name === "settings"}
-  <AppShell
-    active="settings"
-    breadcrumb={[{ label: "系统" }, { label: "设置" }]}
-  >
-    <PendingPage title="设置" note="管理控制中心的管理员账号与安全选项" />
-  </AppShell>
+  <Settings />
 {:else if route.name === "node"}
   <AppShell
     active="nodes"

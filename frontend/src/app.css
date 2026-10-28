@@ -425,6 +425,20 @@ button {
   font-size: 11px;
 }
 
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 29px 0 13px;
+}
+
+.section-title h2 {
+  font-size: 15px;
+  letter-spacing: -0.2px;
+  margin: 0;
+  font-weight: 700;
+}
+
 .page-footer {
   display: flex;
   align-items: center;

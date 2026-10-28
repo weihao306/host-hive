@@ -13,6 +13,8 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  // 默认在 401 时跳转登录页；部分接口（如登录、修改凭证）用 401 表示业务错误，需自行处理。
+  redirectOn401?: boolean;
 }
 
 export async function apiFetch<T = unknown>(
@@ -39,7 +41,11 @@ export async function apiFetch<T = unknown>(
     throw new ApiError(0, "网络连接失败，请检查控制中心是否可达");
   }
 
-  if (response.status === 401 && window.location.pathname !== "/login") {
+  if (
+    response.status === 401 &&
+    options.redirectOn401 !== false &&
+    window.location.pathname !== "/login"
+  ) {
     window.location.assign("/login");
     throw new ApiError(401, "登录状态已失效，请重新登录");
   }
