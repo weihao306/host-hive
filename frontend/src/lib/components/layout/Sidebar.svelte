@@ -2,7 +2,8 @@
   import AccountMenu from "./AccountMenu.svelte";
   import type { MainNavKey } from "./types";
 
-  let { active }: { active: MainNavKey } = $props();
+  let { active, nodesCount }: { active: MainNavKey; nodesCount?: string } =
+    $props();
 </script>
 
 <aside class="sidebar">
@@ -16,6 +17,9 @@
   </a>
   <a class="nav-item" class:active={active === "nodes"} href="/nodes">
     <span class="nav-icon">▤</span>节点管理
+    {#if nodesCount !== undefined}
+      <em class="nav-count">{nodesCount}</em>
+    {/if}
   </a>
   <span class="nav-item disabled" aria-disabled="true">
     <span class="nav-icon">≡</span>任务记录

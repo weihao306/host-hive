@@ -1,0 +1,562 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import AccountMenu from "./AccountMenu.svelte";
+  import ThemeControl from "./ThemeControl.svelte";
+
+  let {
+    nodeId,
+    active,
+    nodeName,
+    statusLabel,
+    online,
+    address,
+    taskCount = "00",
+    websiteCount = "00",
+    topbarExtra,
+    children,
+  }: {
+    nodeId: string;
+    active: "overview" | "websites" | "tasks";
+    nodeName: string;
+    statusLabel: string;
+    online: boolean;
+    address: string;
+    taskCount?: string;
+    websiteCount?: string;
+    topbarExtra?: Snippet;
+    children: Snippet;
+  } = $props();
+
+  interface NodeNavItem {
+    key: "overview" | "websites" | "tasks";
+    label: string;
+    href: string;
+    icon: string;
+    count?: string;
+  }
+
+  const nav = $derived<NodeNavItem[]>([
+    {
+      key: "overview",
+      label: "概览",
+      href: `/nodes/${encodeURIComponent(nodeId)}`,
+      icon: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/>',
+    },
+    {
+      key: "websites",
+      label: "网站",
+      href: `/nodes/${encodeURIComponent(nodeId)}/websites`,
+      icon: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/>',
+      count: websiteCount,
+    },
+    {
+      key: "tasks",
+      label: "任务日志",
+      href: `/nodes/${encodeURIComponent(nodeId)}/tasks`,
+      icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+      count: taskCount,
+    },
+  ]);
+
+  const disabledNav: Array<{ label: string; icon: string }> = [
+    {
+      label: "数据库",
+      icon: '<ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/>',
+    },
+    { label: "文件", icon: '<path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/>' },
+    {
+      label: "监控",
+      icon: '<path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/>',
+    },
+    {
+      label: "计划任务",
+      icon: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/>',
+    },
+    { label: "安全", icon: '<path d="M12 3v19M5 9l7 7 7-7M3 21h18"/>' },
+  ];
+</script>
+
+<aside class="sidebar node-console">
+  <a class="brand" href="/" aria-label="Host Hive 首页">
+    <span class="brand-mark">h</span>
+    <span><b>Host Hive</b><small>NODE PANEL</small></span>
+  </a>
+
+  <a class="node-switch" href="/nodes" title="返回节点列表">
+    <span class="node-mark" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <rect x="3" y="4" width="18" height="15" rx="2"></rect>
+        <path d="M7 8h10M7 12h10M7 16h5M12 19v2M8 21h8"></path>
+      </svg>
+    </span>
+    <span class="node-identity">
+      <b>{nodeName}</b>
+      <small>
+        <i class="status-dot" class:offline={!online}></i><span
+          >{statusLabel}</span
+        >
+        · <span>{address}</span>
+      </small>
+    </span>
+    <span class="chevron" aria-hidden="true">›</span>
+  </a>
+
+  <p class="nav-label">节点控制台</p>
+  <nav class="node-nav-list" aria-label="节点控制台">
+    {#each nav as item (item.key)}
+      <a
+        class="node-nav"
+        class:active={active === item.key}
+        href={item.href}
+        aria-current={active === item.key ? "page" : undefined}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          {@html item.icon}
+        </svg>
+        <span>{item.label}</span>
+        {#if item.count !== undefined}
+          <em>{item.count}</em>
+        {/if}
+      </a>
+    {/each}
+    {#each disabledNav as item (item.label)}
+      <span class="node-nav disabled" aria-disabled="true" title="即将支持">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          {@html item.icon}
+        </svg>
+        <span>{item.label}</span>
+        <small>即将支持</small>
+      </span>
+    {/each}
+  </nav>
+
+  <div class="sidebar-bottom">
+    <a class="back-link" href="/nodes"
+      ><span aria-hidden="true">←</span>返回节点列表</a
+    >
+    <a class="node-nav settings-nav" href="/settings"
+      ><span aria-hidden="true">⚙</span>设置</a
+    >
+    <div class="account">
+      <AccountMenu />
+      <span><b>管理员</b><small>本地控制中心</small></span>
+    </div>
+  </div>
+</aside>
+
+<main class="main node-main">
+  <header class="topbar">
+    <div class="breadcrumb">
+      <a class="back-arrow" href="/nodes" aria-label="返回节点列表">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 12H4M10 6l-6 6 6 6"></path>
+        </svg>
+      </a>
+      <a href="/nodes">节点列表</a>
+      <span class="divider">/</span>
+      <b class="topbar-node">{nodeName}</b>
+    </div>
+    <span class="service"><i></i>控制中心正常</span>
+    {@render topbarExtra?.()}
+    <ThemeControl />
+    <span class="user" aria-hidden="true">♙</span>
+  </header>
+  <section class="content">
+    {@render children()}
+  </section>
+</main>
+
+<style>
+  .node-console {
+    width: 250px;
+    padding: 22px 12px 18px;
+  }
+
+  .node-main {
+    margin-left: 250px;
+  }
+
+  .node-switch {
+    min-height: 82px;
+    margin: 27px 4px 0;
+    padding: 14px 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid #2c4a45;
+    border-radius: 11px;
+    background: #1c3633;
+    text-decoration: none;
+    transition:
+      border-color 0.15s ease,
+      background 0.15s ease;
+  }
+
+  .node-switch:hover {
+    border-color: #3a5f57;
+    background: #203d39;
+  }
+
+  .node-mark {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: #eaf7f2;
+    color: #299b7d;
+  }
+
+  .node-mark svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .node-identity {
+    min-width: 0;
+  }
+
+  .node-identity b {
+    display: block;
+    color: #f1fffa;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .node-identity small {
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ee4ce;
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .status-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #27b98f;
+  }
+
+  .status-dot.offline {
+    background: #9aa8a4;
+  }
+
+  .chevron {
+    margin-left: auto;
+    color: #89aaa1;
+    font-size: 20px;
+  }
+
+  .nav-label {
+    margin: 36px 12px 12px;
+    color: #6f8b84;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+  }
+
+  .node-nav-list {
+    display: grid;
+    gap: 2px;
+  }
+
+  .node-nav {
+    position: relative;
+    min-height: 44px;
+    padding: 0 14px 0 18px;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    border-radius: 9px;
+    color: #b3c4c0;
+    font-size: 13px;
+    text-decoration: none;
+  }
+
+  .node-nav svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    color: #91a8a2;
+  }
+
+  .node-nav.active {
+    background: #24413d;
+    color: #f1fffa;
+    font-weight: 600;
+  }
+
+  .node-nav.active::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    border-radius: 1.5px;
+    background: #54d6b0;
+  }
+
+  .node-nav.active svg {
+    color: #6de1be;
+  }
+
+  .node-nav em {
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #356157;
+    color: #c8f2e5;
+    font-size: 10px;
+    font-style: normal;
+  }
+
+  .node-nav small {
+    margin-left: auto;
+    color: #6f8b84;
+    font-size: 10px;
+  }
+
+  .node-nav.disabled {
+    cursor: default;
+  }
+
+  .sidebar-bottom {
+    margin-top: auto;
+  }
+
+  .back-link {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 8px 22px;
+    padding-top: 20px;
+    border-top: 1px solid #2d4642;
+    color: #b3c4c0;
+    font-size: 12px;
+    text-decoration: none;
+  }
+
+  .sidebar-bottom > .node-nav {
+    margin: 0 0 16px;
+  }
+
+  .back-link span {
+    color: #8ca9a1;
+    font-size: 15px;
+  }
+
+  .account {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 8px;
+  }
+
+  .account b {
+    color: #e1eeea;
+    font-size: 11px;
+  }
+
+  .account b,
+  .account small {
+    display: block;
+  }
+
+  .account small {
+    margin-top: 3px;
+    color: #79928c;
+    font-size: 9px;
+  }
+
+  .breadcrumb {
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .breadcrumb a {
+    color: #3f6e63;
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .breadcrumb .divider {
+    color: #b3c0bd;
+  }
+
+  .breadcrumb b {
+    color: #1c302e;
+    font-weight: 600;
+  }
+
+  .back-arrow {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    color: #4a8072;
+  }
+
+  .back-arrow:hover {
+    background: #f2f7f5;
+  }
+
+  .back-arrow svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .service {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #f4f7f5;
+    color: #54716a;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .service i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: #27b98f;
+  }
+
+  .user {
+    color: #398e77;
+    font-size: 17px;
+  }
+
+  :global(html[data-theme="dark"]) .back-arrow:hover {
+    background: #24312d;
+  }
+
+  :global(html[data-theme="dark"]) .breadcrumb b {
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .breadcrumb a {
+    color: #8ee2c4;
+  }
+
+  @media (max-width: 900px) {
+    .node-console {
+      width: 64px;
+      padding: 18px 8px;
+    }
+
+    .brand {
+      justify-content: center;
+      padding: 0;
+    }
+
+    .brand > span:last-child,
+    .node-identity,
+    .chevron,
+    .nav-label,
+    .node-nav span,
+    .node-nav small,
+    .node-nav em,
+    .back-link,
+    .account > span:not(.avatar) {
+      display: none;
+    }
+
+    .node-switch {
+      margin: 27px 0 0;
+      padding: 10px;
+      justify-content: center;
+    }
+
+    .node-mark {
+      width: 36px;
+      height: 36px;
+    }
+
+    .node-nav {
+      justify-content: center;
+      padding: 0;
+    }
+
+    .node-nav svg {
+      width: 19px;
+      height: 19px;
+    }
+
+    .sidebar-bottom {
+      display: flex;
+      justify-content: center;
+    }
+
+    .node-main {
+      margin-left: 64px;
+    }
+
+    .topbar {
+      padding: 0 20px;
+    }
+  }
+
+  @media (max-width: 680px) {
+    .topbar {
+      gap: 8px;
+      padding: 0 12px;
+    }
+
+    .service {
+      display: none;
+    }
+
+    .breadcrumb {
+      gap: 4px;
+    }
+
+    .breadcrumb .divider,
+    .breadcrumb .topbar-node {
+      display: none;
+    }
+  }
+</style>

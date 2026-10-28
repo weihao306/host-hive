@@ -1,5 +1,6 @@
 import { apiFetch } from "./client";
 import type { Node } from "../types/node";
+import type { Task } from "../types/task";
 
 // GET /api/node/metrics 返回节点数组，当前实现的首个元素为本机节点。
 export async function getNodeMetrics(signal?: AbortSignal): Promise<Node[]> {
@@ -12,4 +13,43 @@ export async function listNodes(signal?: AbortSignal): Promise<Node[]> {
 
 export async function getNode(id: string, signal?: AbortSignal): Promise<Node> {
   return apiFetch<Node>(`/api/nodes/${encodeURIComponent(id)}`, { signal });
+}
+
+export async function setNodeStatus(
+  id: string,
+  disabled: boolean,
+): Promise<void> {
+  await apiFetch(`/api/nodes/${encodeURIComponent(id)}/status`, {
+    method: "PUT",
+    body: { disabled },
+  });
+}
+
+export async function deleteNode(id: string): Promise<void> {
+  await apiFetch(`/api/nodes/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// 通过包管理器安装 Nginx；只安装软件包，不启动服务。
+export async function installNginx(id: string): Promise<void> {
+  await apiFetch(`/api/nodes/${encodeURIComponent(id)}/nginx/install`, {
+    method: "POST",
+    body: { method: "package_manager", confirmed: true },
+  });
+}
+
+// 查询异步安装任务状态；任务不存在时服务端返回 404。
+export async function getNginxInstall(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Task> {
+  return apiFetch<Task>(`/api/nodes/${encodeURIComponent(id)}/nginx/install`, {
+    signal,
+  });
+}
+
+export async function startNginx(id: string): Promise<void> {
+  await apiFetch(`/api/nodes/${encodeURIComponent(id)}/nginx/start`, {
+    method: "POST",
+    body: { confirmed: true },
+  });
 }

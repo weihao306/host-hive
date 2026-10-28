@@ -7,17 +7,19 @@
   let {
     active,
     breadcrumb,
+    nodesCount,
     topbarExtra,
     children,
   }: {
     active: MainNavKey;
     breadcrumb: BreadcrumbItem[];
+    nodesCount?: string;
     topbarExtra?: Snippet;
     children: Snippet;
   } = $props();
 </script>
 
-<Sidebar {active} />
+<Sidebar {active} {nodesCount} />
 <main class="main">
   <Topbar items={breadcrumb} extra={topbarExtra} />
   <section class="content">

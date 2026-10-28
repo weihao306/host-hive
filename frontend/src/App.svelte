@@ -6,6 +6,8 @@
   import Login from "./pages/Login.svelte";
   import Settings from "./pages/Settings.svelte";
   import Overview from "./pages/Overview.svelte";
+  import Nodes from "./pages/Nodes.svelte";
+  import NodeDetail from "./pages/NodeDetail.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -58,25 +60,11 @@
 {:else if route.name === "overview"}
   <Overview />
 {:else if route.name === "nodes"}
-  <AppShell
-    active="nodes"
-    breadcrumb={[{ label: "工作台" }, { label: "节点管理" }]}
-  >
-    <PendingPage title="节点管理" />
-  </AppShell>
+  <Nodes />
 {:else if route.name === "settings"}
   <Settings />
 {:else if route.name === "node"}
-  <AppShell
-    active="nodes"
-    breadcrumb={[
-      { label: "节点列表", href: "/nodes" },
-      { label: route.nodeId },
-      { label: "概览" },
-    ]}
-  >
-    <PendingPage title="节点概览" />
-  </AppShell>
+  <NodeDetail nodeId={route.nodeId} />
 {:else if route.name === "websites"}
   <AppShell
     active="nodes"
