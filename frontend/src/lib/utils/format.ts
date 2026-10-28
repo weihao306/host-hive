@@ -1,0 +1,51 @@
+// 与旧前端一致的展示格式化；对缺失、非有限和非法数值返回占位符。
+
+export function formatBytes(value: number | undefined | null): string {
+  if (
+    value === undefined ||
+    value === null ||
+    !Number.isFinite(value) ||
+    value <= 0
+  )
+    return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit += 1;
+  }
+  return `${amount >= 10 || unit === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[unit]}`;
+}
+
+export function formatUptime(seconds: number | undefined | null): string {
+  if (
+    seconds === undefined ||
+    seconds === null ||
+    !Number.isFinite(seconds) ||
+    seconds < 0
+  )
+    return "—";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return `${days ? `${days} 天 ` : ""}${hours} 小时 ${minutes} 分钟`;
+}
+
+export function formatTime(date: Date): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(date);
+}
+
+// 百分比用量；总量缺失或为 0 时返回 0，避免除零和非法值。
+export function usagePercent(
+  used: number | undefined,
+  total: number | undefined,
+): number {
+  if (!total || !Number.isFinite(total) || total <= 0) return 0;
+  if (used === undefined || !Number.isFinite(used) || used <= 0) return 0;
+  return Math.min(100, (used / total) * 100);
+}

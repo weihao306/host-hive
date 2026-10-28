@@ -5,6 +5,7 @@
   import PendingPage from "./pages/PendingPage.svelte";
   import Login from "./pages/Login.svelte";
   import Settings from "./pages/Settings.svelte";
+  import Overview from "./pages/Overview.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -55,12 +56,7 @@
 {#if route.name === "login"}
   <Login />
 {:else if route.name === "overview"}
-  <AppShell
-    active="overview"
-    breadcrumb={[{ label: "工作台" }, { label: "本机总览" }]}
-  >
-    <PendingPage title="本机总览" note="控制中心所在主机的运行状态与资源概况" />
-  </AppShell>
+  <Overview />
 {:else if route.name === "nodes"}
   <AppShell
     active="nodes"

@@ -71,3 +71,12 @@ export async function apiFetch<T = unknown>(
   }
   return (await response.json()) as T;
 }
+
+export interface HealthStatus {
+  status: string;
+}
+
+// 健康检查不要求会话，供总览页显示服务状态。
+export async function getHealth(signal?: AbortSignal): Promise<HealthStatus> {
+  return apiFetch<HealthStatus>("/healthz", { signal });
+}
