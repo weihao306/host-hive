@@ -19,5 +19,9 @@ data/
 .playwright-cli/
 tmp/
 dist/
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
 # VM ops notes (contain internal network details)
 deploy/vm-agent-deploy.md
