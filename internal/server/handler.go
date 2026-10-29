@@ -22,14 +22,18 @@ import (
 const sampleInterval = 30 * time.Second
 
 type Server struct {
-	store        *storage.Store
-	logger       *slog.Logger
-	nginxInstall sync.Mutex
-	nginxStart   sync.Mutex
-	installNginx func(context.Context, string) error
-	localNode    func() (system.Node, error)
-	websites     system.WebsiteManager
+	store                         *storage.Store
+	logger                        *slog.Logger
+	nginxInstall                  sync.Mutex
+	nginxStart                    sync.Mutex
+	installNginx                  func(context.Context, string) error
+	localNode                     func() (system.Node, error)
+	websites                      system.WebsiteManager
+	allowInsecureAgentConnections bool
+	terminal                      *terminalRegistry
 }
+
+type HandlerOptions struct{ AllowInsecureAgentConnections bool }
 
 // Embed the entire web tree, including assets in nested directories.
 //
@@ -38,6 +42,10 @@ var webFiles embed.FS
 
 // NewHandler 打开数据库、启动后台采样，并阻塞运行 HTTP 服务。
 func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logger) error {
+	return NewHandlerWithOptions(address, databasePath, nginxConfigDir, logger, HandlerOptions{})
+}
+
+func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger *slog.Logger, options HandlerOptions) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -47,6 +55,9 @@ func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logge
 		return err
 	}
 	defer store.Close()
+	if err := store.CloseInterruptedTerminals(context.Background()); err != nil {
+		return err
+	}
 
 	username, password, initialized, err := store.InitializeAuth(context.Background())
 	if err != nil {
@@ -57,7 +68,10 @@ func NewHandler(address, databasePath, nginxConfigDir string, logger *slog.Logge
 			return err
 		}
 	}
-	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}}
+	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}, allowInsecureAgentConnections: options.AllowInsecureAgentConnections, terminal: newTerminalRegistry()}
+	if options.AllowInsecureAgentConnections {
+		logger.Warn("insecure agent WebSocket connections enabled; use only for development")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var sampler sync.WaitGroup
 	// 后台采样跟随 HTTP 服务生命周期，服务退出时先停止采样再关闭数据库。
@@ -95,6 +109,7 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	api := r.Group("/api", s.requireAPIAuth())
 	registerAPIRoutes(api, s)
 	registerAgentRoutes(r, s)
+	registerTerminalRoutes(r, s)
 	registerAuthRoutes(r, s)
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 
@@ -144,6 +159,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/websites", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/tasks", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/terminal", s.requirePageAuth(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -180,6 +196,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.GET("/nodes/:id/websites", s.ListWebsites)
 	r.GET("/nodes/:id/tasks", s.ListTasks)
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
+	r.GET("/nodes/:id/terminal/users", s.listTerminalUsers)
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
 	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)

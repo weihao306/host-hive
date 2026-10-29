@@ -102,6 +102,9 @@ func (s *Server) SetNodeStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无法修改节点状态"})
 		return
 	}
+	if request.Disabled {
+		s.closeNodeTerminal(c.Param("id"), "node_disabled")
+	}
 	c.JSON(http.StatusOK, gin.H{"status": map[bool]string{true: "disabled", false: "enabled"}[request.Disabled]})
 }
 
@@ -114,6 +117,7 @@ func (s *Server) DeleteNode(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无法删除节点"})
 		return
 	}
+	s.closeNodeTerminal(c.Param("id"), "node_deleted")
 	c.JSON(http.StatusOK, gin.H{"status": "deleted"})
 }
 

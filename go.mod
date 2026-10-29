@@ -3,7 +3,9 @@ module host-hive
 go 1.25.0
 
 require (
+	github.com/creack/pty v1.1.18
 	github.com/gin-gonic/gin v1.12.0
+	github.com/gorilla/websocket v1.5.3
 	github.com/spf13/cobra v1.10.2
 	github.com/titanous/json5 v1.0.0
 	golang.org/x/crypto v0.48.0

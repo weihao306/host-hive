@@ -3,6 +3,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,15 +12,19 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"host-hive/internal/system"
 	"host-hive/pkg/types"
 
+	"github.com/creack/pty"
+	"github.com/gorilla/websocket"
 	"github.com/spf13/cobra"
 	"github.com/titanous/json5"
 )
@@ -125,6 +130,7 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 	} else if config.Server != base {
 		return fmt.Errorf("configured server %q does not match --server %q", config.Server, base)
 	}
+	go runAgentTerminal(ctx, base, config.Credential, config.NodeID, logger)
 
 	backoff := time.Second
 	for {
@@ -174,6 +180,171 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 			if backoff > 30*time.Second {
 				backoff = 30 * time.Second
 			}
+		}
+	}
+}
+
+type terminalWireMessage struct {
+	Type      string `json:"type"`
+	SessionID string `json:"session_id,omitempty"`
+	UserID    string `json:"user_id,omitempty"`
+	Data      string `json:"data,omitempty"`
+	Columns   uint16 `json:"columns,omitempty"`
+	Rows      uint16 `json:"rows,omitempty"`
+	Users     []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"users,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func runAgentTerminal(ctx context.Context, base, credential, nodeID string, logger *slog.Logger) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(time.Second):
+	}
+	wsURL := strings.Replace(base, "https://", "wss://", 1)
+	wsURL = strings.Replace(wsURL, "http://", "ws://", 1) + "/api/agent/terminal"
+	backoff := time.Second
+	for ctx.Err() == nil {
+		headers := http.Header{"Authorization": []string{"Bearer " + credential}}
+		conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, headers)
+		if err != nil {
+			logger.Warn("agent terminal connection failed", "error", err, "retry_in", backoff)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
+			continue
+		}
+		backoff = time.Second
+		users := []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}{{ID: "root", Name: "root"}}
+		if os.Geteuid() != 0 {
+			users = nil
+		}
+		_ = conn.WriteJSON(terminalWireMessage{Type: "hello", Users: users})
+		runAgentTerminalConnection(ctx, conn, logger)
+		_ = conn.Close()
+	}
+}
+
+func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logger *slog.Logger) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer conn.Close()
+	type running struct {
+		session string
+		file    *os.File
+		command *exec.Cmd
+	}
+	var active *running
+	var mu sync.Mutex
+	var writer sync.Mutex
+	send := func(m terminalWireMessage) error {
+		writer.Lock()
+		defer writer.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		return conn.WriteJSON(m)
+	}
+	stop := func(r *running) {
+		// The shell is a session/process-group leader created by pty.Start.
+		_ = syscall.Kill(-r.command.Process.Pid, syscall.SIGKILL)
+		_ = r.file.Close()
+	}
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if active != nil {
+			stop(active)
+		}
+	}()
+	go func() { <-ctx.Done(); _ = conn.Close() }()
+	conn.SetReadLimit(64 * 1024)
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		var m terminalWireMessage
+		if err := conn.ReadJSON(&m); err != nil {
+			return
+		}
+		switch m.Type {
+		case "ping":
+			if send(terminalWireMessage{Type: "pong"}) != nil {
+				return
+			}
+		case "open":
+			mu.Lock()
+			if active != nil || m.UserID != "root" || os.Geteuid() != 0 || m.SessionID == "" {
+				mu.Unlock()
+				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
+				continue
+			}
+			command := exec.Command("/bin/sh", "-l")
+			command.Env = append(os.Environ(), "TERM=xterm-256color")
+			file, err := pty.Start(command)
+			if err != nil {
+				mu.Unlock()
+				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "PTY could not start"})
+				continue
+			}
+			active = &running{session: m.SessionID, file: file, command: command}
+			current := active
+			mu.Unlock()
+			if m.Columns > 0 && m.Rows > 0 {
+				_ = pty.Setsize(file, &pty.Winsize{Cols: m.Columns, Rows: m.Rows})
+			}
+			go func(session string, output *os.File) {
+				defer func() {
+					mu.Lock()
+					if active == current {
+						stop(current)
+						active = nil
+					}
+					mu.Unlock()
+					_ = command.Wait()
+					_ = send(terminalWireMessage{Type: "exit", SessionID: session, Reason: "pty_exit"})
+				}()
+				// JSON escaping can expand a byte to six characters.
+				buf := make([]byte, 8*1024)
+				for {
+					n, err := output.Read(buf)
+					if n > 0 {
+						if send(terminalWireMessage{Type: "output", SessionID: session, Data: base64.StdEncoding.EncodeToString(buf[:n])}) != nil {
+							_ = conn.Close()
+							return
+						}
+					}
+					if err != nil {
+						return
+					}
+				}
+			}(m.SessionID, file)
+		case "input":
+			mu.Lock()
+			if active != nil && active.session == m.SessionID {
+				_, _ = active.file.Write([]byte(m.Data))
+			}
+			mu.Unlock()
+		case "resize":
+			mu.Lock()
+			if active != nil && active.session == m.SessionID {
+				_ = pty.Setsize(active.file, &pty.Winsize{Cols: m.Columns, Rows: m.Rows})
+			}
+			mu.Unlock()
+		case "close":
+			mu.Lock()
+			if active != nil && active.session == m.SessionID {
+				stop(active)
+				active = nil
+			}
+			mu.Unlock()
 		}
 	}
 }

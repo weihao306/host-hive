@@ -246,5 +246,6 @@ func (s *Server) revokeAgentCredential(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not revoke credential"})
 		return
 	}
+	s.closeNodeTerminal(c.Param("id"), "credential_revoked")
 	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
 }

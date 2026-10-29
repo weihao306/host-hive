@@ -8,6 +8,7 @@
   import NodeDetail from "./pages/NodeDetail.svelte";
   import Websites from "./pages/Websites.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
+  import Terminal from "./pages/Terminal.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -18,6 +19,7 @@
     | { name: "node"; nodeId: string }
     | { name: "websites"; nodeId: string }
     | { name: "tasks"; nodeId: string }
+    | { name: "terminal"; nodeId: string }
     | { name: "not-found" };
 
   function parseRoute(pathname: string): Route {
@@ -26,12 +28,13 @@
     if (pathname === "/nodes") return { name: "nodes" };
     if (pathname === "/settings") return { name: "settings" };
     const nodeMatch = pathname.match(
-      /^\/nodes\/([^/]+)(\/websites|\/tasks)?\/?$/,
+      /^\/nodes\/([^/]+)(\/websites|\/tasks|\/terminal)?\/?$/,
     );
     if (nodeMatch) {
       const [, nodeId, sub] = nodeMatch;
       if (sub === "/websites") return { name: "websites", nodeId };
       if (sub === "/tasks") return { name: "tasks", nodeId };
+      if (sub === "/terminal") return { name: "terminal", nodeId };
       return { name: "node", nodeId };
     }
     return { name: "not-found" };
@@ -47,6 +50,7 @@
     node: "节点概览",
     websites: "网站",
     tasks: "任务日志",
+    terminal: "终端",
     "not-found": "页面不存在",
   };
 
@@ -123,8 +127,10 @@
   <NodeDetail nodeId={route.nodeId} />
 {:else if route.name === "websites"}
   <Websites nodeId={route.nodeId} />
-{:else if route.name === "tasks"}
+  {:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
+  {:else if route.name === "terminal"}
+  <Terminal nodeId={route.nodeId} />
 {:else}
   <main style="display: grid; min-height: 100vh; place-items: center;">
     <p style="color: var(--muted); font-size: 13px;">

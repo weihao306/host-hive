@@ -1,0 +1,158 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"host-hive/pkg/types"
+)
+
+func TestTerminalPolicy(t *testing.T) {
+	s := newTestServer(t)
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateSession(t.Context(), "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		path, origin, cookie string
+		status               int
+	}{
+		{"/api/agent/terminal", "", "", 403},
+		{"/api/nodes/local/terminal/ws", "", "", 401},
+		{"/api/nodes/local/terminal/ws", "http://evil.example", "session", 403},
+	} {
+		req := httptest.NewRequest("GET", test.path, nil)
+		req.Header.Set("Origin", test.origin)
+		if test.cookie != "" {
+			req.AddCookie(&http.Cookie{Name: authCookieName, Value: test.cookie})
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		if response.Code != test.status {
+			t.Fatalf("%s status=%d body=%s", test.path, response.Code, response.Body)
+		}
+	}
+}
+
+func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
+	s := newTestServer(t)
+	s.allowInsecureAgentConnections = true
+	if err := s.store.CreateEnrollment(t.Context(), "token", "single", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	node, credential, err := s.store.EnrollAgent(t.Context(), "token", types.Node{Name: "terminal", Hostname: "terminal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateSession(t.Context(), "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(router)
+	defer server.Close()
+	base := "ws" + strings.TrimPrefix(server.URL, "http")
+	agent, _, err := websocket.DefaultDialer.Dial(base+"/api/agent/terminal", http.Header{"Authorization": {"Bearer " + credential}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	if err := agent.WriteJSON(terminalMessage{Type: "hello", Users: []terminalUser{{ID: "root", Name: "root"}}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		s.terminal.Lock()
+		ready := len(s.terminal.nodes[node].users) > 0
+		s.terminal.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("hello timeout")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	headers := http.Header{"Origin": {server.URL}, "Cookie": {authCookieName + "=session"}}
+	dial := func() *websocket.Conn {
+		t.Helper()
+		c, _, err := websocket.DefaultDialer.Dial(base+"/api/nodes/"+node+"/terminal/ws", headers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	browser := dial()
+	read := func(c *websocket.Conn) terminalMessage {
+		t.Helper()
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var m terminalMessage
+		if err := c.ReadJSON(&m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	_ = browser.WriteJSON(terminalMessage{Type: "open", UserID: "root", Columns: 80, Rows: 24})
+	opened := read(agent)
+	if opened.Type != "open" || opened.SessionID == "" {
+		t.Fatalf("open=%+v", opened)
+	}
+	if m := read(browser); m.Type != "opened" {
+		t.Fatalf("opened=%+v", m)
+	}
+	other := dial()
+	_ = other.WriteJSON(terminalMessage{Type: "open", UserID: "root"})
+	if m := read(other); m.Type != "error" || m.Reason != "node session limit reached" {
+		t.Fatalf("limit=%+v", m)
+	}
+	_ = browser.WriteJSON(terminalMessage{Type: "input", Data: "hello\r"})
+	if m := read(agent); m.Data != "hello\r" {
+		t.Fatalf("input=%+v", m)
+	}
+	_ = agent.WriteJSON(terminalMessage{Type: "output", SessionID: opened.SessionID, Data: "aGVsbG8="})
+	if m := read(browser); m.Data != "aGVsbG8=" {
+		t.Fatalf("output=%+v", m)
+	}
+	_ = browser.Close()
+	if m := read(agent); m.Type != "close" {
+		t.Fatalf("cleanup=%+v", m)
+	}
+	for _, reason := range []string{"maximum_duration", "idle_timeout"} {
+		browser = dial()
+		_ = browser.WriteJSON(terminalMessage{Type: "open", UserID: "root"})
+		opened = read(agent)
+		if m := read(browser); m.Type != "opened" {
+			t.Fatalf("reopen=%+v", m)
+		}
+		s.terminal.Lock()
+		session := s.terminal.nodes[node].sessions[opened.SessionID]
+		if reason == "maximum_duration" {
+			session.metadata.StartedAt = time.Now().Add(-terminalMaxDuration)
+		} else {
+			session.lastInput = time.Now().Add(-terminalIdleTimeout)
+		}
+		s.terminal.Unlock()
+		if m := read(agent); m.Type != "close" || m.Reason != reason {
+			t.Fatalf("timeout close=%+v", m)
+		}
+		if m := read(browser); m.Type != "exit" || m.Reason != reason {
+			t.Fatalf("timeout exit=%+v", m)
+		}
+	}
+	browser = dial()
+	_ = browser.WriteJSON(terminalMessage{Type:"open",UserID:"root"})
+	_ = read(agent)
+	_ = read(browser)
+	s.closeNodeTerminal(node, "node_disabled")
+	if m:=read(browser); m.Type!="exit"||m.Reason!="node_disabled" { t.Fatalf("disable reason=%+v",m) }
+}

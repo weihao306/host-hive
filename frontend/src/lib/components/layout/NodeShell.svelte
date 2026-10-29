@@ -16,7 +16,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "tasks";
+    active: "overview" | "websites" | "tasks" | "terminal";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -28,7 +28,7 @@
   } = $props();
 
   interface NodeNavItem {
-    key: "overview" | "websites" | "tasks";
+    key: "overview" | "websites" | "tasks" | "terminal";
     label: string;
     href: string;
     icon: string;
@@ -55,6 +55,12 @@
       href: `/nodes/${encodeURIComponent(nodeId)}/tasks`,
       icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
       count: taskCount,
+    },
+    {
+      key: "terminal",
+      label: "终端",
+      href: `/nodes/${encodeURIComponent(nodeId)}/terminal`,
+      icon: '<path d="m5 7 4 5-4 5M11 17h8"/>',
     },
   ]);
 

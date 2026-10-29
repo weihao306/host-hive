@@ -10,7 +10,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 网站页 Nginx 状态栏支持启动并设置开机自启；服务操作目前支持本机和 Agent 节点，其他停止、重启、重载、卸载入口尚未开放。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
-- Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。管理员可为已接纳 Agent 节点创建固定的 Nginx 包管理器安装任务；以 root 运行的 Agent 通过心跳领取任务并执行，仅支持 RedHat 系 dnf/yum，不支持任意命令。
+- Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。Agent 还会主动建立独立 WSS 终端连接，终端初始只提供 Agent 声明并本地验证的 `root` 用户。终端会话输入输出不持久化，仅记录会话元数据；这是高权限远程 shell，必须保护 Agent 凭证和管理员账户。
 
 ## 环境要求
 
@@ -48,6 +48,7 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
   address: '127.0.0.1:8080',
   database: '/var/lib/host-hive/host-hive.db',
   nginx_config_dir: '/etc/nginx/conf.d',
+  allow_insecure_agent_connections: false,
 }
 ```
 
@@ -86,6 +87,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
 | `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志 |
+| `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 
@@ -128,14 +130,23 @@ make rpm SAVE_IMAGE=1
 | `DELETE` | `/api/agents/pending/:id` | 管理员会话拒绝待审批节点并撤销其凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
+| `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |
+| `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |
+| `GET` | `/api/agent/terminal` | Agent 使用节点凭证主动建立终端 WebSocket；生产环境必须使用 WSS |
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。Nginx 仅在系统中能找到 `nginx` 命令时检测版本。包管理器安装目前限 RedHat 系发行版并优先使用 dnf、其次 yum；安装会调用 `install -y nginx`，Host Hive 不会主动启用或启动服务。Agent 安装任务仅支持固定操作 `nginx.install`，Agent 应以 root 运行；操作不接收任意命令或脚本。Server 到 Agent 的高权限操作能力意味着应保护管理员账户、限制 API 网络暴露并使用 HTTPS。编译和 Docker 安装暂不可用。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。终端连接默认只允许 HTTPS/WSS；仅在显式设置 `allow_insecure_agent_connections: true` 或使用 `--allow-insecure-agent-connections` 时允许开发环境 HTTP/WS，并在启动时告警。终端限制为每节点一个活动会话，单次最长 30 分钟、空闲 10 分钟，消息上限 64 KiB；关闭凭证、停用节点、Agent 断开或 Server 重启都会结束会话。终端不记录命令审计，仅记录所有者、节点、用户、时间、结束原因、字节计数和 PTY 尺寸。
 
 ## 数据采集
 
-服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口推荐仅通过 HTTPS 暴露；Agent 也允许使用 HTTP 连接，但启动时会输出未加密连接警告，注册 token 和节点凭证可能被窃听。注册凭据有效期为 60 至 86400 秒，单次凭据只能使用一次，批量凭据可重复注册直至过期或撤销。节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 agent 节点标记为离线。此阶段没有 server 到 agent 的连接或远程命令执行能力。
+服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口推荐仅通过 HTTPS 暴露；现有 HTTP 注册、心跳和固定任务轮询保持不变，HTTP 会输出未加密连接警告，注册 token 和节点凭证可能被窃听。终端使用 Agent 主动建立的独立 WebSocket，不替代这些 HTTP 接口。注册凭据有效期为 60 至 86400 秒，单次凭据只能使用一次，批量凭据可重复注册直至过期或撤销。节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 Agent 节点标记为离线。
+
+## Agent 终端安全与限制
+
+终端仅支持 Agent 节点；本机终端未开放。Agent 必须以 root 运行才会声明固定的 `root` 用户，Server 和 Agent 均验证用户 ID，浏览器不能自由指定系统用户名。每节点只保留一条 Agent 连接和一个终端会话，每管理员最多两个会话；连接被替换时会关闭旧会话。会话最长 30 分钟，10 分钟无输入结束，20 秒应用心跳，60 秒无消息判定断开，单消息上限 64 KiB。输出超过每秒 1 MiB 时结束会话，不将内容写入日志或数据库。浏览器仅持有管理员 Cookie，不接收 Agent 地址或凭据。
+
+生产环境应由 HTTPS 反向代理终止 TLS 并支持 WebSocket Upgrade。当前终端只信任来自回环代理的 `X-Forwarded-Proto: https`；代理必须覆盖该头、保留原始 Host，Server 上游监听端口必须保持私有。跨主机代理不能直接使用该头绕过 TLS 要求。仅在隔离开发环境显式开启 `allow_insecure_agent_connections` 才允许浏览器及 Agent 使用 WS。不要启用终端输入输出的代理抓包或请求体日志。异常重启时，下次 Server 启动会将遗留 running 元数据标记为 `server_restarted`；未正常结束前的字节计数可能不完整。
 
 ## Agent 部署
 
