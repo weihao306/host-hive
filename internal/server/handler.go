@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -118,78 +119,33 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 }
 
 func registerStaticRoutes(r *gin.Engine, s *Server) error {
-	staticFS, err := fs.Sub(webFiles, "web/static")
+	// 前端由 Svelte 构建为单个 index.html 和带 hash 的静态资源；
+	// 所有页面路径统一返回 index.html，由浏览器端根据路径选择页面。
+	assetsFS, err := fs.Sub(webFiles, "web/assets")
 	if err != nil {
 		return err
 	}
-	overviewHTML, err := webFiles.ReadFile("web/overview.html")
+	indexHTML, err := webFiles.ReadFile("web/index.html")
 	if err != nil {
 		return err
 	}
-	nodesHTML, err := webFiles.ReadFile("web/nodes.html")
-	if err != nil {
-		return err
-	}
-	nodeDetailHTML, err := webFiles.ReadFile("web/node-detail.html")
-	if err != nil {
-		return err
-	}
-	websitesHTML, err := webFiles.ReadFile("web/websites.html")
-	if err != nil {
-		return err
-	}
-	loginHTML, err := webFiles.ReadFile("web/login.html")
-	if err != nil {
-		return err
-	}
-	settingsHTML, err := webFiles.ReadFile("web/settings.html")
-	if err != nil {
-		return err
-	}
-	taskLogsHTML, err := webFiles.ReadFile("web/task-logs.html")
-	if err != nil {
-		return err
-	}
-	if err := fs.WalkDir(staticFS, ".", func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || path == "theme.css" {
-			return nil
-		}
-		r.GET("/static/"+path, func(c *gin.Context) {
-			if !s.validRequestSession(c) {
-				c.AbortWithStatus(http.StatusUnauthorized)
-				return
-			}
-			c.FileFromFS(path, http.FS(staticFS))
-		})
-		return nil
-	}); err != nil {
-		return err
-	}
-	// 登录页也需要主题样式，因此该文件不要求会话。
-	r.GET("/static/theme.css", func(c *gin.Context) { c.FileFromFS("theme.css", http.FS(staticFS)) })
-
-	r.GET("/login", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", loginHTML) })
-	r.GET("/settings", s.requirePageAuth(), func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", settingsHTML) })
-	r.GET("/", s.requirePageAuth(), func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", overviewHTML)
+	// 登录页也需要加载前端资源，因此 /assets 不要求会话；其中只包含前端构建产物。
+	r.GET("/assets/*filepath", func(c *gin.Context) {
+		c.FileFromFS(strings.TrimPrefix(c.Param("filepath"), "/"), http.FS(assetsFS))
 	})
+
+	page := func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
+	}
+	r.GET("/login", page)
+	r.GET("/", s.requirePageAuth(), page)
+	r.GET("/settings", s.requirePageAuth(), page)
+	r.GET("/nodes", s.requirePageAuth(), page)
+	r.GET("/nodes/:id", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/websites", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/tasks", s.requirePageAuth(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
-	})
-	r.GET("/nodes", s.requirePageAuth(), func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", nodesHTML)
-	})
-	r.GET("/nodes/:id", s.requirePageAuth(), func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", nodeDetailHTML)
-	})
-	r.GET("/nodes/:id/websites", s.requirePageAuth(), func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", websitesHTML)
-	})
-	r.GET("/nodes/:id/tasks", s.requirePageAuth(), func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/html; charset=utf-8", taskLogsHTML)
 	})
 	return nil
 }

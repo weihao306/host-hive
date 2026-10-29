@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#142a29" />
+    <title>Host Hive</title>
+    <script>
+      // 首帧前应用主题，避免明暗闪烁；协议与 src/lib/stores/theme.ts 保持一致。
+      (() => {
+        try {
+          const stored = localStorage.getItem("host-hive-theme");
+          const preference =
+            stored === "light" || stored === "dark" || stored === "system"
+              ? stored
+              : "system";
+          const resolved =
+            preference === "system"
+              ? window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : preference;
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+        } catch {
+          // 忽略初始化失败，Svelte 启动后会再次应用主题。
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-Dtk-XpCn.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-B4Kzl23_.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

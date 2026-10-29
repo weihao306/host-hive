@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -111,28 +112,37 @@ func TestUnauthenticatedRequestsAreRejected(t *testing.T) {
 	if login.Code != http.StatusOK {
 		t.Fatalf("login page status = %d", login.Code)
 	}
-	for _, expected := range []string{"登录控制台", "用户名", "请输入登录密码", "password-toggle", "role=\"alert\"", "SERVER MANAGEMENT"} {
-		if !strings.Contains(login.Body.String(), expected) {
-			t.Errorf("login page missing %q", expected)
-		}
+	// 页面入口统一是 Svelte 应用的 shell，具体页面由浏览器端按路径渲染。
+	if body := login.Body.String(); !strings.Contains(body, `id="app"`) {
+		t.Error("login page should contain the Svelte app mount point")
 	}
 }
 
-func TestAuthenticatedBusinessAssetsOnly(t *testing.T) {
+// TestBundledAssetsAreServed 确认嵌入的 Vite 构建产物可访问，且不需要会话（登录页同样依赖这些资源）。
+func TestBundledAssetsAreServed(t *testing.T) {
 	router, err := newRouter(newTestServer(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/static/nodes.js", "/static/theme.css"} {
+	entries, err := fs.ReadDir(webFiles, "web/assets")
+	if err != nil {
+		t.Fatalf("read embedded assets: %v", err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("embedded assets are empty; run the frontend build first")
+	}
+	for _, entry := range entries {
+		path := "/assets/" + entry.Name()
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
-		want := http.StatusUnauthorized
-		if path == "/static/theme.css" {
-			want = http.StatusOK
+		if response.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want %d", path, response.Code, http.StatusOK)
 		}
-		if response.Code != want {
-			t.Errorf("GET %s = %d, want %d", path, response.Code, want)
-		}
+	}
+	missing := httptest.NewRecorder()
+	router.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/assets/not-present.js", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Errorf("GET /assets/not-present.js = %d, want 404", missing.Code)
 	}
 }
 
@@ -155,6 +165,8 @@ func TestWebPagesAreServed(t *testing.T) {
 		{name: "nodes", path: "/nodes"},
 		{name: "node detail", path: "/nodes/local"},
 		{name: "node websites", path: "/nodes/local/websites"},
+		{name: "node tasks", path: "/nodes/local/tasks"},
+		{name: "settings", path: "/settings"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,34 +177,20 @@ func TestWebPagesAreServed(t *testing.T) {
 			if contentType := response.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
 				t.Fatalf("content type = %q, want text/html", contentType)
 			}
+			// 所有页面路径统一返回 Svelte 应用 shell，浏览器端按路径渲染对应页面。
+			if body := response.Body.String(); !strings.Contains(body, `id="app"`) {
+				t.Errorf("%s should contain the Svelte app mount point", tt.path)
+			}
 		})
 	}
 
-	response := serveGet(t, router, "/nodes/local")
-	if !strings.Contains(response.Body.String(), `id="websites-nav"`) {
-		t.Fatal("node detail should contain website navigation")
-	}
-
-	websites := serveGet(t, router, "/nodes/local/websites").Body.String()
-	for _, item := range []string{"概览", "网站", "数据库", "文件", "监控", "计划任务", "安全", "管理员", "包管理器安装", "添加网站", "域名", "URL 地址", "发送主机", "URL Rewrite"} {
-		if !strings.Contains(websites, item) {
-			t.Errorf("website page sidebar should contain %q", item)
-		}
-	}
-	for _, path := range []string{"/settings", "/nodes"} {
-		body := serveGet(t, router, path).Body.String()
-		if !strings.Contains(body, `href="/settings"`) {
-			t.Errorf("%s page should include the settings navigation entry", path)
-		}
-		if !strings.Contains(body, `id="logout-button"`) {
-			t.Errorf("%s page should include the account menu trigger", path)
-		}
-	}
-
-	for _, path := range []string{"/", "/nodes", "/nodes/local", "/nodes/local/websites", "/settings"} {
-		body := serveGet(t, router, path).Body.String()
-		if count := strings.Count(body, `src="/static/account.js"`); count != 1 {
-			t.Errorf("%s includes account.js %d times, want 1", path, count)
+	// 未登录访问受保护页面时仍重定向到登录页。
+	for _, tt := range tests {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tt.path, nil))
+		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/login" {
+			t.Errorf("%s without session = %d location %q, want 303 /login",
+				tt.path, response.Code, response.Header().Get("Location"))
 		}
 	}
 }
