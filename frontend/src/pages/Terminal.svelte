@@ -100,7 +100,9 @@
         <label class="user-select"><span>运行用户</span><select bind:value={userID} disabled={busy || connected || users.length === 0}>{#each users as user}<option value={user.id}>{user.name}</option>{/each}</select></label>
         <button class="secondary" onclick={toggleFullscreen} title="切换全屏">⛶ <span>全屏</span></button>
         <button class="disconnect" onclick={disconnect} disabled={!connected && !busy}>× <span>断开连接</span></button>
-        <button class="connect" onclick={connect} disabled={!confirmed || !userID || busy || connected}>{busy ? "连接中…" : connected ? "已连接" : "连接终端"}</button>
+        <span class="tooltip-anchor" data-tooltip={connected ? "当前已有活动终端会话" : busy ? "正在建立终端连接" : !userID ? "暂无可用运行用户，无法连接" : !confirmed ? "请先勾选下方确认框，确认后才能连接终端" : undefined}>
+          <button class="connect" onclick={connect} disabled={!confirmed || !userID || busy || connected}>{busy ? "连接中…" : connected ? "已连接" : "连接终端"}</button>
+        </span>
       </div>
     </section>
     {#if error}<p role="alert" class="error-message">{error}</p>{/if}
@@ -111,7 +113,7 @@
     </section>
     <div class="command-row">
       <span class="command-symbol">$</span>
-      <label class="confirm"><input type="checkbox" bind:checked={confirmed} disabled={busy || connected} /><span>我已了解并确认以 <b>{users.find((user) => user.id === userID)?.name ?? "所选用户"}</b> 权限执行命令</span></label>
+      <label class="confirm" title="勾选后才能连接终端；root 用户拥有节点完整系统权限"><input type="checkbox" bind:checked={confirmed} disabled={busy || connected} /><span>我已了解并确认以 <b>{users.find((user) => user.id === userID)?.name ?? "所选用户"}</b> 权限执行命令</span></label>
       <button class="send" onclick={() => terminal.focus()} disabled={!connected} title="聚焦终端">聚焦终端 <kbd>↵</kbd></button>
     </div>
     <section class="security-row">
@@ -138,6 +140,9 @@
   .user-select { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
   select, .controls button { height: 36px; padding: 0 12px; border: 1px solid #e1ebe7; border-radius: 8px; background: #f8faf9; color: #526662; font: inherit; font-size: 11px; }
   .controls button { cursor: pointer; }
+  .tooltip-anchor { position: relative; display: inline-flex; }
+  .tooltip-anchor[data-tooltip]::after { content: attr(data-tooltip); position: absolute; z-index: 4; right: 0; top: calc(100% + 8px); width: max-content; max-width: 260px; padding: 7px 9px; border: 1px solid #36504b; border-radius: 6px; background: #1c3531; color: #e9f4f1; box-shadow: 0 5px 14px #183a3626; font-size: 10px; line-height: 1.4; opacity: 0; pointer-events: none; transform: translateY(-3px); transition: opacity .15s ease, transform .15s ease; }
+  .tooltip-anchor[data-tooltip]:hover::after, .tooltip-anchor[data-tooltip]:focus-within::after { opacity: 1; transform: translateY(0); }
   .controls .connect { background: #173e37; border-color: #173e37; color: #f4fffc; font-weight: 600; }
   .controls .disconnect { background: white; border-color: #eadada; color: #a85b55; }
   .controls button:disabled, .send:disabled { opacity: .45; cursor: not-allowed; }
