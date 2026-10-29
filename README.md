@@ -15,9 +15,16 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 ## 环境要求
 
 - Go 1.25 或更新版本。
+- 修改前端时需要 Node.js 22.12 或更新版本及 npm 9 或更新版本；仅运行或打包 Go 程序不需要 Node.js。
 - Linux。主机指标采集依赖 `/proc`、`/etc/os-release` 和 Linux `statfs`；当前没有非 Linux 实现。
 
 ## 运行
+
+页面由 Svelte 构建产物提供，Go 通过 `embed.FS` 嵌入 `internal/server/web` 中的 `index.html` 和 `assets/`。仓库已提交一份构建结果，可直接运行；修改前端后需先重新构建（见下文「开发与测试」）：
+
+```bash
+make frontend   # 需要 Node.js；未修改前端时可跳过
+```
 
 在项目根目录执行：
 
@@ -82,7 +89,7 @@ make rpm SAVE_IMAGE=1
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 
-页面资源嵌入 Go 程序，无需单独部署前端静态文件。
+页面资源（Svelte 构建产物）嵌入 Go 程序，无需单独部署前端静态文件；静态构建资源位于 `/assets/*`，页面路径统一返回同一个应用入口，由浏览器端按路径渲染。
 
 ## HTTP API
 
@@ -151,6 +158,16 @@ Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（�
 ```bash
 go test ./...
 ```
+
+前端源码位于 `frontend/`，使用 Svelte + Vite + TypeScript。常用命令：
+
+```bash
+make frontend        # 安装依赖、构建并复制产物到 internal/server/web
+make frontend-check  # 安装依赖并运行 svelte-check
+cd frontend && npm run dev    # Vite 开发服务器，仅用于本地开发预览
+```
+
+Vite 开发服务器只用于开发，不用于生产部署；生产环境仍只需要一个 Go 二进制。容器化构建（`Dockerfile.build`）会先在 Node.js 阶段构建 Svelte 前端，再编译 Go；Node.js 和前端源码不进入最终产物。
 
 Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md)、[网站反向代理管理](docs/verification/website-proxy.md) 和 [Agent 接入](docs/verification/agent.md)。构建包可使用 Docker，也可用 `CONTAINER_ENGINE=nerdctl`；这些工具仅为开发打包依赖，不进入应用运行依赖。
 

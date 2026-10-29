@@ -35,14 +35,15 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 cmd/main.go                         程序入口
 cmd/command/                        Cobra 命令定义
 internal/server/                    Gin 路由、处理器和嵌入式 Web 页面
-internal/server/web/                HTML、CSS、JavaScript 静态资源
+internal/server/web/                Svelte 构建产物（index.html 和 assets/）
+frontend/                           Svelte + Vite + TypeScript 前端源码
 internal/storage/                   GORM SQLite 存储和数据库模型
 internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
 data/host-hive.db                   默认 SQLite 数据库
 ```
 
-主要依赖：Go 1.25、Gin、Cobra、GORM 和 SQLite。模块名为 `host-hive`。
+主要依赖：Go 1.25、Gin、Cobra、GORM 和 SQLite。模块名为 `host-hive`。前端在 `frontend/` 使用 Svelte 5、Vite 和 TypeScript 开发，构建产物复制到 `internal/server/web/` 后由 Go 通过 `embed.FS` 嵌入；Node.js 仅用于构建，不是运行时依赖。修改前端后执行 `make frontend` 重新构建并复制产物，再运行 `go test ./...` 和 `go build ./cmd` 验证嵌入结果。
 
 ## 运行与验证
 
