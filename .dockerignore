@@ -8,3 +8,7 @@
 data
 dist
 tmp
+frontend/node_modules
+frontend/dist
+internal/server/web/assets
+internal/server/web/index.html

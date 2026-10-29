@@ -1,4 +1,13 @@
 # Build and package Host Hive without depending on the host toolchain.
+# 前端只参与构建，Node.js 不进入最终产物。
+FROM node:22.22.1-alpine AS frontend-builder
+
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run check && npm run build
+
 FROM golang:1.25-alpine AS builder
 
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cernet.edu.cn/g' /etc/apk/repositories \
@@ -6,6 +15,9 @@ RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cernet.edu.cn/g' /etc/apk/repositor
 
 WORKDIR /src
 COPY . .
+# .dockerignore 排除了本地构建产物，嵌入的页面资源统一来自前端构建阶段。
+COPY --from=frontend-builder /src/frontend/dist/index.html ./internal/server/web/index.html
+COPY --from=frontend-builder /src/frontend/dist/assets ./internal/server/web/assets
 
 ARG VERSION=dev
 ARG RPM_VERSION=dev

@@ -11,7 +11,18 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 ARTIFACT_CONTAINER ?= host-hive-artifact
 
-.PHONY: build-image binary rpm package clean
+.PHONY: build-image binary rpm package clean frontend frontend-check
+
+# 前端构建产物复制到 internal/server/web，供 Go 通过 embed.FS 嵌入。
+frontend:
+	cd frontend && npm ci
+	cd frontend && npm run build
+	rm -rf internal/server/web/assets
+	cp -r frontend/dist/index.html frontend/dist/assets internal/server/web/
+
+frontend-check:
+	cd frontend && npm ci
+	cd frontend && npm run check
 
 build-image:
 	@set -eu; for platform in $(PLATFORMS); do \
