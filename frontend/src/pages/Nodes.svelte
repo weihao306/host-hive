@@ -20,6 +20,7 @@
   import PageHeading from "../lib/components/layout/PageHeading.svelte";
 
   const REFRESH_INTERVAL = 10_000;
+  const ENROLLMENT_PREVIEW_LIMIT = 5;
 
   type Filter = "all" | "online" | "offline" | "local";
 
@@ -44,6 +45,7 @@
 
   let modalOpen = $state(false);
   let enrollments = $state<AgentEnrollment[] | null>(null);
+  let showAllEnrollments = $state(false);
   let enrollmentMode = $state<"single" | "batch">("single");
   let enrollmentTtl = $state("3600");
   let requireApproval = $state(true);
@@ -114,6 +116,13 @@
     offline: padded(nodes.length - onlineCount),
     local: padded(localCount),
   });
+
+  const visibleEnrollments = $derived(
+    enrollments?.slice(
+      0,
+      showAllEnrollments ? enrollments.length : ENROLLMENT_PREVIEW_LIMIT,
+    ) ?? [],
+  );
 
   async function loadNodes() {
     // 手动操作和定时刷新可能重叠，加载中直接跳过。
@@ -194,6 +203,7 @@
     enrollmentResult = null;
     enrollmentError = "";
     copied = false;
+    showAllEnrollments = false;
     modalOpen = true;
     void loadEnrollments();
   }
@@ -571,14 +581,31 @@
             </div>
           {/if}
           <section class="enrollment-list">
-            <h3>注册凭据</h3>
-            <div>
+            <div class="enrollment-list-header">
+              <h3>
+                注册凭据{#if enrollments !== null}
+                  · {enrollments.length}{/if}
+              </h3>
+              {#if enrollments && enrollments.length > ENROLLMENT_PREVIEW_LIMIT}
+                <button
+                  class="show-enrollments"
+                  type="button"
+                  aria-expanded={showAllEnrollments}
+                  aria-controls="enrollment-rows"
+                  onclick={() => (showAllEnrollments = !showAllEnrollments)}
+                  >{showAllEnrollments
+                    ? "收起"
+                    : `查看全部 ${enrollments.length} 条`}</button
+                >
+              {/if}
+            </div>
+            <div id="enrollment-rows">
               {#if enrollments === null}
                 <p class="loading">加载中…</p>
               {:else if enrollments.length === 0}
                 <p class="loading">暂无注册凭据</p>
               {:else}
-                {#each enrollments as row (row.id)}
+                {#each visibleEnrollments as row (row.id)}
                   <article class="enrollment-row">
                     <span>
                       <b>{row.mode === "batch" ? "批量接入" : "单次接入"}</b>
@@ -1170,8 +1197,27 @@
   }
 
   .enrollment-list h3 {
-    margin: 0 0 8px;
+    margin: 0;
     font-size: 14px;
+  }
+
+  .enrollment-list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+
+  .show-enrollments {
+    border: 0;
+    padding: 4px 0;
+    background: transparent;
+    color: #228365;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    white-space: nowrap;
   }
 
   .enrollment-row {
@@ -1289,6 +1335,10 @@
   :global(html[data-theme="dark"]) .enrollment-list,
   :global(html[data-theme="dark"]) .enrollment-row {
     border-color: #2c3a36;
+  }
+
+  :global(html[data-theme="dark"]) .show-enrollments {
+    color: #8ee2c4;
   }
 
   :global(html[data-theme="dark"]) .pending-actions button + button,

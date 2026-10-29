@@ -360,6 +360,9 @@
 
   .sidebar-bottom {
     margin-top: auto;
+    display: block;
+    padding: 0;
+    border-top: 0;
   }
 
   .back-link {
