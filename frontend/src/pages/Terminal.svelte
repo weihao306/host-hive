@@ -18,7 +18,10 @@
   let error = $state("");
   let connected = $state(false);
   let busy = $state(false);
+  let startedAt = $state<number | null>(null);
+  let elapsed = $state("00:00");
   let container: HTMLDivElement;
+  let terminalPanel: HTMLElement;
   let terminal: Terminal;
   let fit: FitAddon;
   let socket: WebSocket | null = null;
@@ -31,20 +34,33 @@
       node = await getNode(id, signal);
       if (node.connection_type !== "agent") throw new Error("当前仅支持 Agent 节点终端，本机终端尚未开放。");
       const result = await apiFetch<{ users: { id: string; name: string }[] }>(`/api/nodes/${encodeURIComponent(id)}/terminal/users`, { signal });
-      users = result.users; userID = users[0]?.id ?? "";
+      users = result.users;
+      userID = users[0]?.id ?? "";
       error = users.length ? "" : "Agent 未提供可用用户，请确认 Agent 以 root 运行。";
-    } catch (e) { if (!signal?.aborted) error = e instanceof Error ? e.message : "无法获取终端用户"; }
+    } catch (e) {
+      if (!signal?.aborted) error = e instanceof Error ? e.message : "无法获取终端用户";
+    }
   }
   onMount(() => {
     const controller = new AbortController();
-    terminal = new Terminal({ cursorBlink: true, scrollback: 2000, fontSize: 14, theme: { background: "#111827" } });
-    fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(container); fit.fit();
+    terminal = new Terminal({ cursorBlink: true, scrollback: 2000, fontSize: 13, fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", monospace', theme: { background: "#172624", foreground: "#c9d9d4", cursor: "#7be0bd", green: "#7be0bd" } });
+    fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(container);
+    fit.fit();
     const data = terminal.onData((value) => { if (connected) send({ type: "input", data: value }); });
     const resize = terminal.onResize(({ cols, rows }) => { if (connected) send({ type: "resize", columns: cols, rows }); });
-    const observer = new ResizeObserver(() => fit.fit()); observer.observe(container);
+    const observer = new ResizeObserver(() => fit.fit());
+    observer.observe(container);
     const heartbeat = setInterval(() => send({ type: "ping" }), 20_000);
+    const clock = setInterval(() => {
+      if (startedAt !== null) {
+        const seconds = Math.floor((Date.now() - startedAt) / 1000);
+        elapsed = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+      }
+    }, 1000);
     void refreshUsers(controller.signal);
-    return () => { controller.abort(); clearInterval(heartbeat); observer.disconnect(); data.dispose(); resize.dispose(); socket?.close(); terminal.dispose(); };
+    return () => { controller.abort(); clearInterval(heartbeat); clearInterval(clock); observer.disconnect(); data.dispose(); resize.dispose(); socket?.close(); terminal.dispose(); };
   });
   function connect() {
     if (!confirmed || !userID || busy || connected) return;
@@ -56,43 +72,110 @@
     ws.onmessage = (event) => {
       try {
         const m = JSON.parse(event.data);
-        if (m.type === "opened") { connected = true; busy = false; status = "已连接"; terminal.focus(); }
+        if (m.type === "opened") { connected = true; busy = false; startedAt = Date.now(); status = "已连接"; terminal.focus(); }
         else if (m.type === "output") terminal.write(Uint8Array.from(atob(m.data), (value) => value.charCodeAt(0)));
         else if (m.type === "error") error = m.reason;
         else if (m.type === "exit") { status = `会话已结束：${m.reason}`; ws.close(); }
       } catch { error = "终端消息格式无效"; ws.close(); }
     };
     ws.onerror = () => { error = "终端连接失败，请检查登录状态、HTTPS 配置和 Agent 连接。"; };
-    ws.onclose = () => { connected = false; busy = false; confirmed = false; if (socket === ws) socket = null; if (status === "已连接" || status === "正在连接") status = "连接已断开"; };
+    ws.onclose = () => { connected = false; busy = false; confirmed = false; startedAt = null; if (socket === ws) socket = null; if (status === "已连接" || status === "正在连接") status = "连接已断开"; };
   }
-  function disconnect() { send({ type: "close" }); socket?.close(); }
+  function disconnect() { send({ type: "close" }); socket?.close(); startedAt = null; }
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await terminalPanel.requestFullscreen();
+    requestAnimationFrame(() => fit.fit());
+  }
 </script>
 
 <NodeShell nodeId={id} active="terminal" nodeName={node?.name ?? "节点"} statusLabel={node?.status ?? "未知"} online={node?.status === "online"} address={node?.ip ?? "—"}>
   <section class="terminal-page">
-    <header><div><p>AGENT TERMINAL</p><h1>终端</h1></div><span role="status">{status}</span></header>
-    <p class="warning">root 会话具有完整系统权限，可修改或删除节点上的所有数据。终端输入输出不持久化，仅记录会话元数据；这不是命令审计。</p>
-    <div class="controls">
-      <label>用户 <select bind:value={userID} disabled={busy || connected}>{#each users as user}<option value={user.id}>{user.name}</option>{/each}</select></label>
-      <label><input type="checkbox" bind:checked={confirmed} disabled={busy || connected} />我确认以 root 权限操作此节点</label>
-      <button onclick={connect} disabled={!confirmed || !userID || busy || connected}>连接</button>
-      <button onclick={disconnect} disabled={!connected && !busy}>断开</button>
-      <button onclick={() => refreshUsers()} disabled={connected || busy}>刷新用户</button>
+    <div class="page-heading">
+      <div><p class="eyebrow">NODE PANEL <span>/</span> AGENT TERMINAL</p><h1>终端</h1><p class="subtitle">通过安全 WebSocket 连接 Agent 节点并执行交互式命令</p></div>
     </div>
-    {#if error}<p role="alert" class="warning">{error}</p>{/if}
-    <div class="terminal" bind:this={container}></div>
-    <p class="notice">每节点 1 个会话，每管理员 2 个会话；最长 30 分钟，10 分钟无输入自动结束。支持键盘输入、Ctrl+C、粘贴及窗口尺寸同步。</p>
+    <section class="session-bar" aria-label="终端会话控制">
+      <div class="session-info"><i class:offline={!connected && !busy}></i><div><strong>Agent 终端会话 · {node?.name ?? "节点"}</strong><small>{status}　·　{#if connected}{users.find((user) => user.id === userID)?.name ?? userID}　·　已连接 {elapsed}{:else}未建立连接{/if}</small></div></div>
+      <div class="controls">
+        <label class="user-select"><span>运行用户</span><select bind:value={userID} disabled={busy || connected || users.length === 0}>{#each users as user}<option value={user.id}>{user.name}</option>{/each}</select></label>
+        <button class="secondary" onclick={toggleFullscreen} title="切换全屏">⛶ <span>全屏</span></button>
+        <button class="disconnect" onclick={disconnect} disabled={!connected && !busy}>× <span>断开连接</span></button>
+        <button class="connect" onclick={connect} disabled={!confirmed || !userID || busy || connected}>{busy ? "连接中…" : connected ? "已连接" : "连接终端"}</button>
+      </div>
+    </section>
+    {#if error}<p role="alert" class="error-message">{error}</p>{/if}
+    <section class="terminal-frame" bind:this={terminalPanel} aria-label="终端">
+      <div class="terminal-toolbar"><span class="prompt-mark">›_</span><span class="traffic"><i></i><i></i><i></i></span><span class="terminal-label">AGENT · PTY · UTF-8</span><span class="live-state"><i class:offline={!connected}></i>{connected ? "实时连接" : "未连接"}</span></div>
+      <div class="terminal" bind:this={container}></div>
+      {#if !connected && !busy}<div class="terminal-overlay"><p>终端尚未连接</p><span>确认运行用户及操作权限后连接 Agent</span></div>{/if}
+    </section>
+    <div class="command-row">
+      <span class="command-symbol">$</span>
+      <label class="confirm"><input type="checkbox" bind:checked={confirmed} disabled={busy || connected} /><span>我已了解并确认以 <b>{users.find((user) => user.id === userID)?.name ?? "所选用户"}</b> 权限执行命令</span></label>
+      <button class="send" onclick={() => terminal.focus()} disabled={!connected} title="聚焦终端">聚焦终端 <kbd>↵</kbd></button>
+    </div>
+    <section class="security-row">
+      <div><h2>会话安全</h2><p>Agent 仅声明固定用户；终端内容不保存，也不构成命令审计。root 用户拥有节点完整系统权限。</p><button class="refresh-users" onclick={() => refreshUsers()} disabled={connected || busy}>↻ 刷新可用用户</button></div>
+      <aside><b>连接与保留限制</b><span>每节点 1 个活动会话 · 最长 30 分钟 · 空闲 10 分钟自动结束</span><span>断开连接或刷新页面后，终端内容将清除</span></aside>
+    </section>
+    <footer class="page-footer"><span>Host Hive · 节点控制台 · 终端</span><span class="footer-note">终端仅对已认证管理员开放</span></footer>
   </section>
 </NodeShell>
 
 <style>
   .terminal-page { max-width: 1200px; margin: 0 auto; }
-  header, .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  header { justify-content: space-between; } h1 { margin: 0; }
-  header p, .notice { color: var(--muted); font-size: 12px; }
-  .warning { padding: 12px; border: 1px solid #b7791f; color: var(--text); }
-  label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-  button, select { padding: 8px 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); }
-  button:disabled { opacity: .45; }
-  .terminal { height: min(65vh, 700px); min-height: 320px; padding: 12px; background: #111827; margin-top: 16px; overflow: hidden; }
+  .page-heading { margin-bottom: 22px; }
+  .page-heading h1 { margin: 0; font-size: 25px; }
+  .page-heading .subtitle { margin-top: 7px; }
+  .session-bar { min-height: 76px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px #183a3608; }
+  .session-info { min-width: 180px; display: flex; align-items: center; gap: 13px; }
+  .session-info > i, .live-state i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #27b98f; }
+  .session-info > i.offline, .live-state i.offline { background: #9aa8a4; }
+  .session-info strong, .session-info small { display: block; }
+  .session-info strong { font-size: 13px; }
+  .session-info small { margin-top: 6px; color: var(--muted); font-size: 11px; }
+  .controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .user-select { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+  select, .controls button { height: 36px; padding: 0 12px; border: 1px solid #e1ebe7; border-radius: 8px; background: #f8faf9; color: #526662; font: inherit; font-size: 11px; }
+  .controls button { cursor: pointer; }
+  .controls .connect { background: #173e37; border-color: #173e37; color: #f4fffc; font-weight: 600; }
+  .controls .disconnect { background: white; border-color: #eadada; color: #a85b55; }
+  .controls button:disabled, .send:disabled { opacity: .45; cursor: not-allowed; }
+  .error-message { margin: 12px 0 0; padding: 10px 13px; border: 1px solid #f0d2cc; border-radius: 8px; background: #fff1ef; color: #a54c3c; font-size: 12px; }
+  .terminal-frame { position: relative; margin-top: 20px; height: clamp(360px, 52vh, 520px); overflow: hidden; border: 1px solid #253a36; border-radius: 12px; background: #172624; box-shadow: 0 5px 20px #183a360e; }
+  .terminal-toolbar { height: 44px; display: flex; align-items: center; gap: 13px; padding: 0 17px; background: #203733; color: #b9ccc6; }
+  .prompt-mark { color: #6de1be; font-family: monospace; font-size: 15px; }
+  .traffic { display: flex; gap: 7px; }
+  .traffic i { width: 9px; height: 9px; border-radius: 50%; background: #d59444; }
+  .traffic i:nth-child(2) { background: #6b7cc4; }
+  .traffic i:nth-child(3) { background: #6b9d82; }
+  .terminal-label { font-size: 10px; }
+  .live-state { margin-left: auto; display: flex; align-items: center; gap: 7px; color: #93aca3; font-size: 10px; }
+  .live-state i { width: 6px; height: 6px; }
+  .terminal { height: calc(100% - 44px); padding: 18px; overflow: hidden; background: #172624; }
+  .terminal :global(.xterm) { height: 100%; }
+  .terminal-overlay { position: absolute; inset: 44px 0 0; display: grid; align-content: center; justify-items: center; gap: 5px; background: #172624e8; pointer-events: none; }
+  .terminal-overlay p { margin: 0; color: #d4e4de; font-size: 14px; font-weight: 600; }
+  .terminal-overlay span { color: #91aaa1; font-size: 11px; }
+  .command-row { min-height: 54px; margin-top: 14px; padding: 8px 12px 8px 18px; display: flex; align-items: center; gap: 12px; border: 1px solid #dde9e4; border-radius: 9px; background: var(--panel, #fff); }
+  .command-symbol { color: #3f6e63; font: 13px monospace; }
+  .confirm { min-width: 0; display: flex; align-items: center; gap: 8px; color: #71817d; font-size: 11px; }
+  .confirm input { accent-color: #239d7b; }
+  .confirm b { color: #9d5e3c; }
+  .send { margin-left: auto; flex: none; padding: 7px 10px; border: 0; border-radius: 7px; background: #eaf7f1; color: #228365; font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; }
+  .send kbd { margin-left: 7px; font: inherit; }
+  .security-row { margin-top: 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .security-row h2 { margin: 0 0 7px; font-size: 15px; }
+  .security-row p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+  .refresh-users { margin-top: 7px; padding: 0; border: 0; background: none; color: #27856c; font: inherit; font-size: 10px; cursor: pointer; }
+  .refresh-users:disabled { opacity: .5; }
+  .security-row aside { min-width: 260px; padding: 12px 15px; display: grid; gap: 6px; border: 1px solid #f1e2c7; border-radius: 9px; background: #fff8ec; color: #8e692f; font-size: 10px; }
+  .security-row aside span { color: #a9782e; }
+  .page-footer { margin-top: 30px; display: flex; justify-content: space-between; color: #9baaa6; font-size: 10px; }
+  .terminal-frame:fullscreen { width: 100vw; height: 100vh; border-radius: 0; }
+  :global(html[data-theme="dark"]) .session-bar, :global(html[data-theme="dark"]) .command-row { background: #1a2522; }
+  :global(html[data-theme="dark"]) select, :global(html[data-theme="dark"]) .controls .disconnect, :global(html[data-theme="dark"]) .controls .secondary { background: #202d29; border-color: #364640; color: #d1ded9; }
+  :global(html[data-theme="dark"]) .security-row aside { background: #302a1e; border-color: #50432b; }
+  @media (max-width: 900px) { .session-bar { align-items: flex-start; flex-direction: column; } .controls { width: 100%; justify-content: flex-start; } }
+  @media (max-width: 620px) { .terminal-page { min-width: 0; } .controls { display: grid; grid-template-columns: 1fr 1fr; } .user-select { grid-column: 1 / -1; } .user-select select { flex: 1; } .terminal-frame { height: 52vh; min-height: 300px; } .security-row { align-items: stretch; flex-direction: column; } .security-row aside { min-width: 0; } .command-row { align-items: flex-start; flex-wrap: wrap; } .confirm { flex: 1; line-height: 1.5; } .send { margin-left: auto; } .page-footer { gap: 12px; } }
 </style>
