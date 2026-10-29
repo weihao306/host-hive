@@ -10,13 +10,15 @@ export async function listTasks(
   });
 }
 
+// offset 传入已读取的日志长度，服务端只返回新增部分，用于任务日志的增量轮询。
 export async function getTask(
   nodeId: string,
   taskId: string,
+  offset = 0,
   signal?: AbortSignal,
 ): Promise<Task> {
   return apiFetch<Task>(
-    `/api/nodes/${encodeURIComponent(nodeId)}/tasks/${encodeURIComponent(taskId)}`,
+    `/api/nodes/${encodeURIComponent(nodeId)}/tasks/${encodeURIComponent(taskId)}?offset=${offset}`,
     { signal },
   );
 }

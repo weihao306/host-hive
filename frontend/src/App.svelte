@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { initTheme } from "./lib/stores/theme";
-  import AppShell from "./lib/components/layout/AppShell.svelte";
-  import PendingPage from "./pages/PendingPage.svelte";
   import Login from "./pages/Login.svelte";
   import Settings from "./pages/Settings.svelte";
   import Overview from "./pages/Overview.svelte";
   import Nodes from "./pages/Nodes.svelte";
   import NodeDetail from "./pages/NodeDetail.svelte";
+  import Websites from "./pages/Websites.svelte";
+  import TaskLogs from "./pages/TaskLogs.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -66,27 +66,9 @@
 {:else if route.name === "node"}
   <NodeDetail nodeId={route.nodeId} />
 {:else if route.name === "websites"}
-  <AppShell
-    active="nodes"
-    breadcrumb={[
-      { label: "节点列表", href: "/nodes" },
-      { label: route.nodeId },
-      { label: "网站" },
-    ]}
-  >
-    <PendingPage title="网站" />
-  </AppShell>
+  <Websites nodeId={route.nodeId} />
 {:else if route.name === "tasks"}
-  <AppShell
-    active="nodes"
-    breadcrumb={[
-      { label: "节点列表", href: "/nodes" },
-      { label: route.nodeId },
-      { label: "任务日志" },
-    ]}
-  >
-    <PendingPage title="任务日志" />
-  </AppShell>
+  <TaskLogs nodeId={route.nodeId} />
 {:else}
   <main style="display: grid; min-height: 100vh; place-items: center;">
     <p style="color: var(--muted); font-size: 13px;">

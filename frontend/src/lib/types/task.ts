@@ -7,7 +7,9 @@ export interface Task {
   method: string;
   status: string;
   error?: string;
+  // GetTask 按 offset 返回增量日志时，log 只包含新增内容，log_offset 为日志总长度。
   log: string;
+  log_offset?: number;
   created_at: string;
   started_at?: string;
   finished_at?: string;

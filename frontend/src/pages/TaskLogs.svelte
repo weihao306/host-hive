@@ -1,0 +1,771 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { ApiError } from "../lib/api/client";
+  import { getNode } from "../lib/api/nodes";
+  import { listTasks, getTask, failStaleTask } from "../lib/api/tasks";
+  import type { Node } from "../lib/types/node";
+  import type { Task } from "../lib/types/task";
+  import NodeShell from "../lib/components/layout/NodeShell.svelte";
+
+  let { nodeId }: { nodeId: string } = $props();
+
+  // 与旧前端一致：路径中的节点 ID 需要解码。
+  const pathNodeID = $derived(decodeURIComponent(nodeId || "local"));
+
+  const LOG_POLL_INTERVAL = 1_000;
+  // 与服务端 fail-stale 的判定一致：运行超过 10 分钟才允许手动结束。
+  const STALE_AFTER_MS = 10 * 60 * 1000;
+
+  const statusLabels: Record<string, string> = {
+    queued: "待执行",
+    running: "正在执行",
+    succeeded: "已完成",
+    failed: "执行失败",
+    expired: "已超时",
+  };
+  const resultLabels: Record<string, string> = {
+    queued: "待完成",
+    running: "进行中",
+    succeeded: "成功",
+    failed: "失败",
+    expired: "超时",
+  };
+  const typeLabels: Record<string, string> = {
+    "nginx.install": "安装 Nginx",
+    "nginx.start": "启动并启用 Nginx",
+  };
+
+  const filters: Array<{ status: string; label: string }> = [
+    { status: "", label: "全部" },
+    { status: "running", label: "运行中" },
+    { status: "succeeded", label: "成功" },
+    { status: "failed", label: "失败" },
+  ];
+
+  let node = $state<Node | null>(null);
+  let tasks = $state<Task[]>([]);
+  let loaded = $state(false);
+  let refreshing = $state(false);
+  let errorMessage = $state("");
+  let search = $state("");
+  let statusFilter = $state("");
+  let failingTaskId = $state("");
+
+  // 日志弹窗状态；logOffset 记录已读取的日志长度，轮询时只取增量。
+  let activeTask = $state<Task | null>(null);
+  let logText = $state("");
+  let logMeta = $state("");
+  let logOffset = 0;
+  let logTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const nodeName = $derived(node ? node.name || "未命名节点" : "正在读取节点…");
+  const nodeStatusLabel = $derived(
+    node ? (node.status === "online" ? "在线" : "连接异常") : "连接中",
+  );
+  const online = $derived(node === null || node.status === "online");
+  const nodeAddress = $derived(node?.hostname || "—");
+
+  const stats = $derived.by(() => ({
+    total: tasks.length,
+    succeeded: tasks.filter((task) => task.status === "succeeded").length,
+    failed: tasks.filter((task) => task.status === "failed").length,
+    running: tasks.filter(
+      (task) => task.status === "running" || task.status === "queued",
+    ).length,
+  }));
+
+  const visibleTasks = $derived.by(() => {
+    const query = search.trim().toLowerCase();
+    return tasks.filter(
+      (task) =>
+        (!statusFilter || task.status === statusFilter) &&
+        (!query || `${task.id} ${task.type}`.toLowerCase().includes(query)),
+    );
+  });
+
+  $effect(() => {
+    document.title = node
+      ? `任务日志 · ${node.name || "未命名节点"} · Host Hive`
+      : "任务日志 · Host Hive";
+  });
+
+  function pad(value: number): string {
+    return String(value).padStart(2, "0");
+  }
+
+  function formatDate(value: string | undefined): string {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleString("zh-CN", { hour12: false });
+  }
+
+  function typeLabel(task: Task): string {
+    return typeLabels[task.type] || task.type;
+  }
+
+  // 仅允许结束运行超过 10 分钟的任务，与服务端约束保持一致。
+  function isStale(task: Task): boolean {
+    if (task.status !== "running" || !task.started_at) return false;
+    const started = new Date(task.started_at).getTime();
+    return Number.isFinite(started) && Date.now() - started >= STALE_AFTER_MS;
+  }
+
+  async function load() {
+    // 手动刷新与弹窗轮询互不影响，但重复的列表加载直接跳过。
+    if (refreshing) return;
+    refreshing = true;
+    errorMessage = "";
+    try {
+      node = await getNode(pathNodeID);
+      const list = await listTasks(pathNodeID);
+      tasks = Array.isArray(list) ? list : [];
+      loaded = true;
+    } catch (error) {
+      errorMessage =
+        error instanceof ApiError
+          ? error.status === 404
+            ? "节点不存在或暂时不可用。"
+            : error.status === 0
+              ? "无法连接控制中心。请确认服务正在运行后重试。"
+              : error.message || "无法读取任务记录。"
+          : "无法读取任务记录。";
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  function clearLogTimer() {
+    if (logTimer !== null) {
+      clearTimeout(logTimer);
+      logTimer = null;
+    }
+  }
+
+  function openLog(task: Task) {
+    clearLogTimer();
+    activeTask = task;
+    logText = "";
+    logOffset = 0;
+    logMeta = `#${task.id} · ${statusLabels[task.status] || task.status}`;
+    void pollLog();
+  }
+
+  function closeLog() {
+    activeTask = null;
+    clearLogTimer();
+  }
+
+  // 增量读取任务日志；轮询失败只提示错误，不改变任务状态。
+  async function pollLog() {
+    const task = activeTask;
+    if (!task) return;
+    try {
+      const fresh = await getTask(pathNodeID, task.id, logOffset);
+      if (activeTask?.id !== task.id) return;
+      logOffset =
+        typeof fresh.log_offset === "number" ? fresh.log_offset : logOffset;
+      logText += fresh.log || "";
+      logMeta = `#${fresh.id} · ${statusLabels[fresh.status] || fresh.status}${
+        fresh.error ? ` · ${fresh.error}` : ""
+      }`;
+      activeTask = fresh;
+      if (fresh.status === "queued" || fresh.status === "running") {
+        clearLogTimer();
+        logTimer = setTimeout(() => void pollLog(), LOG_POLL_INTERVAL);
+      }
+    } catch (error) {
+      logMeta = error instanceof Error ? error.message : "无法读取任务日志";
+    }
+  }
+
+  async function failStale(task: Task) {
+    if (
+      !window.confirm(
+        "确认 Agent 已停止该任务？此操作会将任务标记为失败，之后才能重新下发。",
+      )
+    ) {
+      return;
+    }
+    failingTaskId = task.id;
+    try {
+      await failStaleTask(pathNodeID, task.id);
+      await load();
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "无法结束任务");
+    } finally {
+      failingTaskId = "";
+    }
+  }
+
+  function exportLogs() {
+    const text = tasks
+      .map((task) => `${task.id}\t${task.type}\t${task.status}`)
+      .join("\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `host-hive-${pathNodeID}-tasks.txt`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  onMount(() => {
+    void load();
+    // 组件销毁时停止日志轮询，避免离开页面后继续请求。
+    return () => clearLogTimer();
+  });
+</script>
+
+<NodeShell
+  nodeId={node?.id || pathNodeID}
+  active="tasks"
+  {nodeName}
+  statusLabel={nodeStatusLabel}
+  {online}
+  address={nodeAddress}
+  taskCount={pad(stats.total)}
+>
+  {#snippet topbarExtra()}
+    <button
+      class="refresh"
+      type="button"
+      disabled={refreshing}
+      onclick={() => void load()}
+    >
+      ↻ 刷新
+    </button>
+  {/snippet}
+
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">NODE PANEL / TASK LOGS</p>
+      <h1>任务日志</h1>
+      <p class="subtitle">查看当前节点下发任务的执行记录与输出</p>
+    </div>
+    <button
+      class="export"
+      type="button"
+      disabled={tasks.length === 0}
+      onclick={exportLogs}>⇩ 导出日志</button
+    >
+  </div>
+
+  <div class="error" role="alert" hidden={errorMessage === ""}>
+    {errorMessage}
+  </div>
+
+  <section class="stats">
+    <article>
+      <span>全部任务</span><b>{pad(stats.total)}</b><small>近 7 天</small>
+    </article>
+    <article>
+      <span>执行成功</span><b>{pad(stats.succeeded)}</b><small>成功率 —</small>
+    </article>
+    <article>
+      <span>执行失败</span><b>{pad(stats.failed)}</b><small>需要查看日志</small>
+    </article>
+    <article>
+      <span>正在执行</span><b>{pad(stats.running)}</b><small>Agent 任务</small>
+    </article>
+  </section>
+
+  <section class="toolbar">
+    <input
+      type="search"
+      placeholder="搜索任务名或任务 ID"
+      aria-label="搜索任务名或任务 ID"
+      bind:value={search}
+    />
+    <div class="filters">
+      {#each filters as filter (filter.status)}
+        <button
+          type="button"
+          class:selected={statusFilter === filter.status}
+          onclick={() => (statusFilter = filter.status)}>{filter.label}</button
+        >
+      {/each}
+    </div>
+  </section>
+
+  <section class="table-card">
+    <h2>任务记录</h2>
+    <p class="hint">点击任务可查看完整执行日志，执行中的任务会自动刷新输出</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr
+            ><th>任务名称 / ID</th><th>执行时间</th><th>结束时间</th><th
+              >结果</th
+            ><th>任务状态</th><th>任务日志</th></tr
+          >
+        </thead>
+        <tbody>
+          {#if !loaded && errorMessage === ""}
+            <tr><td colspan="6" class="empty">正在读取任务记录…</td></tr>
+          {:else if visibleTasks.length === 0}
+            <tr><td colspan="6" class="empty">没有符合条件的任务记录。</td></tr>
+          {:else}
+            {#each visibleTasks as task (task.id)}
+              <tr>
+                <td>
+                  <b>{typeLabel(task)}</b>
+                  <small>{task.type} · #{task.id.slice(0, 8)}</small>
+                </td>
+                <td>
+                  {formatDate(task.created_at)}
+                  <small>由管理员下发</small>
+                </td>
+                <td>
+                  {formatDate(task.finished_at)}
+                  <small
+                    >{task.finished_at && task.started_at
+                      ? "已完成"
+                      : statusLabels[task.status] || task.status}</small
+                  >
+                </td>
+                <td
+                  ><span class="pill {task.status}"
+                    >{resultLabels[task.status] || task.status}</span
+                  ></td
+                >
+                <td
+                  ><span class="pill {task.status}"
+                    >{statusLabels[task.status] || task.status}</span
+                  ></td
+                >
+                <td>
+                  <button
+                    class="log-link"
+                    type="button"
+                    onclick={() => openLog(task)}>查看日志 ›</button
+                  >
+                  {#if isStale(task)}
+                    <button
+                      class="fail-stale"
+                      type="button"
+                      disabled={failingTaskId === task.id}
+                      onclick={() => void failStale(task)}>结束卡住任务</button
+                    >
+                  {/if}
+                  <small>{task.error || "点击查看实时输出"}</small>
+                </td>
+              </tr>
+            {/each}
+          {/if}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    Host Hive · 节点控制台 · 任务日志
+    <em>仅展示受支持的固定任务及其执行输出。</em>
+  </footer>
+</NodeShell>
+
+{#if activeTask}
+  <div
+    class="log-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="log-title"
+  >
+    <div class="log-dialog">
+      <button
+        class="log-close"
+        type="button"
+        aria-label="关闭"
+        onclick={closeLog}>×</button
+      >
+      <h2 id="log-title">{typeLabel(activeTask)}</h2>
+      <p>{logMeta}</p>
+      <pre aria-live="polite">{logText}</pre>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .refresh,
+  .export {
+    height: 32px;
+    padding: 0 13px;
+    border: 1px solid #e1ebe7;
+    border-radius: 8px;
+    background: #f8faf9;
+    color: #526662;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  .refresh:disabled,
+  .export:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .export {
+    height: auto;
+    padding: 10px 16px;
+    border: 0;
+    background: #173e37;
+    color: #f4fffc;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .export:hover:not(:disabled) {
+    background: #1d4d44;
+  }
+
+  .page-heading {
+    margin-bottom: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .eyebrow {
+    margin: 0 0 9px;
+    color: #7d9690;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+  }
+
+  .page-heading h1 {
+    margin: 0;
+    font-size: 26px;
+    letter-spacing: -0.7px;
+  }
+
+  .subtitle,
+  .hint {
+    color: #82928f;
+    font-size: 12px;
+  }
+
+  .subtitle {
+    margin: 7px 0 0;
+  }
+
+  .error {
+    margin: 0 0 18px;
+    padding: 11px 14px;
+    border: 1px solid #f0d2cc;
+    border-radius: 8px;
+    background: #fff1ef;
+    color: #a54c3c;
+    font-size: 11px;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+
+  .stats article,
+  .toolbar,
+  .table-card {
+    border: 1px solid #e8efec;
+    border-radius: 13px;
+    background: #fff;
+    padding: 20px;
+    box-shadow: 0 5px 18px rgba(24, 58, 54, 0.04);
+  }
+
+  .stats span,
+  .stats b,
+  .stats small {
+    display: block;
+  }
+
+  .stats span,
+  .stats small {
+    color: #82928f;
+    font-size: 11px;
+  }
+
+  .stats b {
+    margin: 7px 0;
+    font-size: 23px;
+  }
+
+  .toolbar {
+    margin: 24px 0;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .toolbar input {
+    width: 300px;
+    padding: 10px 13px;
+    border: 0;
+    border-radius: 7px;
+    background: #f5f8f6;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .filters {
+    display: flex;
+    gap: 4px;
+  }
+
+  .filters button {
+    padding: 8px 13px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #82928f;
+    cursor: pointer;
+  }
+
+  .filters button.selected {
+    background: #eaf7f1;
+    color: #228365;
+    font-weight: 600;
+  }
+
+  .table-card h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .hint {
+    margin: 7px 0 18px;
+  }
+
+  .table-wrap {
+    overflow: auto;
+  }
+
+  table {
+    width: 100%;
+    min-width: 920px;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 11px;
+  }
+
+  th {
+    padding: 12px 14px;
+    border-top: 1px solid #ecf1ef;
+    border-bottom: 1px solid #ecf1ef;
+    color: #82928f;
+    font-weight: 400;
+  }
+
+  td {
+    padding: 14px;
+    border-bottom: 1px solid #ecf1ef;
+  }
+
+  td b,
+  td small {
+    display: block;
+  }
+
+  td small {
+    margin-top: 6px;
+    color: #82928f;
+    font-size: 10px;
+  }
+
+  .pill {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 12px;
+    background: #eaf7f0;
+    color: #228365;
+  }
+
+  .pill.running,
+  .pill.queued {
+    background: #eaf4f8;
+    color: #47879a;
+  }
+
+  .pill.failed,
+  .pill.expired {
+    background: #fff3e5;
+    color: #b77b34;
+  }
+
+  .log-link,
+  .fail-stale {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #278d6e;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .fail-stale {
+    margin-left: 10px;
+    color: #b45f58;
+  }
+
+  .fail-stale:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+
+  .empty {
+    padding: 45px;
+    text-align: center;
+    color: #82928f;
+  }
+
+  footer {
+    margin-top: 35px;
+    color: #9baaa6;
+    font-size: 10px;
+  }
+
+  footer em {
+    float: right;
+    font-style: normal;
+  }
+
+  .log-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(16, 42, 38, 0.53);
+  }
+
+  .log-dialog {
+    position: relative;
+    width: min(900px, 100%);
+    max-height: min(720px, 90vh);
+    padding: 26px;
+    border: 1px solid #dfeae5;
+    border-radius: 14px;
+    background: var(--log-panel, #fff);
+    box-shadow: 0 18px 60px rgba(24, 58, 54, 0.2);
+  }
+
+  .log-dialog h2 {
+    margin: 0 0 6px;
+  }
+
+  .log-dialog p {
+    color: #82928f;
+    font-size: 12px;
+  }
+
+  .log-dialog pre {
+    min-height: 260px;
+    max-height: 580px;
+    margin: 18px 0 0;
+    padding: 16px;
+    overflow: auto;
+    border-radius: 8px;
+    background: #142a29;
+    color: #d8eee7;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font:
+      12px/1.6 ui-monospace,
+      SFMono-Regular,
+      Consolas,
+      monospace;
+  }
+
+  .log-close {
+    position: absolute;
+    top: 12px;
+    right: 16px;
+    border: 0;
+    background: transparent;
+    color: #82928f;
+    font-size: 25px;
+    cursor: pointer;
+  }
+
+  :global(html[data-theme="dark"]) {
+    --log-panel: #1a2522;
+  }
+
+  :global(html[data-theme="dark"]) .page-heading h1,
+  :global(html[data-theme="dark"]) .table-card h2,
+  :global(html[data-theme="dark"]) .stats b,
+  :global(html[data-theme="dark"]) td b {
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .stats article,
+  :global(html[data-theme="dark"]) .toolbar,
+  :global(html[data-theme="dark"]) .table-card {
+    border-color: #2c3a36;
+    background: #1a2522;
+  }
+
+  :global(html[data-theme="dark"]) .toolbar input {
+    background: #14201d;
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) th,
+  :global(html[data-theme="dark"]) td {
+    border-color: #2c3a36;
+  }
+
+  :global(html[data-theme="dark"]) .filters button.selected {
+    background: #234b3e;
+    color: #8ee2c4;
+  }
+
+  :global(html[data-theme="dark"]) .refresh {
+    border-color: #364640;
+    background: #202d29;
+    color: #a3b4ae;
+  }
+
+  :global(html[data-theme="dark"]) .error {
+    border-color: #633b33;
+    background: #382522;
+    color: #f0aaa0;
+  }
+
+  :global(html[data-theme="dark"]) .log-dialog {
+    border-color: #33423d;
+  }
+
+  @media (max-width: 900px) {
+    .stats {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .toolbar {
+      display: block;
+    }
+
+    .toolbar input {
+      width: 100%;
+      margin-bottom: 10px;
+    }
+
+    .stats {
+      gap: 8px;
+    }
+
+    footer em {
+      float: none;
+      display: block;
+      margin-top: 8px;
+    }
+  }
+</style>

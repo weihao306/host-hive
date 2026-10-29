@@ -29,12 +29,21 @@ export async function deleteNode(id: string): Promise<void> {
   await apiFetch(`/api/nodes/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+// 本机节点同步执行并返回 message；Agent 节点返回 202 和排队中的 task。
+export interface NginxOperationResult {
+  message?: string;
+  task?: Task;
+}
+
 // 通过包管理器安装 Nginx；只安装软件包，不启动服务。
-export async function installNginx(id: string): Promise<void> {
-  await apiFetch(`/api/nodes/${encodeURIComponent(id)}/nginx/install`, {
-    method: "POST",
-    body: { method: "package_manager", confirmed: true },
-  });
+export async function installNginx(id: string): Promise<NginxOperationResult> {
+  return apiFetch<NginxOperationResult>(
+    `/api/nodes/${encodeURIComponent(id)}/nginx/install`,
+    {
+      method: "POST",
+      body: { method: "package_manager", confirmed: true },
+    },
+  );
 }
 
 // 查询异步安装任务状态；任务不存在时服务端返回 404。
@@ -47,9 +56,13 @@ export async function getNginxInstall(
   });
 }
 
-export async function startNginx(id: string): Promise<void> {
-  await apiFetch(`/api/nodes/${encodeURIComponent(id)}/nginx/start`, {
-    method: "POST",
-    body: { confirmed: true },
-  });
+// 本机节点同步启动并返回 message；Agent 节点返回 202 和排队中的 task。
+export async function startNginx(id: string): Promise<NginxOperationResult> {
+  return apiFetch<NginxOperationResult>(
+    `/api/nodes/${encodeURIComponent(id)}/nginx/start`,
+    {
+      method: "POST",
+      body: { confirmed: true },
+    },
+  );
 }
