@@ -37,7 +37,7 @@
     return { name: "not-found" };
   }
 
-  const route = parseRoute(window.location.pathname);
+  let route = $state<Route>(parseRoute(window.location.pathname));
 
   const titles: Record<Route["name"], string> = {
     login: "登录",
@@ -50,9 +50,65 @@
     "not-found": "页面不存在",
   };
 
-  document.title = `${titles[route.name]} · Host Hive`;
+  function updateRoute(pathname: string) {
+    route = parseRoute(pathname);
+    window.scrollTo(0, 0);
+  }
+
+  function handlePopState() {
+    updateRoute(window.location.pathname);
+  }
+
+  function handleDocumentClick(event: MouseEvent) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const link = target.closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.target === "_blank" || link.hasAttribute("download")) {
+      return;
+    }
+
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+
+    event.preventDefault();
+    if (
+      url.pathname === window.location.pathname &&
+      url.search === window.location.search
+    ) {
+      return;
+    }
+
+    window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    updateRoute(url.pathname);
+  }
 
   onMount(() => initTheme());
+
+  onMount(() => {
+    document.addEventListener("click", handleDocumentClick);
+    window.addEventListener("popstate", handlePopState);
+
+    return () => {
+      document.removeEventListener("click", handleDocumentClick);
+      window.removeEventListener("popstate", handlePopState);
+    };
+  });
+
+  $effect(() => {
+    document.title = `${titles[route.name]} · Host Hive`;
+  });
 </script>
 
 {#if route.name === "login"}
