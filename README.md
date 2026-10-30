@@ -87,7 +87,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
 | `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志 |
-| `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择 |
+| `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择，并展示可搜索、筛选和分页的会话记录 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 
@@ -131,6 +131,7 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |
+| `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |
 | `GET` | `/api/agent/terminal` | Agent 使用节点凭证主动建立终端 WebSocket；生产环境必须使用 WSS |
 

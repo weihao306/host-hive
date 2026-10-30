@@ -1,5 +1,5 @@
 import { apiFetch } from "./client";
-import type { Task } from "../types/task";
+import type { Task, TerminalSession } from "../types/task";
 
 export async function listTasks(
   nodeId: string,
@@ -8,6 +8,16 @@ export async function listTasks(
   return apiFetch<Task[]>(`/api/nodes/${encodeURIComponent(nodeId)}/tasks`, {
     signal,
   });
+}
+
+export async function listTerminalSessions(
+  nodeId: string,
+  signal?: AbortSignal,
+): Promise<TerminalSession[]> {
+  return apiFetch<TerminalSession[]>(
+    `/api/nodes/${encodeURIComponent(nodeId)}/terminal/sessions`,
+    { signal },
+  );
 }
 
 // offset 传入已读取的日志长度，服务端只返回新增部分，用于任务日志的增量轮询。

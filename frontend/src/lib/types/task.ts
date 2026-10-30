@@ -14,3 +14,14 @@ export interface Task {
   started_at?: string;
   finished_at?: string;
 }
+
+export interface TerminalSession {
+  id: string;
+  node_id: string;
+  owner: string;
+  user_id: string;
+  status: string;
+  termination_reason?: string;
+  started_at: string;
+  finished_at?: string;
+}

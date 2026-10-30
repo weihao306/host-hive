@@ -27,6 +27,22 @@ func (s *Store) CreateTerminalSession(ctx context.Context, session TerminalSessi
 	return s.db.WithContext(ctx).Create(&session).Error
 }
 
+func (s *Store) ListTerminalSessions(ctx context.Context, nodeID string, limit int) ([]TerminalSession, error) {
+	var node Node
+	if err := s.db.WithContext(ctx).Select("id").Where("id = ?", nodeID).Take(&node).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, ErrNodeNotFound
+		}
+		return nil, err
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	var sessions []TerminalSession
+	err := s.db.WithContext(ctx).Where("node_id = ?", nodeID).Order("started_at DESC").Limit(limit).Find(&sessions).Error
+	return sessions, err
+}
+
 // CloseInterruptedTerminals is called once at Server startup, never during migration.
 func (s *Store) CloseInterruptedTerminals(ctx context.Context) error {
 	return s.db.WithContext(ctx).Model(&TerminalSession{}).Where("status = ?", "running").Updates(map[string]any{"status": "closed", "termination_reason": "server_restarted", "finished_at": time.Now().UTC()}).Error

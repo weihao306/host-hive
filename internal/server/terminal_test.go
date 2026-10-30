@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
 
@@ -38,6 +39,33 @@ func TestTerminalPolicy(t *testing.T) {
 		if response.Code != test.status {
 			t.Fatalf("%s status=%d body=%s", test.path, response.Code, response.Body)
 		}
+	}
+}
+
+func TestListTerminalSessionsMetadata(t *testing.T) {
+	s := newTestServer(t)
+	node := types.Node{ID: "audit-node", Name: "audit-node", Hostname: "audit-node", ConnectionType: "agent", Status: "online"}
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateTerminalSession(t.Context(), storage.TerminalSession{
+		ID: "audit-session", NodeID: node.ID, Owner: "admin", UserID: "apps", Status: "running", StartedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.CreateSession(t.Context(), "session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/nodes/"+node.ID+"/terminal/sessions", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "session"})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, req)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"user_id":"apps"`) || strings.Contains(response.Body.String(), `"log"`) {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
 	}
 }
 

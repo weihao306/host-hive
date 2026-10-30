@@ -386,6 +386,20 @@ func (s *Server) GetTask(c *gin.Context) {
 	})
 }
 
+func (s *Server) ListTerminalSessions(c *gin.Context) {
+	sessions, err := s.store.ListTerminalSessions(c.Request.Context(), c.Param("id"), 200)
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		return
+	}
+	if err != nil {
+		s.logger.Error("list terminal sessions", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取终端会话记录"})
+		return
+	}
+	c.JSON(http.StatusOK, sessions)
+}
+
 // isLoopbackRequest 只检查 TCP 连接来源，不信任 X-Forwarded-For 等请求头。
 // 经本机反向代理转发时请求都会表现为回环，访问控制需由代理负责。
 func isLoopbackRequest(remoteAddr string) bool {

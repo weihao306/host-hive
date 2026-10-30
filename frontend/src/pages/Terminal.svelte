@@ -5,8 +5,10 @@
   import "@xterm/xterm/css/xterm.css";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
   import { getNode } from "../lib/api/nodes";
+  import { listTerminalSessions } from "../lib/api/tasks";
   import { apiFetch } from "../lib/api/client";
   import type { Node } from "../lib/types/node";
+  import type { TerminalSession } from "../lib/types/task";
 
   let { nodeId }: { nodeId: string } = $props();
   const id = $derived(decodeURIComponent(nodeId));
@@ -27,6 +29,28 @@
   let observer: ResizeObserver;
   let socket: WebSocket | null = null;
   let sessions = $state<{ id: number; socket: WebSocket; terminal: Terminal; fit: FitAddon; label: string }[]>([]);
+  let sessionHistory = $state<TerminalSession[]>([]);
+  let historySearch = $state("");
+  let historyTimeRange = $state("all");
+  let historyPage = $state(0);
+  let historyPageInput = $state("1");
+  const historyPageSize = 10;
+  const filteredHistory = $derived.by(() => {
+    const query = historySearch.trim().toLocaleLowerCase();
+    const rangeMs = historyTimeRange === "24h" ? 24 * 60 * 60 * 1000
+      : historyTimeRange === "7d" ? 7 * 24 * 60 * 60 * 1000
+      : historyTimeRange === "30d" ? 30 * 24 * 60 * 60 * 1000
+      : 0;
+    const cutoff = rangeMs ? Date.now() - rangeMs : 0;
+    return sessionHistory.filter((record) => {
+      if (cutoff && new Date(record.started_at).getTime() < cutoff) return false;
+      return !query || `${record.owner} ${record.user_id} ${record.status} ${record.termination_reason ?? ""}`
+        .toLocaleLowerCase()
+        .includes(query);
+    });
+  });
+  const historyPageCount = $derived(Math.max(1, Math.ceil(filteredHistory.length / historyPageSize)));
+  const visibleHistory = $derived(filteredHistory.slice(historyPage * historyPageSize, (historyPage + 1) * historyPageSize));
   let selectedSession = $state(0);
   let nextSessionID = 1;
 
@@ -54,6 +78,23 @@
       if (!signal?.aborted) error = e instanceof Error ? e.message : "无法获取终端用户";
     }
   }
+  async function refreshSessionHistory() {
+    try {
+      sessionHistory = await listTerminalSessions(id);
+      historyPage = Math.min(historyPage, historyPageCount - 1);
+    } catch (e) {
+      error = e instanceof Error ? e.message : "无法读取终端会话记录";
+    }
+  }
+  function goToHistoryPage() {
+    const requested = Number.parseInt(historyPageInput, 10);
+    if (!Number.isInteger(requested)) {
+      historyPageInput = String(historyPage + 1);
+      return;
+    }
+    historyPage = Math.max(0, Math.min(historyPageCount - 1, requested - 1));
+    historyPageInput = String(historyPage + 1);
+  }
   onMount(() => {
     const controller = new AbortController();
     observer = new ResizeObserver(() => { for (const session of sessions) if (session.id === selectedSession) session.fit.fit(); });
@@ -66,6 +107,7 @@
       }
     }, 1000);
     void refreshUsers(controller.signal);
+    void refreshSessionHistory();
     return () => { controller.abort(); clearInterval(heartbeat); clearInterval(clock); observer.disconnect(); for (const session of sessions) { session.socket.close(); session.terminal.dispose(); } };
   });
   function connect() {
@@ -160,6 +202,49 @@
       <div><h2>会话安全</h2><p>Agent 仅声明固定用户；终端内容不保存，也不构成命令审计。root 用户拥有节点完整系统权限。</p><button class="refresh-users" onclick={() => refreshUsers()} disabled={connected || busy}>↻ 刷新可用用户</button></div>
        <aside><b>连接与保留限制</b><span>每节点最多 10 个活动会话 · 最长 30 分钟 · 空闲 10 分钟自动结束</span><span>断开连接或刷新页面后，终端内容将清除</span></aside>
     </section>
+    <section class="history-section" aria-labelledby="session-history-title">
+      <div class="history-heading">
+        <div class="history-title"><span class="history-mark" aria-hidden="true">↳</span><div><h2 id="session-history-title">会话记录</h2><p>仅保留连接元数据，不保存终端内容</p></div></div>
+        <button class="history-refresh" onclick={() => refreshSessionHistory()} title="刷新会话记录" aria-label="刷新会话记录">↻</button>
+      </div>
+      <div class="history-filters">
+        <label class="history-search-wrap"><span aria-hidden="true">⌕</span><input class="history-search" type="search" placeholder="搜索管理员、账号、状态或原因" aria-label="搜索终端会话记录" bind:value={historySearch} oninput={() => { historyPage = 0; historyPageInput = "1"; }} /></label>
+        <label class="history-time-filter"><span>时间</span><select bind:value={historyTimeRange} onchange={() => { historyPage = 0; historyPageInput = "1"; }} aria-label="按时间筛选会话记录"><option value="all">全部时间</option><option value="24h">最近 24 小时</option><option value="7d">最近 7 天</option><option value="30d">最近 30 天</option></select></label>
+        <span class="history-result-count">{filteredHistory.length} 条</span>
+      </div>
+      <div class="history-table-wrap">
+        <table class="history-table">
+          <thead><tr><th>管理员</th><th>节点账号</th><th>开始时间</th><th>结束时间</th><th>状态</th><th>结束原因</th></tr></thead>
+          <tbody>
+            {#if filteredHistory.length === 0}
+              <tr><td colspan="6" class="history-empty">{sessionHistory.length ? "没有符合条件的会话记录" : "暂无终端会话记录"}</td></tr>
+            {:else}
+              {#each visibleHistory as record (record.id)}
+                <tr>
+                  <td><span class="history-user">{record.owner}</span></td><td><code>{record.user_id}</code></td>
+                  <td>{new Date(record.started_at).toLocaleString("zh-CN", { hour12: false })}</td>
+                  <td>{record.finished_at ? new Date(record.finished_at).toLocaleString("zh-CN", { hour12: false }) : "—"}</td>
+                  <td><span class="history-status" class:running={record.status === "running"}><i></i>{record.status === "running" ? "进行中" : "已结束"}</span></td>
+                  <td class="history-reason">{record.termination_reason || "—"}</td>
+                </tr>
+              {/each}
+            {/if}
+          </tbody>
+        </table>
+      </div>
+      {#if filteredHistory.length > historyPageSize}
+        <nav class="history-pagination" aria-label="终端会话记录分页">
+          <span>第 {historyPage + 1}/{historyPageCount} 页 · 共 {filteredHistory.length} 条</span>
+          <button onclick={() => historyPage--} disabled={historyPage === 0} aria-label="上一页">‹</button>
+          <form class="history-page-jump" onsubmit={(event) => { event.preventDefault(); goToHistoryPage(); }}>
+            <label for="history-page-number">跳至</label>
+            <input id="history-page-number" type="number" min="1" max={historyPageCount} bind:value={historyPageInput} aria-label="跳转到页码" />
+            <button type="submit">跳转</button>
+          </form>
+          <button onclick={() => historyPage++} disabled={historyPage >= historyPageCount - 1} aria-label="下一页">›</button>
+        </nav>
+      {/if}
+    </section>
     <footer class="page-footer"><span>Host Hive · 节点控制台 · 终端</span><span class="footer-note">终端仅对已认证管理员开放</span></footer>
   </section>
 </NodeShell>
@@ -223,11 +308,53 @@
   .refresh-users:disabled { opacity: .5; }
   .security-row aside { min-width: 260px; padding: 12px 15px; display: grid; gap: 6px; border: 1px solid #f1e2c7; border-radius: 9px; background: #fff8ec; color: #8e692f; font-size: 10px; }
   .security-row aside span { color: #a9782e; }
+  .history-section { margin-top: 24px; padding: 17px 18px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); }
+  .history-heading { margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .history-title { display: flex; align-items: center; gap: 11px; }
+  .history-mark { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid #d8ebe4; border-radius: 7px; background: #eff8f4; color: #27856c; font: 18px monospace; }
+  .history-heading h2 { margin: 0; font-size: 14px; }
+  .history-heading p { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+  .history-refresh { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
+  .history-refresh:hover { border-color: #b9d8cc; color: #27856c; }
+  .history-filters { min-height: 34px; margin-bottom: 8px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .history-search-wrap { width: min(100%, 340px); height: 34px; padding: 0 9px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface, #f7f9f8); color: var(--muted); }
+  .history-search-wrap:focus-within { border-color: #65ac91; box-shadow: 0 0 0 2px #3a9b761a; }
+  .history-search-wrap > span { font-size: 16px; line-height: 1; }
+  .history-search { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 11px; }
+  .history-search::placeholder { color: var(--muted); }
+  .history-time-filter { height: 34px; padding: 0 8px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 10px; }
+  .history-time-filter select { height: 30px; padding: 0 17px 0 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 10px; }
+  .history-result-count { margin-left: auto; color: var(--muted); font-size: 10px; }
+  .history-table-wrap { overflow-x: auto; }
+  .history-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 10px; }
+  .history-table th, .history-table td { height: 38px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .history-table th { height: 32px; color: var(--muted); font-size: 9px; font-weight: 600; }
+  .history-table tbody tr:last-child td { border-bottom: 0; }
+  .history-user { color: var(--text); font-weight: 600; }
+  .history-table code { padding: 3px 6px; border-radius: 4px; background: var(--surface, #f2f6f4); color: #32735f; font: 10px monospace; }
+  .history-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .history-status i { width: 6px; height: 6px; border-radius: 50%; background: #98a6a1; }
+  .history-status.running { color: #258061; }
+  .history-status.running i { background: #2bac7c; }
+  .history-reason { color: var(--muted); }
+  .history-empty { height: 72px !important; color: var(--muted); text-align: center; }
+  .history-pagination { margin-top: 8px; padding-top: 9px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+  .history-pagination span { margin-right: 6px; }
+  .history-pagination button { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--text); font-size: 17px; cursor: pointer; }
+  .history-pagination button:disabled { opacity: .4; cursor: not-allowed; }
+  .history-page-jump { display: flex; align-items: center; gap: 5px; }
+  .history-page-jump input { width: 48px; height: 28px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface, #f7f9f8); color: var(--text); font: inherit; text-align: center; }
+  .history-page-jump button { width: auto; padding: 0 8px; font-size: 11px; }
   .page-footer { margin-top: 30px; display: flex; justify-content: space-between; color: #9baaa6; font-size: 10px; }
   .terminal-frame:fullscreen { width: 100vw; height: 100vh; border-radius: 0; }
   :global(html[data-theme="dark"]) .session-bar, :global(html[data-theme="dark"]) .command-row { background: #1a2522; }
   :global(html[data-theme="dark"]) select, :global(html[data-theme="dark"]) .controls .disconnect, :global(html[data-theme="dark"]) .controls .secondary { background: #202d29; border-color: #364640; color: #d1ded9; }
+  :global(html[data-theme="dark"]) .history-mark { background: #20342e; border-color: #355248; color: #80c6a7; }
+  :global(html[data-theme="dark"]) .history-search-wrap, :global(html[data-theme="dark"]) .history-page-jump input, :global(html[data-theme="dark"]) .history-table code { background: #202d29; }
+  :global(html[data-theme="dark"]) .history-time-filter select { background: transparent; color: #d1ded9; }
+  :global(html[data-theme="dark"]) .history-time-filter option { background: #202d29; color: #d1ded9; }
+  :global(html[data-theme="dark"]) .history-refresh:hover { border-color: #456b5b; color: #80c6a7; }
   :global(html[data-theme="dark"]) .security-row aside { background: #302a1e; border-color: #50432b; }
   @media (max-width: 900px) { .session-bar { align-items: flex-start; flex-direction: column; } .controls { width: 100%; justify-content: flex-start; } }
-  @media (max-width: 620px) { .terminal-page { min-width: 0; } .controls { display: grid; grid-template-columns: 1fr 1fr; } .user-select { grid-column: 1 / -1; } .user-select select { flex: 1; } .terminal-frame { height: 52vh; min-height: 300px; } .security-row { align-items: stretch; flex-direction: column; } .security-row aside { min-width: 0; } .command-row { align-items: flex-start; flex-wrap: wrap; } .confirm { flex: 1; line-height: 1.5; } .send { margin-left: auto; } .page-footer { gap: 12px; } }
+  @media (max-width: 620px) { .terminal-page { min-width: 0; } .controls { display: grid; grid-template-columns: 1fr 1fr; } .user-select { grid-column: 1 / -1; } .user-select select { flex: 1; } .terminal-frame { height: 52vh; min-height: 300px; } .security-row { align-items: stretch; flex-direction: column; } .security-row aside { min-width: 0; } .command-row { align-items: flex-start; flex-wrap: wrap; } .confirm { flex: 1; line-height: 1.5; } .send { margin-left: auto; } .history-section { padding: 14px 11px 10px; } .history-filters { align-items: stretch; } .history-search-wrap { width: 100%; } .history-result-count { margin-left: 0; align-self: center; } .history-pagination { flex-wrap: wrap; } .history-pagination > span { flex: 1 0 100%; text-align: right; } .history-page-jump label { display: none; } .page-footer { gap: 12px; } }
 </style>
