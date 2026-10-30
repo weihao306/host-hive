@@ -93,7 +93,26 @@
       } catch { error = "终端消息格式无效"; ws.close(); }
     };
     ws.onerror = () => { error = "终端连接失败，请检查登录状态、HTTPS 配置和 Agent 连接。"; };
-    ws.onclose = () => { sessions = sessions.filter((item) => item.id !== session.id); connected = false; busy = false; confirmed = false; startedAt = null; if (socket === ws) socket = null; if (status === "已连接" || status === "正在连接") status = "连接已断开"; };
+    ws.onclose = () => {
+      sessions = sessions.filter((item) => item.id !== session.id);
+      session.terminal.dispose();
+      if (socket === ws) {
+        socket = null;
+        const next = sessions.find((item) => item.id === selectedSession) ?? sessions.at(-1);
+        if (next) {
+          activateSession(next);
+          connected = next.socket.readyState === WebSocket.OPEN;
+          busy = false;
+          status = connected ? "已连接" : "正在连接";
+        } else {
+          connected = false;
+          busy = false;
+          confirmed = false;
+          startedAt = null;
+          status = "连接已断开";
+        }
+      }
+    };
   }
   function disconnect() { for (const session of sessions) { if (session.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify({ type: "close" })); session.socket.close(); } sessions = []; startedAt = null; }
   async function toggleFullscreen() {
