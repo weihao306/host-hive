@@ -47,6 +47,7 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
   // HTTP listener; keep loopback unless protected by a trusted proxy
   address: '127.0.0.1:8080',
   database: '/var/lib/host-hive/host-hive.db',
+  // 网站配置目录；省略时从 nginx -V 与主配置 include 指令自动检测
   nginx_config_dir: '/etc/nginx/conf.d',
   allow_insecure_agent_connections: false,
 }
@@ -54,7 +55,9 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 使用 `host-hive server --config /etc/host-hive/server.json5` 加载配置。未填写字段沿用默认值。
 
-网站配置默认写入 `/etc/nginx/conf.d/`，每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机 `/etc/nginx/conf.d` 下应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，同一节点同时只允许一个未完成的网站任务，失败时全部站点标记异常并展示任务错误。
+网站配置目录默认自动检测：解析 `nginx -V` 输出中的 `--conf-path`/`--prefix` 找到主配置，再递归解析主配置的 `include` 指令，选择在 `http` 块内被通配符 include 的目录（优先名为 `conf.d` 的目录，例如 `/etc/nginx/conf.d`）；`server` 等其它上下文中的 include（如 AlmaLinux 的 `default.d`）不算有效目录，主配置没有 include 任何目录时会报错而不是写入无效位置。也可通过 `--nginx-config-dir` 或配置文件的 `nginx_config_dir` 显式指定目录，显式指定时直接使用、不做检测，但该目录必须被 Nginx 主配置 include 才能生效。无论哪种方式，运行服务（或 Agent）的用户都必须对目录有写权限。
+
+每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机以同样的自动检测方式应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，同一节点同时只允许一个未完成的网站任务，失败时全部站点标记异常并展示任务错误。
 
 ## 构建与 RPM 打包
 

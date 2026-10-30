@@ -434,10 +434,8 @@ type agentTask struct {
 	Payload string `json:"payload"`
 }
 
-// agentNginxConfigDir 与控制中心默认的 --nginx-config-dir 保持一致。
-const agentNginxConfigDir = "/etc/nginx/conf.d"
-
 // applyAgentWebsites 默认在 Agent 主机上校验并整体应用网站配置；测试中可替换。
+// ConfigDir 留空表示由 WebsiteManager 从 nginx -V 与主配置 include 指令自动检测有效目录。
 var applyAgentWebsites = func(ctx context.Context, payload string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("applying website configuration requires the agent to run as root")
@@ -446,7 +444,7 @@ var applyAgentWebsites = func(ctx context.Context, payload string) error {
 	if err := json.Unmarshal([]byte(payload), &websites); err != nil {
 		return fmt.Errorf("decode website task payload: %w", err)
 	}
-	return system.WebsiteManager{ConfigDir: agentNginxConfigDir}.Apply(ctx, websites)
+	return system.WebsiteManager{}.Apply(ctx, websites)
 }
 
 // runAgentTask 处理 nginx.install / nginx.start / website.apply 任务，执行前先把状态改为 running，结束后上报终态；

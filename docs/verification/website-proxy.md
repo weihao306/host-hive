@@ -4,7 +4,7 @@
 
 ## 行为说明
 
-网站配置由 Host Hive 进程渲染，每个网站写入独立文件 `/etc/nginx/conf.d/host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。写入前执行 `nginx -t`，通过后执行 `nginx -s reload`；校验失败时恢复原有文件并返回错误，不保存网站。该目录已被 AlmaLinux 的 `/etc/nginx/nginx.conf` 包含，无需额外参数。
+网站配置由 Host Hive 进程渲染，每个网站写入独立文件 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。配置目录默认自动检测：解析 `nginx -V` 的 `--conf-path`/`--prefix` 找到主配置，再递归解析 `include` 指令，选择在 `http` 块内被通配符 include 的目录（优先 `conf.d`；`server` 等其它上下文中的 include 不算，无有效目录时报错）。AlmaLinux 上自动检测结果即 `/etc/nginx/conf.d`，也可用 `--nginx-config-dir` 显式覆盖。写入前执行 `nginx -t`，通过后执行 `nginx -s reload`；校验失败时恢复原有文件并返回错误，不保存网站。
 
 Host Hive 安装 Nginx 后不会启动服务，但 `nginx -s reload` 需要运行中的 master 进程，因此验证前需要手动启动 Nginx（仅验证用）。与安装接口不同，网站接口没有回环限制，可从宿主经映射端口或 NAT 地址直接调用。
 
@@ -287,7 +287,7 @@ ssh "apps@$vm_ip" 'sudo ausearch -m avc -ts recent'
 
 ## Agent 节点网站管理验证
 
-Agent 节点的网站变更不在控制中心本地应用，而是先保存为待生效状态并排队 `website.apply` 任务，由 Agent 在本机 `/etc/nginx/conf.d` 下校验并 reload。前置条件：Agent 已注册并通过审批、节点已安装并运行 Nginx（见 [`agent.md`](agent.md) 和 [`nginx-install.md`](nginx-install.md)），且 Agent 以 root 运行。
+Agent 节点的网站变更不在控制中心本地应用，而是先保存为待生效状态并排队 `website.apply` 任务，由 Agent 在本机自动检测配置目录（与本机节点相同的 `nginx -V` + include 解析）后校验并 reload。前置条件：Agent 已注册并通过审批、节点已安装并运行 Nginx（见 [`agent.md`](agent.md) 和 [`nginx-install.md`](nginx-install.md)），且 Agent 以 root 运行。
 
 ### 创建并观察任务下发
 

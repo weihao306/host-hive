@@ -156,7 +156,7 @@ ssh "apps@$vm_ip" 'sudo install -m 0755 /tmp/host-hive /usr/local/bin/host-hive 
 
 不要把二进制放在家目录再从 `systemd` 单元执行：AlmaLinux 的 targeted 策略不允许服务执行家目录下的文件，单元会以 `203/EXEC` 失败；`/usr/local/bin` 的 `bin_t` 上下文可以正常执行。
 
-网站配置写入 `/etc/nginx/conf.d` 并对 Nginx 执行 `nginx -s reload`，安装接口也需要 root 或免密 sudo，因此在虚拟机内以 root 启动服务（仅验证用）。用 `systemd-run` 创建临时单元，便于查看状态、日志和停止：
+网站配置写入自动检测到的 Nginx 配置目录（本镜像为 `/etc/nginx/conf.d`）并对 Nginx 执行 `nginx -s reload`，安装接口也需要 root 或免密 sudo，因此在虚拟机内以 root 启动服务（仅验证用）。用 `systemd-run` 创建临时单元，便于查看状态、日志和停止：
 
 ```bash
 ssh "apps@$vm_ip" 'sudo install -d -m 0755 /var/lib/host-hive'
