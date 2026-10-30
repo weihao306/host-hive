@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { ApiError } from "../lib/api/client";
   import { getNode } from "../lib/api/nodes";
   import { listTasks, getTask, failStaleTask } from "../lib/api/tasks";
@@ -57,6 +57,9 @@
   let logMeta = $state("");
   let logOffset = 0;
   let logTimer: ReturnType<typeof setTimeout> | null = null;
+  // 长日志默认吸附到底部跟随最新输出；用户向上滚动后暂停跟随。
+  let logEl = $state<HTMLElement | null>(null);
+  let logFollow = $state(true);
 
   const nodeName = $derived(node ? node.name || "未命名节点" : "正在读取节点…");
   const nodeStatusLabel = $derived(
@@ -147,6 +150,7 @@
     activeTask = task;
     logText = "";
     logOffset = 0;
+    logFollow = true;
     logMeta = `#${task.id} · ${statusLabels[task.status] || task.status}`;
     void pollLog();
   }
@@ -154,6 +158,18 @@
   function closeLog() {
     activeTask = null;
     clearLogTimer();
+  }
+
+  // 用户接近底部时保持跟随新输出，向上翻看历史时暂停自动滚动。
+  function onLogScroll() {
+    const el = logEl;
+    if (!el) return;
+    logFollow = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  }
+
+  function scrollLogToBottom() {
+    logFollow = true;
+    if (logEl) logEl.scrollTop = logEl.scrollHeight;
   }
 
   // 增量读取任务日志；轮询失败只提示错误，不改变任务状态。
@@ -165,7 +181,14 @@
       if (activeTask?.id !== task.id) return;
       logOffset =
         typeof fresh.log_offset === "number" ? fresh.log_offset : logOffset;
-      logText += fresh.log || "";
+      if (fresh.log) {
+        const follow = logFollow;
+        logText += fresh.log;
+        // 等 DOM 更新后再滚动，确保滚到包含新内容的底部。
+        void tick().then(() => {
+          if (follow && logEl) logEl.scrollTop = logEl.scrollHeight;
+        });
+      }
       logMeta = `#${fresh.id} · ${statusLabels[fresh.status] || fresh.status}${
         fresh.error ? ` · ${fresh.error}` : ""
       }`;
@@ -334,7 +357,7 @@
                     >{statusLabels[task.status] || task.status}</span
                   ></td
                 >
-                <td>
+                <td class="log-cell">
                   <button
                     class="log-link"
                     type="button"
@@ -380,7 +403,18 @@
       >
       <h2 id="log-title">{typeLabel(activeTask)}</h2>
       <p>{logMeta}</p>
-      <pre aria-live="polite">{logText}</pre>
+      <div class="log-body">
+        <pre
+          bind:this={logEl}
+          onscroll={onLogScroll}
+          aria-live="polite">{logText || "（暂无日志输出）"}</pre>
+        <button
+          class="log-bottom"
+          type="button"
+          hidden={logFollow}
+          onclick={scrollLogToBottom}>↓ 回到底部</button
+        >
+      </div>
     </div>
   </div>
 {/if}
@@ -576,6 +610,19 @@
     font-size: 10px;
   }
 
+  /* 错误信息可能很长，限制列宽并截断为两行，避免撑破表格。 */
+  .log-cell {
+    max-width: 240px;
+  }
+
+  .log-cell small {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
   .pill {
     display: inline-block;
     padding: 4px 9px;
@@ -646,6 +693,8 @@
 
   .log-dialog {
     position: relative;
+    display: flex;
+    flex-direction: column;
     width: min(900px, 100%);
     max-height: min(720px, 90vh);
     padding: 26px;
@@ -664,10 +713,18 @@
     font-size: 12px;
   }
 
-  .log-dialog pre {
-    min-height: 260px;
-    max-height: 580px;
+  .log-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
     margin: 18px 0 0;
+    display: flex;
+  }
+
+  .log-dialog pre {
+    flex: 1;
+    min-height: min(260px, 40vh);
+    margin: 0;
     padding: 16px;
     overflow: auto;
     border-radius: 8px;
@@ -680,6 +737,24 @@
       SFMono-Regular,
       Consolas,
       monospace;
+  }
+
+  .log-bottom {
+    position: absolute;
+    right: 26px;
+    bottom: 14px;
+    padding: 6px 12px;
+    border: 1px solid #3c5a52;
+    border-radius: 14px;
+    background: rgba(20, 42, 41, 0.92);
+    color: #8ee2c4;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .log-bottom:hover {
+    background: #1d4d44;
+    color: #d8eee7;
   }
 
   .log-close {
