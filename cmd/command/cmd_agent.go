@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -184,18 +186,20 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 	}
 }
 
+type agentTerminalUser struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type terminalWireMessage struct {
-	Type      string `json:"type"`
-	SessionID string `json:"session_id,omitempty"`
-	UserID    string `json:"user_id,omitempty"`
-	Data      string `json:"data,omitempty"`
-	Columns   uint16 `json:"columns,omitempty"`
-	Rows      uint16 `json:"rows,omitempty"`
-	Users     []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	} `json:"users,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Type      string              `json:"type"`
+	SessionID string              `json:"session_id,omitempty"`
+	UserID    string              `json:"user_id,omitempty"`
+	Data      string              `json:"data,omitempty"`
+	Columns   uint16              `json:"columns,omitempty"`
+	Rows      uint16              `json:"rows,omitempty"`
+	Users     []agentTerminalUser `json:"users,omitempty"`
+	Reason    string              `json:"reason,omitempty"`
 }
 
 func runAgentTerminal(ctx context.Context, base, credential, nodeID string, logger *slog.Logger) {
@@ -223,17 +227,50 @@ func runAgentTerminal(ctx context.Context, base, credential, nodeID string, logg
 			continue
 		}
 		backoff = time.Second
-		users := []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		}{{ID: "root", Name: "root"}}
-		if os.Geteuid() != 0 {
-			users = nil
-		}
+		users := agentTerminalUsers()
 		_ = conn.WriteJSON(terminalWireMessage{Type: "hello", Users: users})
 		runAgentTerminalConnection(ctx, conn, logger)
 		_ = conn.Close()
 	}
+}
+
+func agentTerminalUsers() []agentTerminalUser {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	data, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return nil
+	}
+	users := make([]agentTerminalUser, 0)
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) != 7 || fields[0] == "" || strings.ContainsAny(fields[0], ";\x00\r\n") {
+			continue
+		}
+		uid, err := strconv.Atoi(fields[2])
+		if err != nil || (uid != 0 && uid < 1000) {
+			continue
+		}
+		shell := fields[6]
+		if shell == "" || strings.HasSuffix(shell, "/nologin") || strings.HasSuffix(shell, "/false") {
+			continue
+		}
+		if _, err := user.Lookup(fields[0]); err != nil {
+			continue
+		}
+		users = append(users, agentTerminalUser{ID: fields[0], Name: fields[0]})
+	}
+	return users
+}
+
+func agentTerminalUserAllowed(username string) bool {
+	for _, candidate := range agentTerminalUsers() {
+		if candidate.ID == username {
+			return true
+		}
+	}
+	return false
 }
 
 func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logger *slog.Logger) {
@@ -281,13 +318,40 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 			}
 		case "open":
 			mu.Lock()
-			if len(active) >= 10 || active[m.SessionID] != nil || m.UserID != "root" || os.Geteuid() != 0 || m.SessionID == "" {
+			if len(active) >= 10 || active[m.SessionID] != nil || os.Geteuid() != 0 || m.SessionID == "" {
+				mu.Unlock()
+				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
+				continue
+			}
+			account, err := user.Lookup(m.UserID)
+			if err != nil || !agentTerminalUserAllowed(m.UserID) {
+				mu.Unlock()
+				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
+				continue
+			}
+			uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
+			gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
+			if uidErr != nil || gidErr != nil {
 				mu.Unlock()
 				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
 				continue
 			}
 			command := exec.Command("/bin/sh", "-l")
-			command.Env = append(os.Environ(), "TERM=xterm-256color")
+			command.Env = []string{"HOME=" + account.HomeDir, "USER=" + account.Username, "LOGNAME=" + account.Username, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "TERM=xterm-256color"}
+			groups, groupErr := account.GroupIds()
+			if groupErr != nil {
+				mu.Unlock()
+				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
+				continue
+			}
+			extraGroups := make([]uint32, 0, len(groups))
+			for _, group := range groups {
+				value, parseErr := strconv.ParseUint(group, 10, 32)
+				if parseErr == nil {
+					extraGroups = append(extraGroups, uint32(value))
+				}
+			}
+			command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: extraGroups}}
 			file, err := pty.Start(command)
 			if err != nil {
 				mu.Unlock()

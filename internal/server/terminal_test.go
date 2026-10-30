@@ -66,13 +66,13 @@ func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer agent.Close()
-	if err := agent.WriteJSON(terminalMessage{Type: "hello", Users: []terminalUser{{ID: "root", Name: "root"}}}); err != nil {
+	if err := agent.WriteJSON(terminalMessage{Type: "hello", Users: []terminalUser{{ID: "root", Name: "root"}, {ID: "apps", Name: "apps"}, {ID: "bad user", Name: "bad user"}}}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)
 	for {
 		s.terminal.Lock()
-		ready := len(s.terminal.nodes[node].users) > 0
+		ready := len(s.terminal.nodes[node].users) == 2
 		s.terminal.Unlock()
 		if ready {
 			break
@@ -82,6 +82,12 @@ func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	s.terminal.Lock()
+	if got := s.terminal.nodes[node].users; len(got) != 2 || got[1].ID != "apps" {
+		s.terminal.Unlock()
+		t.Fatalf("advertised users=%+v", got)
+	}
+	s.terminal.Unlock()
 	headers := http.Header{"Origin": {server.URL}, "Cookie": {authCookieName + "=session"}}
 	dial := func() *websocket.Conn {
 		t.Helper()

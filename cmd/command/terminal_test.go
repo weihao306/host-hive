@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +46,17 @@ func TestAgentTerminalRejectsArbitraryUsers(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Agent connection did not exit")
+	}
+}
+
+func TestAgentTerminalUsersIncludesInteractiveAccounts(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("account enumeration requires root")
+	}
+	users := agentTerminalUsers()
+	for _, entry := range users {
+		if entry.ID == "" || entry.ID != entry.Name {
+			t.Fatalf("invalid advertised user: %+v", entry)
+		}
 	}
 }

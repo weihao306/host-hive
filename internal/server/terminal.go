@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +76,7 @@ func newTerminalRegistry() *terminalRegistry {
 }
 
 var terminalUpgrader = websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 16 * 1024}
+var terminalUsernamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}\$?$`)
 
 func registerTerminalRoutes(r *gin.Engine, s *Server) {
 	if s.terminal == nil {
@@ -226,12 +228,12 @@ func (s *Server) agentTerminal(c *gin.Context) {
 			return
 		}
 		if m.Type == "hello" {
-			// Initial release advertises only root; never accept arbitrary usernames.
 			connection.users = []terminalUser{}
+			seen := make(map[string]bool)
 			for _, u := range m.Users {
-				if u.ID == "root" {
-					connection.users = []terminalUser{{ID: "root", Name: "root"}}
-					break
+				if terminalUsernamePattern.MatchString(u.ID) && !seen[u.ID] {
+					seen[u.ID] = true
+					connection.users = append(connection.users, terminalUser{ID: u.ID, Name: u.ID})
 				}
 			}
 			s.terminal.Unlock()
