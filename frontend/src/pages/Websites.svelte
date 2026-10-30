@@ -382,10 +382,8 @@
 
   async function pollRemoteService() {
     try {
-      const tasks = await listTasks(pathNodeID);
-      const task = Array.isArray(tasks)
-        ? tasks.find((item) => serviceTaskMeta[item.type])
-        : undefined;
+      const result = await listTasks(pathNodeID, { page: 1, pageSize: 50 });
+      const task = result.tasks?.find((item) => serviceTaskMeta[item.type]);
       if (!task) throw new Error("未找到服务操作任务。");
       const meta = serviceTaskMeta[task.type];
       if (task.status === "queued" || task.status === "running") {

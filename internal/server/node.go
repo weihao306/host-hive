@@ -436,8 +436,38 @@ func summarizeTask(task storage.AgentTask) taskSummary {
 	return taskSummary{ID: task.ID, NodeID: task.NodeID, Type: task.Type, Method: task.Method, Status: task.Status, Error: task.Error, CreatedAt: task.CreatedAt, StartedAt: task.StartedAt, FinishedAt: task.FinishedAt}
 }
 
+// taskListStatuses 是任务列表接口接受的筛选状态，未知状态按不筛选处理。
+var taskListStatuses = map[string]bool{"queued": true, "running": true, "succeeded": true, "failed": true, "expired": true}
+
 func (s *Server) ListTasks(c *gin.Context) {
-	tasks, err := s.store.ListAgentTasks(c.Request.Context(), c.Param("id"))
+	// 任务记录由服务端分页，避免节点任务较多时一次返回过长列表。
+	page := 1
+	if raw := c.Query("page"); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	pageSize := 10
+	if raw := c.Query("page_size"); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil {
+			pageSize = parsed
+		}
+	}
+	pageSize = max(1, min(pageSize, 200))
+	status := c.Query("status")
+	if !taskListStatuses[status] {
+		status = ""
+	}
+	query := strings.TrimSpace(c.Query("q"))
+	if len(query) > 200 {
+		query = query[:200]
+	}
+	result, err := s.store.ListAgentTasksPage(c.Request.Context(), c.Param("id"), storage.AgentTaskListFilter{
+		Status: status,
+		Query:  query,
+		Offset: (page - 1) * pageSize,
+		Limit:  pageSize,
+	})
 	if errors.Is(err, storage.ErrNodeNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
 		return
@@ -447,11 +477,22 @@ func (s *Server) ListTasks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取任务记录"})
 		return
 	}
-	result := make([]taskSummary, 0, len(tasks))
-	for _, task := range tasks {
-		result = append(result, summarizeTask(task))
+	tasks := make([]taskSummary, 0, len(result.Tasks))
+	for _, task := range result.Tasks {
+		tasks = append(tasks, summarizeTask(task))
 	}
-	c.JSON(http.StatusOK, result)
+	c.JSON(http.StatusOK, gin.H{
+		"tasks":     tasks,
+		"total":     result.Total,
+		"page":      page,
+		"page_size": pageSize,
+		"stats": gin.H{
+			"total":     result.Stats.Total,
+			"succeeded": result.Stats.Succeeded,
+			"failed":    result.Stats.Failed,
+			"running":   result.Stats.Running,
+		},
+	})
 }
 
 func (s *Server) GetTask(c *gin.Context) {

@@ -272,11 +272,8 @@
       if (!data || !data.id) throw new Error("节点接口返回了无效的数据。");
       node = data;
       try {
-        const tasks = await listTasks(data.id);
-        taskCount = String(Array.isArray(tasks) ? tasks.length : 0).padStart(
-          2,
-          "0",
-        );
+        const result = await listTasks(data.id, { page: 1, pageSize: 1 });
+        taskCount = String(result.stats?.total ?? 0).padStart(2, "0");
       } catch {
         // 任务历史是节点概览的补充信息，失败不影响主流程。
       }

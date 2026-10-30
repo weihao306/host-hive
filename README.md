@@ -89,7 +89,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes` | 已登记节点列表、搜索及筛选 |
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
-| `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志 |
+| `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志；任务记录由服务端分页，支持搜索、状态筛选和跳页 |
 | `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择，并展示可搜索、筛选和分页的会话记录 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
@@ -122,7 +122,7 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/:id/websites` | 获取网站列表 |
-| `GET` | `/api/nodes/:id/tasks` | 获取当前节点的固定任务记录 |
+| `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
 | `POST` | `/api/nodes/:id/websites` | 创建网站；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note`。本机节点同步应用并返回 `201`；Agent 节点返回 `202` 和带 `task_id` 的待生效网站 |

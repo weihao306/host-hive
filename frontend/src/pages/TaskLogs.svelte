@@ -55,12 +55,23 @@
 
   let node = $state<Node | null>(null);
   let tasks = $state<Task[]>([]);
+  // total 是当前筛选条件下的命中总数，stats 统计节点全部任务的状态分布，均由服务端返回。
+  let total = $state(0);
+  let stats = $state({ total: 0, succeeded: 0, failed: 0, running: 0 });
   let loaded = $state(false);
   let refreshing = $state(false);
+  let exporting = $state(false);
   let errorMessage = $state("");
   let search = $state("");
   let statusFilter = $state("");
   let failingTaskId = $state("");
+  // 表格由服务端分页：page 为 0 基页码，pageInput 是跳页输入框的 1 基页码。
+  let page = $state(0);
+  let pageInput = $state("1");
+  const pageSize = 10;
+  // loadSeq 丢弃过期的响应，searchTimer 为搜索输入做防抖。
+  let loadSeq = 0;
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 日志弹窗状态；logOffset 记录已读取的日志长度，轮询时只取增量。
   let activeTask = $state<Task | null>(null);
@@ -79,26 +90,29 @@
   const online = $derived(node === null || node.status === "online");
   const nodeAddress = $derived(node?.hostname || "—");
 
-  const stats = $derived.by(() => ({
-    total: tasks.length,
-    succeeded: tasks.filter((task) => task.status === "succeeded").length,
-    failed: tasks.filter((task) => task.status === "failed").length,
-    running: tasks.filter(
-      (task) => task.status === "running" || task.status === "queued",
-    ).length,
-  }));
+  const pageCount = $derived(Math.max(1, Math.ceil(total / pageSize)));
 
-  const visibleTasks = $derived.by(() => {
-    const query = search.trim().toLowerCase();
-    return tasks.filter(
-      (task) =>
-        (!statusFilter || task.status === statusFilter) &&
-        (!query ||
-          `${task.id} ${task.type} ${task.method}`
-            .toLowerCase()
-            .includes(query)),
-    );
-  });
+  // 翻页、跳页和筛选变化都经由 goToPage，保证页码不越界且输入框同步。
+  function goToPage(target: number) {
+    page = Math.max(0, Math.min(pageCount - 1, target));
+    pageInput = String(page + 1);
+    void loadTasks();
+  }
+
+  function jumpToPage() {
+    const requested = Number.parseInt(pageInput, 10);
+    if (!Number.isInteger(requested)) {
+      pageInput = String(page + 1);
+      return;
+    }
+    goToPage(requested - 1);
+  }
+
+  // 搜索输入防抖后再请求，避免每次按键都查询服务端。
+  function onSearchInput() {
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => goToPage(0), 300);
+  }
 
   $effect(() => {
     document.title = node
@@ -135,16 +149,44 @@
     return Number.isFinite(started) && Date.now() - started >= STALE_AFTER_MS;
   }
 
-  async function load() {
-    // 手动刷新与弹窗轮询互不影响，但重复的列表加载直接跳过。
-    if (refreshing) return;
+  // 拉取当前筛选条件下的一页任务；过期的响应直接丢弃，避免快速操作时旧数据覆盖新数据。
+  async function loadTasks() {
+    const seq = ++loadSeq;
     refreshing = true;
+    try {
+      const result = await listTasks(pathNodeID, {
+        page: page + 1,
+        pageSize,
+        status: statusFilter,
+        query: search.trim(),
+      });
+      if (seq !== loadSeq) return;
+      // 任务数减少导致当前页超出范围时，重新拉取最后一页。
+      const lastPage = Math.max(0, Math.ceil(result.total / pageSize) - 1);
+      if (result.total > 0 && page > lastPage) {
+        goToPage(lastPage);
+        return;
+      }
+      tasks = result.tasks ?? [];
+      total = result.total;
+      stats = result.stats ?? { total: 0, succeeded: 0, failed: 0, running: 0 };
+      loaded = true;
+    } catch (error) {
+      if (seq !== loadSeq) return;
+      errorMessage =
+        error instanceof ApiError && error.status === 0
+          ? "无法连接控制中心。请确认服务正在运行后重试。"
+          : "无法读取任务记录。";
+    } finally {
+      if (seq === loadSeq) refreshing = false;
+    }
+  }
+
+  // 初始加载和手动刷新：同时更新节点信息和当前页任务。
+  async function load() {
     errorMessage = "";
     try {
       node = await getNode(pathNodeID);
-      const list = await listTasks(pathNodeID);
-      tasks = Array.isArray(list) ? list : [];
-      loaded = true;
     } catch (error) {
       errorMessage =
         error instanceof ApiError
@@ -154,9 +196,9 @@
               ? "无法连接控制中心。请确认服务正在运行后重试。"
               : error.message || "无法读取任务记录。"
           : "无法读取任务记录。";
-    } finally {
-      refreshing = false;
+      return;
     }
+    await loadTasks();
   }
 
   function clearLogTimer() {
@@ -234,7 +276,7 @@
     failingTaskId = task.id;
     try {
       await failStaleTask(pathNodeID, task.id);
-      await load();
+      await loadTasks();
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "无法结束任务");
     } finally {
@@ -242,22 +284,47 @@
     }
   }
 
-  function exportLogs() {
-    const text = tasks
-      .map((task) => `${task.id}\t${task.type}\t${task.status}`)
-      .join("\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `host-hive-${pathNodeID}-tasks.txt`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  // 导出包含当前筛选条件下的全部任务，逐页拉取而不只导出当前页。
+  async function exportLogs() {
+    if (exporting) return;
+    exporting = true;
+    try {
+      const all: Task[] = [];
+      for (let pageNo = 1; ; pageNo++) {
+        const result = await listTasks(pathNodeID, {
+          page: pageNo,
+          pageSize: 200,
+          status: statusFilter,
+          query: search.trim(),
+        });
+        all.push(...(result.tasks ?? []));
+        if (all.length >= result.total || !result.tasks?.length) break;
+      }
+      const text = all
+        .map((task) => `${task.id}\t${task.type}\t${task.status}`)
+        .join("\n");
+      const url = URL.createObjectURL(
+        new Blob([text], { type: "text/plain" }),
+      );
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `host-hive-${pathNodeID}-tasks.txt`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "无法导出任务记录");
+    } finally {
+      exporting = false;
+    }
   }
 
   onMount(() => {
     void load();
-    // 组件销毁时停止日志轮询，避免离开页面后继续请求。
-    return () => clearLogTimer();
+    // 组件销毁时停止日志轮询和待发的搜索请求，避免离开页面后继续请求。
+    return () => {
+      clearLogTimer();
+      if (searchTimer !== null) clearTimeout(searchTimer);
+    };
   });
 </script>
 
@@ -290,8 +357,8 @@
     <button
       class="export"
       type="button"
-      disabled={tasks.length === 0}
-      onclick={exportLogs}>⇩ 导出日志</button
+      disabled={total === 0 || exporting}
+      onclick={() => void exportLogs()}>{exporting ? "导出中…" : "⇩ 导出日志"}</button
     >
   </div>
 
@@ -320,13 +387,17 @@
       placeholder="搜索任务名或任务 ID"
       aria-label="搜索任务名或任务 ID"
       bind:value={search}
+      oninput={onSearchInput}
     />
     <div class="filters">
       {#each filters as filter (filter.status)}
         <button
           type="button"
           class:selected={statusFilter === filter.status}
-          onclick={() => (statusFilter = filter.status)}>{filter.label}</button
+          onclick={() => {
+            statusFilter = filter.status;
+            goToPage(0);
+          }}>{filter.label}</button
         >
       {/each}
     </div>
@@ -347,10 +418,10 @@
         <tbody>
           {#if !loaded && errorMessage === ""}
             <tr><td colspan="6" class="empty">正在读取任务记录…</td></tr>
-          {:else if visibleTasks.length === 0}
+          {:else if tasks.length === 0}
             <tr><td colspan="6" class="empty">没有符合条件的任务记录。</td></tr>
           {:else}
-            {#each visibleTasks as task (task.id)}
+            {#each tasks as task (task.id)}
               <tr>
                 <td>
                   <b>{typeLabel(task)}</b>
@@ -400,6 +471,41 @@
         </tbody>
       </table>
     </div>
+    {#if total > pageSize}
+      <nav class="pagination" aria-label="任务记录分页">
+        <span>第 {page + 1}/{pageCount} 页 · 共 {total} 条</span>
+        <button
+          type="button"
+          onclick={() => goToPage(page - 1)}
+          disabled={page === 0}
+          aria-label="上一页">‹</button
+        >
+        <form
+          class="page-jump"
+          onsubmit={(event) => {
+            event.preventDefault();
+            jumpToPage();
+          }}
+        >
+          <label for="task-page-number">跳至</label>
+          <input
+            id="task-page-number"
+            type="number"
+            min="1"
+            max={pageCount}
+            bind:value={pageInput}
+            aria-label="跳转到页码"
+          />
+          <button type="submit">跳转</button>
+        </form>
+        <button
+          type="button"
+          onclick={() => goToPage(page + 1)}
+          disabled={page >= pageCount - 1}
+          aria-label="下一页">›</button
+        >
+      </nav>
+    {/if}
   </section>
 
   <footer>
@@ -691,6 +797,61 @@
     color: #82928f;
   }
 
+  .pagination {
+    margin-top: 14px;
+    padding-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    border-top: 1px solid #ecf1ef;
+    color: #82928f;
+    font-size: 10px;
+  }
+
+  .pagination > span {
+    margin-right: 6px;
+  }
+
+  .pagination button {
+    min-width: 28px;
+    height: 28px;
+    border: 1px solid #e1ebe7;
+    border-radius: 5px;
+    background: transparent;
+    color: #526662;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .pagination button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .page-jump {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .page-jump input {
+    width: 48px;
+    height: 28px;
+    padding: 0 5px;
+    border: 1px solid #e1ebe7;
+    border-radius: 5px;
+    background: #f8faf9;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+  }
+
+  .page-jump button {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
   footer {
     margin-top: 35px;
     color: #9baaa6;
@@ -838,6 +999,17 @@
     border-color: #33423d;
   }
 
+  :global(html[data-theme="dark"]) .pagination {
+    border-top-color: #2c3a36;
+  }
+
+  :global(html[data-theme="dark"]) .pagination button,
+  :global(html[data-theme="dark"]) .page-jump input {
+    border-color: #364640;
+    background: #202d29;
+    color: #a3b4ae;
+  }
+
   @media (max-width: 900px) {
     .stats {
       grid-template-columns: repeat(2, 1fr);
@@ -856,6 +1028,19 @@
 
     .stats {
       gap: 8px;
+    }
+
+    .pagination {
+      flex-wrap: wrap;
+    }
+
+    .pagination > span {
+      flex: 1 0 100%;
+      text-align: right;
+    }
+
+    .page-jump label {
+      display: none;
     }
 
     footer em {

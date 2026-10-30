@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"host-hive/pkg/types"
@@ -337,18 +338,98 @@ func (s *Store) LatestAgentTask(ctx context.Context, nodeID string) (AgentTask, 
 
 // ListAgentTasks returns fixed operations for a node, newest first.
 func (s *Store) ListAgentTasks(ctx context.Context, nodeID string) ([]AgentTask, error) {
+	page, err := s.ListAgentTasksPage(ctx, nodeID, AgentTaskListFilter{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Tasks, nil
+}
+
+// AgentTaskListFilter 描述任务记录列表的筛选和分页条件。
+type AgentTaskListFilter struct {
+	Status string
+	Query  string
+	Offset int
+	Limit  int // 0 表示不分页，返回全部符合条件的任务
+}
+
+// AgentTaskStats 是节点全部任务（不受筛选条件影响）的状态统计。
+type AgentTaskStats struct {
+	Total     int64
+	Succeeded int64
+	Failed    int64
+	Running   int64 // queued + running
+}
+
+// AgentTaskPage 是一页任务记录、筛选命中总数和节点任务状态统计。
+type AgentTaskPage struct {
+	Tasks []AgentTask
+	Total int64
+	Stats AgentTaskStats
+}
+
+// ListAgentTasksPage 按状态和关键词筛选任务，新的在前分页返回，同时统计节点全部任务的状态分布。
+func (s *Store) ListAgentTasksPage(ctx context.Context, nodeID string, filter AgentTaskListFilter) (AgentTaskPage, error) {
+	var page AgentTaskPage
 	var node Node
 	if err := s.db.WithContext(ctx).Select("id").Where("id = ?", nodeID).Take(&node).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrNodeNotFound
+			return page, ErrNodeNotFound
 		}
-		return nil, err
+		return page, err
 	}
-	var tasks []AgentTask
-	if err := s.db.WithContext(ctx).Where("node_id = ?", nodeID).Order("created_at DESC").Find(&tasks).Error; err != nil {
-		return nil, err
+	filtered := func() *gorm.DB {
+		query := s.db.WithContext(ctx).Model(&AgentTask{}).Where("node_id = ?", nodeID)
+		if filter.Status != "" {
+			query = query.Where("status = ?", filter.Status)
+		}
+		if filter.Query != "" {
+			like := "%" + escapeLikePattern(filter.Query) + "%"
+			query = query.Where("id LIKE ? ESCAPE '\\' OR type LIKE ? ESCAPE '\\' OR method LIKE ? ESCAPE '\\'", like, like, like)
+		}
+		return query
 	}
-	return tasks, nil
+	if err := filtered().Count(&page.Total).Error; err != nil {
+		return page, err
+	}
+	list := filtered().Order("created_at DESC")
+	if filter.Limit > 0 {
+		list = list.Offset(filter.Offset).Limit(filter.Limit)
+	}
+	if err := list.Find(&page.Tasks).Error; err != nil {
+		return page, err
+	}
+	var counts []struct {
+		Status string
+		Count  int64
+	}
+	if err := s.db.WithContext(ctx).Model(&AgentTask{}).Select("status", "COUNT(*) AS count").Where("node_id = ?", nodeID).Group("status").Scan(&counts).Error; err != nil {
+		return page, err
+	}
+	for _, row := range counts {
+		page.Stats.Total += row.Count
+		switch row.Status {
+		case "succeeded":
+			page.Stats.Succeeded += row.Count
+		case "failed":
+			page.Stats.Failed += row.Count
+		case "queued", "running":
+			page.Stats.Running += row.Count
+		}
+	}
+	return page, nil
+}
+
+// escapeLikePattern 转义 LIKE 模式中的特殊字符，搜索词始终按字面匹配。
+func escapeLikePattern(value string) string {
+	var builder strings.Builder
+	for _, r := range value {
+		if r == '\\' || r == '%' || r == '_' {
+			builder.WriteByte('\\')
+		}
+		builder.WriteRune(r)
+	}
+	return builder.String()
 }
 
 func (s *Store) GetAgentTask(ctx context.Context, nodeID, taskID string) (AgentTask, error) {
