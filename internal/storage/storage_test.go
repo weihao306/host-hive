@@ -100,6 +100,97 @@ func TestAgentTaskRunningUpdateIsIdempotentAndStaleRecovery(t *testing.T) {
 	}
 }
 
+func TestCreateNginxServiceTask(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+
+	agentNode := func(id string, installed bool, methods []string) types.Node {
+		return types.Node{
+			ID:             id,
+			Name:           id,
+			Hostname:       id,
+			ConnectionType: "agent",
+			Status:         "online",
+			Capabilities:   []string{},
+			Nginx:          types.Nginx{Installed: installed, InstallMethods: methods},
+		}
+	}
+
+	t.Run("rejects unknown service task types", func(t *testing.T) {
+		if err := store.SaveNode(ctx, agentNode("agent-unknown", true, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-unknown", "nginx.exploit"); !errors.Is(err, ErrTaskConflict) {
+			t.Fatalf("error = %v, want ErrTaskConflict", err)
+		}
+	})
+
+	t.Run("requires installed nginx", func(t *testing.T) {
+		if err := store.SaveNode(ctx, agentNode("agent-missing", false, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-missing", "nginx.stop"); !errors.Is(err, ErrTaskConflict) {
+			t.Fatalf("error = %v, want ErrTaskConflict", err)
+		}
+	})
+
+	t.Run("queues stop restart reload", func(t *testing.T) {
+		if err := store.SaveNode(ctx, agentNode("agent-ops", true, nil)); err != nil {
+			t.Fatal(err)
+		}
+		for _, taskType := range []string{"nginx.stop", "nginx.restart", "nginx.reload"} {
+			task, err := store.CreateNginxServiceTask(ctx, "agent-ops", taskType)
+			if err != nil {
+				t.Fatalf("create %s: %v", taskType, err)
+			}
+			if task.Type != taskType || task.Status != "queued" || task.Method != "" {
+				t.Fatalf("task = %#v", task)
+			}
+			// 标记完成，避免与下一个任务冲突。
+			if err := store.db.Model(&AgentTask{}).Where("id = ?", task.ID).Update("status", "succeeded").Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	t.Run("uninstall requires package manager support", func(t *testing.T) {
+		if err := store.SaveNode(ctx, agentNode("agent-nopm", true, []string{})); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-nopm", "nginx.uninstall"); !errors.Is(err, ErrTaskConflict) {
+			t.Fatalf("error = %v, want ErrTaskConflict", err)
+		}
+		if err := store.SaveNode(ctx, agentNode("agent-pm", true, []string{types.NginxInstallMethodPackageManager})); err != nil {
+			t.Fatal(err)
+		}
+		task, err := store.CreateNginxServiceTask(ctx, "agent-pm", "nginx.uninstall")
+		if err != nil || task.Type != "nginx.uninstall" {
+			t.Fatalf("task = %#v, err = %v", task, err)
+		}
+	})
+
+	t.Run("conflicts with pending nginx task", func(t *testing.T) {
+		if err := store.SaveNode(ctx, agentNode("agent-busy", true, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-busy", "nginx.stop"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-busy", "nginx.reload"); !errors.Is(err, ErrTaskConflict) {
+			t.Fatalf("error = %v, want ErrTaskConflict", err)
+		}
+		if _, err := store.CreateNginxStartTask(ctx, "agent-busy"); !errors.Is(err, ErrTaskConflict) {
+			t.Fatalf("start task error = %v, want ErrTaskConflict", err)
+		}
+	})
+
+	t.Run("rejects unknown node", func(t *testing.T) {
+		if _, err := store.CreateNginxServiceTask(ctx, "agent-absent", "nginx.stop"); !errors.Is(err, ErrNodeNotFound) {
+			t.Fatalf("error = %v, want ErrNodeNotFound", err)
+		}
+	})
+}
+
 func TestFailStaleAgentTaskRejectsRecentAndMissingTasks(t *testing.T) {
 	store, _ := openTestStore(t)
 	ctx := context.Background()

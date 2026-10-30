@@ -66,3 +66,19 @@ export async function startNginx(id: string): Promise<NginxOperationResult> {
     },
   );
 }
+
+// Nginx 服务操作：停止、重启、重载和卸载；本机节点同步执行，Agent 节点返回 202 和排队中的 task。
+export type NginxServiceOperation = "stop" | "restart" | "reload" | "uninstall";
+
+export async function operateNginx(
+  id: string,
+  operation: NginxServiceOperation,
+): Promise<NginxOperationResult> {
+  return apiFetch<NginxOperationResult>(
+    `/api/nodes/${encodeURIComponent(id)}/nginx/${operation}`,
+    {
+      method: "POST",
+      body: { confirmed: true },
+    },
+  );
+}

@@ -172,6 +172,67 @@ func TestRunAgentTaskAppliesWebsites(t *testing.T) {
 	}
 }
 
+func TestRunAgentTaskNginxServiceOperations(t *testing.T) {
+	var result map[string]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	original := nginxServiceTaskOps
+	t.Cleanup(func() { nginxServiceTaskOps = original })
+	var ran []string
+	nginxServiceTaskOps = map[string]func(context.Context) error{}
+	for _, taskType := range []string{"nginx.start", "nginx.stop", "nginx.restart", "nginx.reload", "nginx.uninstall"} {
+		nginxServiceTaskOps[taskType] = func(context.Context) error {
+			ran = append(ran, taskType)
+			return nil
+		}
+	}
+
+	installed := func() (types.Node, error) {
+		return types.Node{ID: "agent_svc", Name: "edge", Hostname: "edge-1", Nginx: types.Nginx{Installed: true, Running: true}}, nil
+	}
+	for _, taskType := range []string{"nginx.stop", "nginx.restart", "nginx.reload", "nginx.uninstall"} {
+		if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_svc", agentTask{ID: "task-" + taskType, Type: taskType}, installed); err != nil {
+			t.Fatal(err)
+		}
+		if result["status"] != "succeeded" {
+			t.Fatalf("%s reported result = %#v", taskType, result)
+		}
+	}
+	if strings.Join(ran, ",") != "nginx.stop,nginx.restart,nginx.reload,nginx.uninstall" {
+		t.Fatalf("ran operations = %v", ran)
+	}
+
+	// 未安装 Nginx 时服务操作任务失败。
+	ran = nil
+	missing := func() (types.Node, error) {
+		return types.Node{ID: "agent_svc", Name: "edge", Hostname: "edge-1"}, nil
+	}
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_svc", agentTask{ID: "task-missing", Type: "nginx.reload"}, missing); err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != "failed" || !strings.Contains(result["error"], "nginx is not installed") {
+		t.Fatalf("reported failure = %#v", result)
+	}
+	if len(ran) != 0 {
+		t.Fatalf("service operation ran without nginx: %v", ran)
+	}
+}
+
 func TestAgentConfigWriteIsPrivate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "agent.json")
 	if err := writeAgentConfig(path, agentConfig{Server: "https://example.com", NodeID: "agent_x", Credential: "secret"}); err != nil {

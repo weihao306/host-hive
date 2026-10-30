@@ -82,7 +82,15 @@
   <text x="342" y="229" class="sans text small" font-weight="700">当前服务：Nginx</text><circle cx="462" cy="226" r="3" fill="#27B98F"/><text x="473" y="230" class="sans" fill="#228365" font-size="11" font-weight="600">正常</text>
   <line x1="586" y1="217" x2="586" y2="241" class="line"/><text x="612" y="230" class="sans muted tiny">配置目录</text><text x="670" y="230" class="sans text tiny">已连接</text>
   <line x1="781" y1="217" x2="781" y2="241" class="line"/><text x="807" y="230" class="sans muted tiny">最近检查</text><text x="865" y="230" class="sans text tiny">刚刚</text>
-  <text x="1378" y="230" text-anchor="end" class="sans" fill="#279B7D" font-size="10" font-weight="600">nginx -t 通过　·　可 reload</text>
+
+  <!-- Nginx service operations: 启动在运行中时置灰，卸载为危险操作 -->
+  <line x1="920" y1="217" x2="920" y2="241" class="line"/>
+  <rect x="944" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="971" y="233" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10" font-weight="600">启动</text>
+  <rect x="1006" y="215" width="54" height="28" rx="7" fill="#FFFFFF" stroke="#E1EBE7"/><text x="1033" y="233" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">停止</text>
+  <rect x="1068" y="215" width="54" height="28" rx="7" fill="#FFFFFF" stroke="#E1EBE7"/><text x="1095" y="233" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">重启</text>
+  <rect x="1130" y="215" width="54" height="28" rx="7" fill="#FFFFFF" stroke="#E1EBE7"/><text x="1157" y="233" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">重载</text>
+  <rect x="1192" y="215" width="54" height="28" rx="7" fill="#FFFFFF" stroke="#E1EBE7"/><text x="1219" y="233" text-anchor="middle" class="sans" fill="#B45F58" font-size="10" font-weight="600">卸载</text>
+  <text x="1390" y="230" text-anchor="end" class="sans" fill="#279B7D" font-size="10" font-weight="600">nginx -t 通过　·　可 reload</text>
 
   <!-- Statistics -->
   <g filter="url(#shadow)"><rect x="284" y="278" width="265" height="88" rx="13" class="card"/><rect x="565" y="278" width="265" height="88" rx="13" class="card"/><rect x="846" y="278" width="265" height="88" rx="13" class="card"/><rect x="1127" y="278" width="279" height="88" rx="13" class="card"/></g>

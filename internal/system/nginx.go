@@ -29,10 +29,29 @@ var errNginxInstallUnsupported = errors.New("Nginx package installation is not s
 
 // StartNginx enables the systemd unit at boot and starts it now.
 func StartNginx(ctx context.Context) error {
+	return runNginxSystemctl(ctx, "start and enable Nginx", "enable", "--now", "nginx")
+}
+
+// StopNginx 停止 Nginx 服务，保留既有开机自启设置。
+func StopNginx(ctx context.Context) error {
+	return runNginxSystemctl(ctx, "stop Nginx", "stop", "nginx")
+}
+
+// RestartNginx 重启 Nginx 服务。
+func RestartNginx(ctx context.Context) error {
+	return runNginxSystemctl(ctx, "restart Nginx", "restart", "nginx")
+}
+
+// ReloadNginx 重载 Nginx 配置，不中断服务。
+func ReloadNginx(ctx context.Context) error {
+	return runNginxSystemctl(ctx, "reload Nginx", "reload", "nginx")
+}
+
+// runNginxSystemctl 通过 systemd 执行 Nginx 服务操作；非 root 时使用 sudo -n，避免交互式密码提示挂起。
+func runNginxSystemctl(ctx context.Context, description string, args ...string) error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return errors.New("systemd systemctl is not available")
 	}
-	args := []string{"enable", "--now", "nginx"}
 	command := "systemctl"
 	if os.Geteuid() != 0 {
 		sudo, err := exec.LookPath("sudo")
@@ -44,9 +63,24 @@ func StartNginx(ctx context.Context) error {
 	}
 	output, err := exec.CommandContext(ctx, command, args...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("start and enable Nginx: %w: %s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("%s: %w: %s", description, err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+// UninstallNginx 使用系统包管理器移除 Nginx 软件包；软件包脚本会同时停止服务并取消开机自启。
+func UninstallNginx(ctx context.Context) error {
+	values, err := readOSRelease("/etc/os-release")
+	if err != nil {
+		return fmt.Errorf("read operating system information: %w", err)
+	}
+	manager, ok := packageManagerForOS(values["ID"], values["ID_LIKE"], exec.LookPath)
+	if !ok {
+		return errors.New("Nginx package manager uninstall is not supported on this system")
+	}
+	return runPackageManagerCommand(ctx, manager, os.Geteuid(), exec.LookPath, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	}, "remove", "-y", "nginx")
 }
 
 // InstallNginx installs Nginx using the supported system package manager.
@@ -157,12 +191,16 @@ func hasFamily(values []string, family map[string]bool) bool {
 
 // runPackageManagerInstall 在非 root 时使用 sudo -n，避免安装过程因交互式密码提示而挂起。
 func runPackageManagerInstall(ctx context.Context, manager packageManager, effectiveUID int, lookPath lookPathFunc, run commandRunner) error {
+	return runPackageManagerCommand(ctx, manager, effectiveUID, lookPath, run, "install", "-y", "nginx")
+}
+
+// runPackageManagerCommand 在非 root 时使用 sudo -n 执行包管理器命令，失败时附带命令输出。
+func runPackageManagerCommand(ctx context.Context, manager packageManager, effectiveUID int, lookPath lookPathFunc, run commandRunner, args ...string) error {
 	command := manager.path
-	args := []string{"install", "-y", "nginx"}
 	if effectiveUID != 0 {
 		sudo, err := lookPath("sudo")
 		if err != nil {
-			return errors.New("Nginx 安装需要 root 权限；请以 root 运行服务或配置 sudo -n 权限")
+			return errors.New("Nginx 包管理器操作需要 root 权限；请以 root 运行服务或配置 sudo -n 权限")
 		}
 		command = sudo
 		args = append([]string{"-n", manager.path}, args...)

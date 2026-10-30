@@ -33,6 +33,10 @@
   const typeLabels: Record<string, string> = {
     "nginx.install": "安装 Nginx",
     "nginx.start": "启动并启用 Nginx",
+    "nginx.stop": "停止 Nginx",
+    "nginx.restart": "重启 Nginx",
+    "nginx.reload": "重载 Nginx 配置",
+    "nginx.uninstall": "卸载 Nginx",
     "website.apply": "应用网站配置",
   };
   // website.apply 任务的 method 记录操作来源（"<操作>:<域名>"），用于展示中文任务名。

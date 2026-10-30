@@ -7,7 +7,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
 - 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；HTTPS、编译安装和 Docker 安装尚未支持。
-- 网站页 Nginx 状态栏支持启动并设置开机自启；服务操作目前支持本机和 Agent 节点，其他停止、重启、重载、卸载入口尚未开放。
+- 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。Agent 还会主动建立独立 WSS 终端连接，终端初始只提供 Agent 声明并本地验证的 `root` 用户。终端会话输入输出不持久化，仅记录会话元数据；这是高权限远程 shell，必须保护 Agent 凭证和管理员账户。
@@ -98,7 +98,7 @@ make rpm SAVE_IMAGE=1
 
 ## HTTP API
 
-除 `/healthz` 和专用 Agent 注册/心跳 API 外的业务 API 均需要登录会话；Nginx 安装接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
+除 `/healthz` 和专用 Agent 注册/心跳 API 外的业务 API 均需要登录会话；Nginx 安装和服务操作接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
 
 | 方法 | 路径 | 返回内容 |
 | --- | --- | --- |
@@ -115,6 +115,10 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/node/metrics` | 刷新并持久化本机指标后，以单元素 JSON 数组返回本机节点 |
 | `POST` | `/api/nodes/local/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，仅接受本机回环连接，在本机使用 dnf/yum 安装 Nginx；Host Hive 不会主动启用或启动服务 |
 | `POST` | `/api/nodes/:id/nginx/start` | 请求 `{"confirmed":true}`；本机通过 systemd 启动并设置开机自启（仅回环请求），Agent 节点通过固定任务执行 |
+| `POST` | `/api/nodes/:id/nginx/stop` | 请求 `{"confirmed":true}`；通过 systemd 停止 Nginx 服务，保留开机自启设置；本机仅回环请求，Agent 节点通过固定任务执行 |
+| `POST` | `/api/nodes/:id/nginx/restart` | 请求 `{"confirmed":true}`；通过 systemd 重启 Nginx 服务；本机仅回环请求，Agent 节点通过固定任务执行 |
+| `POST` | `/api/nodes/:id/nginx/reload` | 请求 `{"confirmed":true}`；通过 systemd 重载 Nginx 配置，不中断服务；本机仅回环请求，Agent 节点通过固定任务执行 |
+| `POST` | `/api/nodes/:id/nginx/uninstall` | 请求 `{"confirmed":true}`；在 RedHat 系系统通过 dnf/yum 卸载 Nginx 软件包（软件包脚本同时停止服务并取消开机自启）；本机仅回环请求，Agent 节点通过固定任务执行 |
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/:id/websites` | 获取网站列表 |

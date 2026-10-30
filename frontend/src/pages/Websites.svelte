@@ -6,7 +6,9 @@
     getNginxInstall,
     installNginx,
     startNginx,
+    operateNginx,
   } from "../lib/api/nodes";
+  import type { NginxServiceOperation } from "../lib/api/nodes";
   import { listTasks } from "../lib/api/tasks";
   import {
     listWebsites,
@@ -26,8 +28,60 @@
 
   const INSTALL_POLL_INTERVAL = 4_000;
   const INSTALL_POLL_RETRY = 5_000;
-  const START_POLL_INTERVAL = 3_500;
-  const START_POLL_RETRY = 5_000;
+  const SERVICE_POLL_INTERVAL = 3_500;
+  const SERVICE_POLL_RETRY = 5_000;
+
+  type NginxServiceOp = "start" | NginxServiceOperation;
+
+  // Nginx 服务操作的确认文案与成功提示；taskType 对应 Agent 固定任务类型。
+  const serviceOpMeta: Record<
+    NginxServiceOp,
+    { taskType: string; label: string; confirm: string; success: string }
+  > = {
+    start: {
+      taskType: "nginx.start",
+      label: "启动",
+      confirm: "确认立即启动 Nginx 并设置为开机自启？",
+      success: "Nginx 已启动并设置为开机自启。",
+    },
+    stop: {
+      taskType: "nginx.stop",
+      label: "停止",
+      confirm:
+        "确认停止 Nginx 服务？网站将暂时无法访问；开机自启设置保持不变。",
+      success: "Nginx 已停止。",
+    },
+    restart: {
+      taskType: "nginx.restart",
+      label: "重启",
+      confirm: "确认重启 Nginx 服务？",
+      success: "Nginx 已重启。",
+    },
+    reload: {
+      taskType: "nginx.reload",
+      label: "重载",
+      confirm: "确认重载 Nginx 配置？",
+      success: "Nginx 配置已重载。",
+    },
+    uninstall: {
+      taskType: "nginx.uninstall",
+      label: "卸载",
+      confirm:
+        "确认通过包管理器卸载 Nginx？卸载后网站管理不可用，已有网站配置文件可能保留在系统中。",
+      success: "Nginx 已卸载。",
+    },
+  };
+
+  // 按任务类型反查服务操作，用于 Agent 任务轮询。
+  const serviceTaskMeta: Record<
+    string,
+    { label: string; success: string }
+  > = Object.fromEntries(
+    Object.values(serviceOpMeta).map((meta) => [
+      meta.taskType,
+      { label: meta.label, success: meta.success },
+    ]),
+  );
   // 远程节点的网站配置通过 Agent 任务下发，pending 状态下定期刷新列表。
   const WEBSITE_SYNC_INTERVAL = 3_500;
 
@@ -47,16 +101,16 @@
   let activeFilter = $state<Filter>("all");
   let loadingWebsites = $state(false);
 
-  // 安装/启动任务状态。
+  // 安装/服务操作任务状态。
   let remoteInstallActive = $state(false);
-  let remoteStartActive = $state(false);
+  let remoteServiceActive = $state(false);
   let installerMessage = $state("");
   let installerMessageError = $state(false);
   let installerTaskFailed = $state(false);
   let installerLog = $state("");
   let installBusy = $state(false);
   let installTimer: ReturnType<typeof setTimeout> | null = null;
-  let startTimer: ReturnType<typeof setTimeout> | null = null;
+  let serviceTimer: ReturnType<typeof setTimeout> | null = null;
   let websiteSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 添加网站弹窗表单。
@@ -125,9 +179,23 @@
   );
 
   const startDisabled = $derived(
-    remoteStartActive ||
+    remoteServiceActive ||
       !nginx?.installed ||
       Boolean(nginx?.running && nginx?.enabled),
+  );
+
+  // 停止、重启和重载需要服务正在运行；卸载只要求已安装且支持包管理器。
+  const stopDisabled = $derived(
+    remoteServiceActive || !nginx?.installed || !nginx?.running,
+  );
+  const restartDisabled = $derived(
+    remoteServiceActive || !nginx?.installed || !nginx?.running,
+  );
+  const reloadDisabled = $derived(
+    remoteServiceActive || !nginx?.installed || !nginx?.running,
+  );
+  const uninstallDisabled = $derived(
+    remoteServiceActive || !nginx?.installed || !packageMethodAvailable,
   );
 
   const installDisabled = $derived(
@@ -273,64 +341,69 @@
     }
   }
 
-  function scheduleStartPoll(delay: number) {
-    clearStartTimer();
-    startTimer = setTimeout(() => void pollRemoteStart(), delay);
+  function scheduleServicePoll(delay: number) {
+    clearServiceTimer();
+    serviceTimer = setTimeout(() => void pollRemoteService(), delay);
   }
 
-  function clearStartTimer() {
-    if (startTimer !== null) {
-      clearTimeout(startTimer);
-      startTimer = null;
+  function clearServiceTimer() {
+    if (serviceTimer !== null) {
+      clearTimeout(serviceTimer);
+      serviceTimer = null;
     }
   }
 
-  async function start() {
+  async function operateService(op: NginxServiceOp) {
     if (!node) return;
-    if (!window.confirm("确认立即启动 Nginx 并设置为开机自启？")) return;
-    remoteStartActive = true;
+    const meta = serviceOpMeta[op];
+    if (!window.confirm(meta.confirm)) return;
+    remoteServiceActive = true;
     try {
-      const result = await startNginx(pathNodeID);
+      const result =
+        op === "start"
+          ? await startNginx(pathNodeID)
+          : await operateNginx(pathNodeID, op);
       if (result.task) {
-        setInstallerMessage("Agent 启动任务已创建，正在等待执行…");
-        scheduleStartPoll(1500);
+        setInstallerMessage(`Agent ${meta.label}任务已创建，正在等待执行…`);
+        scheduleServicePoll(1500);
       } else {
-        setInstallerMessage(result.message || "Nginx 已启动并设置为开机自启。");
+        setInstallerMessage(result.message || meta.success);
         await loadNode();
-        remoteStartActive = false;
+        remoteServiceActive = false;
       }
     } catch (error) {
       setInstallerMessage(
-        error instanceof Error ? error.message : "启动 Nginx 失败。",
+        error instanceof Error ? error.message : `${meta.label} Nginx 失败。`,
         true,
       );
-      remoteStartActive = false;
+      remoteServiceActive = false;
     }
   }
 
-  async function pollRemoteStart() {
+  async function pollRemoteService() {
     try {
       const tasks = await listTasks(pathNodeID);
       const task = Array.isArray(tasks)
-        ? tasks.find((item) => item.type === "nginx.start")
+        ? tasks.find((item) => serviceTaskMeta[item.type])
         : undefined;
-      if (!task) throw new Error("未找到启动任务。");
+      if (!task) throw new Error("未找到服务操作任务。");
+      const meta = serviceTaskMeta[task.type];
       if (task.status === "queued" || task.status === "running") {
         setInstallerMessage(
           task.status === "queued"
-            ? "启动任务等待 Agent 执行…"
-            : "Agent 正在启动 Nginx…",
+            ? `${meta.label}任务等待 Agent 执行…`
+            : `Agent 正在${meta.label} Nginx…`,
         );
-        scheduleStartPoll(START_POLL_INTERVAL);
+        scheduleServicePoll(SERVICE_POLL_INTERVAL);
         return;
       }
-      remoteStartActive = false;
+      remoteServiceActive = false;
       if (task.status === "succeeded") {
-        setInstallerMessage("Nginx 已启动并设置为开机自启。");
+        setInstallerMessage(meta.success);
         await loadNode();
       } else {
         setInstallerMessage(
-          `启动失败：${task.error || "请查看任务日志。"}`,
+          `${meta.label}失败：${task.error || "请查看任务日志。"}`,
           true,
         );
       }
@@ -339,7 +412,7 @@
         error instanceof Error ? error.message : "无法读取 Agent 任务状态。",
         true,
       );
-      scheduleStartPoll(START_POLL_RETRY);
+      scheduleServicePoll(SERVICE_POLL_RETRY);
     }
   }
 
@@ -493,10 +566,10 @@
 
   onMount(() => {
     void loadNode();
-    // 组件销毁时停止安装、启动与网站同步轮询，避免离开页面后继续请求。
+    // 组件销毁时停止安装、服务操作与网站同步轮询，避免离开页面后继续请求。
     return () => {
       clearInstallTimer();
-      clearStartTimer();
+      clearServiceTimer();
       clearWebsiteSyncTimer();
     };
   });
@@ -570,34 +643,47 @@
         type="button"
         class="nginx-action"
         disabled={startDisabled}
-        onclick={() => void start()}>启动</button
+        onclick={() => void operateService("start")}>启动</button
       >
       <button
         type="button"
         class="nginx-action"
-        disabled
-        title="服务操作接口尚未提供">停止</button
+        disabled={stopDisabled}
+        onclick={() => void operateService("stop")}>停止</button
       >
       <button
         type="button"
         class="nginx-action"
-        disabled
-        title="服务操作接口尚未提供">重启</button
+        disabled={restartDisabled}
+        onclick={() => void operateService("restart")}>重启</button
       >
       <button
         type="button"
         class="nginx-action"
-        disabled
-        title="服务操作接口尚未提供">重载</button
+        disabled={reloadDisabled}
+        onclick={() => void operateService("reload")}>重载</button
       >
       <button
         type="button"
         class="nginx-action danger"
-        disabled
-        title="卸载接口尚未提供">卸载</button
+        disabled={uninstallDisabled}
+        title={nginx?.installed && !packageMethodAvailable
+          ? "当前系统不支持包管理器卸载"
+          : undefined}
+        onclick={() => void operateService("uninstall")}>卸载</button
       >
     </div>
   </section>
+
+  <!-- 已安装 Nginx 时，服务操作结果展示在状态栏下方；未安装时由安装区块展示。 -->
+  <p
+    class="installer-message service-message"
+    class:error-message={installerMessageError}
+    role="status"
+    hidden={installerMessage === "" || !nginx?.installed}
+  >
+    {installerMessage}
+  </p>
 
   {#if node !== null && !nginx?.installed}
     <section class="nginx-installer">
@@ -1227,6 +1313,10 @@
     border-color: #f0d2cc;
     background: #fff1ef;
     color: #a54c3c;
+  }
+
+  .service-message {
+    margin: 12px 0 0;
   }
 
   .installer-log-panel {

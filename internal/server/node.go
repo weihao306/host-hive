@@ -243,13 +243,93 @@ func (s *Server) GetAgentNginxInstall(c *gin.Context) {
 	c.JSON(http.StatusOK, task)
 }
 
+// nginxServiceOp 描述一个 Nginx 服务操作：本机节点同步执行，Agent 节点排队同名固定任务。
+type nginxServiceOp struct {
+	taskType       string // 固定任务类型，如 nginx.stop
+	confirmError   string // 未确认时的错误提示
+	conflictError  string // Agent 节点任务冲突时的错误提示
+	successMessage string
+	failurePrefix  string
+}
+
 // StartNginx starts Nginx now and enables its systemd unit at boot.
 func (s *Server) StartNginx(c *gin.Context) {
+	s.operateNginxService(c, nginxServiceOp{
+		taskType:       "nginx.start",
+		confirmError:   "请先确认启动并设置开机自启",
+		conflictError:  "Nginx 未安装或已有未完成任务",
+		successMessage: "Nginx 已启动并设置为开机自启",
+		failurePrefix:  "启动 Nginx 失败",
+	})
+}
+
+// StopNginx 停止 Nginx 服务，保留开机自启设置。
+func (s *Server) StopNginx(c *gin.Context) {
+	s.operateNginxService(c, nginxServiceOp{
+		taskType:       "nginx.stop",
+		confirmError:   "请先确认停止 Nginx",
+		conflictError:  "Nginx 未安装或已有未完成任务",
+		successMessage: "Nginx 已停止",
+		failurePrefix:  "停止 Nginx 失败",
+	})
+}
+
+// RestartNginx 重启 Nginx 服务。
+func (s *Server) RestartNginx(c *gin.Context) {
+	s.operateNginxService(c, nginxServiceOp{
+		taskType:       "nginx.restart",
+		confirmError:   "请先确认重启 Nginx",
+		conflictError:  "Nginx 未安装或已有未完成任务",
+		successMessage: "Nginx 已重启",
+		failurePrefix:  "重启 Nginx 失败",
+	})
+}
+
+// ReloadNginx 重载 Nginx 配置，不中断服务。
+func (s *Server) ReloadNginx(c *gin.Context) {
+	s.operateNginxService(c, nginxServiceOp{
+		taskType:       "nginx.reload",
+		confirmError:   "请先确认重载 Nginx 配置",
+		conflictError:  "Nginx 未安装或已有未完成任务",
+		successMessage: "Nginx 配置已重载",
+		failurePrefix:  "重载 Nginx 失败",
+	})
+}
+
+// UninstallNginx 通过包管理器卸载 Nginx，软件包脚本会同时停止服务并取消开机自启。
+func (s *Server) UninstallNginx(c *gin.Context) {
+	s.operateNginxService(c, nginxServiceOp{
+		taskType:       "nginx.uninstall",
+		confirmError:   "请先确认卸载 Nginx",
+		conflictError:  "Nginx 未安装、系统不支持包管理器卸载或已有未完成任务",
+		successMessage: "Nginx 已卸载",
+		failurePrefix:  "卸载 Nginx 失败",
+	})
+}
+
+// runLocalNginxService 在本机执行 Nginx 服务操作；operation 为固定任务类型。
+func runLocalNginxService(ctx context.Context, operation string) error {
+	switch operation {
+	case "nginx.start":
+		return system.StartNginx(ctx)
+	case "nginx.stop":
+		return system.StopNginx(ctx)
+	case "nginx.restart":
+		return system.RestartNginx(ctx)
+	case "nginx.reload":
+		return system.ReloadNginx(ctx)
+	case "nginx.uninstall":
+		return system.UninstallNginx(ctx)
+	}
+	return fmt.Errorf("unsupported Nginx service operation %q", operation)
+}
+
+func (s *Server) operateNginxService(c *gin.Context, op nginxServiceOp) {
 	var request struct {
 		Confirmed bool `json:"confirmed"`
 	}
 	if c.ShouldBindJSON(&request) != nil || !request.Confirmed {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请先确认启动并设置开机自启"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": op.confirmError})
 		return
 	}
 	if c.Param("id") == localNodeID {
@@ -257,8 +337,8 @@ func (s *Server) StartNginx(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 服务操作仅允许通过本机回环地址访问控制台"})
 			return
 		}
-		s.nginxStart.Lock()
-		defer s.nginxStart.Unlock()
+		s.nginxService.Lock()
+		defer s.nginxService.Unlock()
 		if err := s.refreshLocalNode(c.Request.Context()); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
 			return
@@ -268,40 +348,57 @@ func (s *Server) StartNginx(c *gin.Context) {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
 			return
 		}
-		if err := system.StartNginx(c.Request.Context()); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("启动 Nginx 失败：%v", err)})
+		// 卸载通过包管理器执行，只在支持包管理器的系统上提供。
+		if op.taskType == "nginx.uninstall" && !containsString(node.Nginx.InstallMethods, types.NginxInstallMethodPackageManager) {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "当前系统不支持包管理器卸载"})
+			return
+		}
+		run := s.serviceNginx
+		if run == nil {
+			run = runLocalNginxService
+		}
+		if err := run(c.Request.Context(), op.taskType); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("%s：%v", op.failurePrefix, err)})
 			return
 		}
 		if err := s.refreshLocalNode(c.Request.Context()); err != nil {
-			c.JSON(http.StatusOK, gin.H{"message": "Nginx 启动命令已成功执行，但无法刷新状态，请重新加载页面。", "nginx": node.Nginx})
+			c.JSON(http.StatusOK, gin.H{"message": op.successMessage + "，但无法刷新状态，请重新加载页面。", "nginx": node.Nginx})
 			return
 		}
 		node, err = s.store.GetNode(c.Request.Context(), localNodeID)
 		if err != nil {
-			c.JSON(http.StatusOK, gin.H{"message": "Nginx 启动命令已成功执行，请重新加载页面确认状态。"})
+			c.JSON(http.StatusOK, gin.H{"message": op.successMessage + "，请重新加载页面确认状态。"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"message": "Nginx 已启动并设置为开机自启", "nginx": node.Nginx})
+		c.JSON(http.StatusOK, gin.H{"message": op.successMessage, "nginx": node.Nginx})
 		return
 	}
 	if c.Param("id") == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
 		return
 	}
-	task, err := s.store.CreateNginxStartTask(c.Request.Context(), c.Param("id"))
+	task, err := s.createNginxServiceTask(c.Request.Context(), c.Param("id"), op.taskType)
 	if errors.Is(err, storage.ErrNodeNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
 		return
 	}
 	if errors.Is(err, storage.ErrTaskConflict) {
-		c.JSON(http.StatusConflict, gin.H{"error": "Nginx 未安装或已有未完成任务"})
+		c.JSON(http.StatusConflict, gin.H{"error": op.conflictError})
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建启动任务"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建服务操作任务"})
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
+}
+
+// createNginxServiceTask 按操作类型选择对应的固定任务创建方法。
+func (s *Server) createNginxServiceTask(ctx context.Context, nodeID, taskType string) (storage.AgentTask, error) {
+	if taskType == "nginx.start" {
+		return s.store.CreateNginxStartTask(ctx, nodeID)
+	}
+	return s.store.CreateNginxServiceTask(ctx, nodeID, taskType)
 }
 
 type taskSummary struct {

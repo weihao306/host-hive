@@ -447,14 +447,25 @@ var applyAgentWebsites = func(ctx context.Context, payload string) error {
 	return system.WebsiteManager{}.Apply(ctx, websites)
 }
 
-// runAgentTask 处理 nginx.install / nginx.start / website.apply 任务，执行前先把状态改为 running，结束后上报终态；
+// nginxServiceTaskOps 把 Nginx 服务固定任务类型映射到本机执行函数；测试中可替换。
+var nginxServiceTaskOps = map[string]func(context.Context) error{
+	"nginx.start":     system.StartNginx,
+	"nginx.stop":      system.StopNginx,
+	"nginx.restart":   system.RestartNginx,
+	"nginx.reload":    system.ReloadNginx,
+	"nginx.uninstall": system.UninstallNginx,
+}
+
+// runAgentTask 处理 nginx.install / nginx.start / nginx.stop / nginx.restart / nginx.reload / nginx.uninstall / website.apply 任务，
+// 执行前先把状态改为 running，结束后上报终态；
 // 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态。
 func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task agentTask, collect func() (types.Node, error)) error {
 	status, message := "failed", "unsupported task"
 	// website.apply 的 Method 只记录操作来源（如 create:example.com）供任务日志展示，
 	// 执行内容始终以重新校验过的 Payload 为准，因此不限制 Method 取值。
+	_, isServiceTask := nginxServiceTaskOps[task.Type]
 	valid := task.ID != "" && ((task.Type == "nginx.install" && task.Method == types.NginxInstallMethodPackageManager) ||
-		(task.Type == "nginx.start" && task.Method == "") ||
+		(isServiceTask && task.Method == "") ||
 		(task.Type == types.AgentTaskWebsiteApply))
 	if !valid {
 		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
@@ -469,11 +480,13 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential, no
 			}
 		})
 	}
-	if err == nil && task.Type == "nginx.start" {
-		if !local.Nginx.Installed {
-			err = errors.New("nginx is not installed")
-		} else {
-			err = system.StartNginx(ctx)
+	if err == nil {
+		if op, ok := nginxServiceTaskOps[task.Type]; ok {
+			if !local.Nginx.Installed {
+				err = errors.New("nginx is not installed")
+			} else {
+				err = op(ctx)
+			}
 		}
 	}
 	if err == nil && task.Type == types.AgentTaskWebsiteApply {
@@ -486,7 +499,8 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential, no
 	if err == nil {
 		local, err = collect()
 	}
-	if err == nil && !local.Nginx.Installed {
+	// 卸载成功后不再检测到 nginx 属于预期结果，只有安装任务需要复核可执行文件。
+	if err == nil && task.Type == "nginx.install" && !local.Nginx.Installed {
 		err = errors.New("nginx executable was not detected after installation")
 	}
 	if err != nil {

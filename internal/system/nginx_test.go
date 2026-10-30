@@ -131,6 +131,69 @@ func TestRunPackageManagerInstall(t *testing.T) {
 	})
 }
 
+func TestNginxServiceSystemctlCommands(t *testing.T) {
+	binDir := t.TempDir()
+	capture := filepath.Join(t.TempDir(), "args")
+	// systemctl 与 sudo 桩把参数写入 CAPTURE_FILE；非 root 运行时命令经 sudo -n 转发。
+	stub := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub("systemctl", "#!/bin/sh\necho \"systemctl $*\" >> \"$CAPTURE_FILE\"\n")
+	stub("sudo", "#!/bin/sh\nshift\necho \"$*\" >> \"$CAPTURE_FILE\"\n")
+	t.Setenv("PATH", binDir)
+	t.Setenv("CAPTURE_FILE", capture)
+
+	ops := []struct {
+		name string
+		run  func(context.Context) error
+		want string
+	}{
+		{"start", StartNginx, "enable --now nginx"},
+		{"stop", StopNginx, "stop nginx"},
+		{"restart", RestartNginx, "restart nginx"},
+		{"reload", ReloadNginx, "reload nginx"},
+	}
+	for _, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			if err := op.run(context.Background()); err != nil {
+				t.Fatalf("operation error = %v", err)
+			}
+			data, err := os.ReadFile(capture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), "systemctl "+op.want) {
+				t.Fatalf("captured commands = %q, want systemctl %s", data, op.want)
+			}
+		})
+	}
+}
+
+func TestNginxServiceRequiresSystemctl(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if err := StopNginx(context.Background()); err == nil || !strings.Contains(err.Error(), "systemctl") {
+		t.Fatalf("StopNginx() error = %v, want missing systemctl error", err)
+	}
+}
+
+func TestRunPackageManagerRemove(t *testing.T) {
+	var gotCommand string
+	var gotArgs []string
+	run := func(_ context.Context, command string, args ...string) ([]byte, error) {
+		gotCommand, gotArgs = command, args
+		return nil, nil
+	}
+	manager := packageManager{name: "dnf", path: "/usr/bin/dnf"}
+	if err := runPackageManagerCommand(context.Background(), manager, 0, nil, run, "remove", "-y", "nginx"); err != nil {
+		t.Fatalf("runPackageManagerCommand() error = %v", err)
+	}
+	if gotCommand != "/usr/bin/dnf" || !reflect.DeepEqual(gotArgs, []string{"remove", "-y", "nginx"}) {
+		t.Fatalf("command = %q %#v, want dnf remove -y nginx", gotCommand, gotArgs)
+	}
+}
+
 func TestReadOSRelease(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "os-release")
 	if err := os.WriteFile(path, []byte("ID=rocky\nID_LIKE=\"rhel centos fedora\"\nPRETTY_NAME=\"Rocky Linux 9.4 (Blue Onyx)\"\n"), 0600); err != nil {
