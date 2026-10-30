@@ -18,6 +18,8 @@ export interface Website {
   state: string;
   error?: string;
   updated_at: string;
+  // 远程节点保存后由服务端返回受理的 Agent 任务 ID。
+  task_id?: string;
 }
 
 export interface WebsiteInput {

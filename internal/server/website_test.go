@@ -1,0 +1,273 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"host-hive/internal/system"
+	"host-hive/pkg/types"
+
+	"github.com/gin-gonic/gin"
+)
+
+// newWebsiteTestRouter 返回绑定同一 Server 的路由，便于直接访问 store。
+func newWebsiteTestRouter(t *testing.T) (*Server, *gin.Engine) {
+	t.Helper()
+	s := newTestServer(t)
+	if err := s.store.CreateSession(t.Context(), "test-session", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	router, err := newRouter(s)
+	if err != nil {
+		t.Fatalf("build router: %v", err)
+	}
+	return s, router
+}
+
+// enrollWebsiteAgent 注册一个 Agent 节点并上报心跳，返回节点 ID 和凭据。
+func enrollWebsiteAgent(t *testing.T, router http.Handler, nginxInstalled bool) (string, string) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/api/agent/enroll", strings.NewReader(`{"token":"website-enroll","node":{"name":"edge","hostname":"edge-1","os":"Linux","arch":"amd64","metrics":{"cpu_count":2,"load_average":[0,0,0]}}}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("enroll status=%d body=%s", response.Code, response.Body)
+	}
+	var enrolled struct {
+		NodeID     string `json:"node_id"`
+		Credential string `json:"credential"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	heartbeat := `{"id":"` + enrolled.NodeID + `","name":"edge","hostname":"edge-1","metrics":{"cpu_count":2,"load_average":[0,0,0]}`
+	if nginxInstalled {
+		heartbeat += `,"nginx":{"installed":true,"running":true,"enabled":true,"version":"1.26.2","install_methods":["package_manager"]}`
+	}
+	heartbeat += `}`
+	request = httptest.NewRequest(http.MethodPut, "/api/agent/heartbeat", strings.NewReader(heartbeat))
+	request.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("heartbeat status=%d body=%s", response.Code, response.Body)
+	}
+	return enrolled.NodeID, enrolled.Credential
+}
+
+func consoleRequest(t *testing.T, router http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func agentRequest(t *testing.T, router http.Handler, method, path, credential, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+credential)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, credential := enrollWebsiteAgent(t, router, true)
+
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if website.State != types.WebsiteStatePending || website.TaskID == "" {
+		t.Fatalf("created website = %#v", website)
+	}
+
+	// Agent 领取 website.apply 任务，载荷包含完整网站列表。
+	claim := agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next", credential, "")
+	var claimed struct {
+		Task *struct {
+			ID      string `json:"id"`
+			Type    string `json:"type"`
+			Payload string `json:"payload"`
+		} `json:"task"`
+	}
+	if err := json.Unmarshal(claim.Body.Bytes(), &claimed); err != nil || claimed.Task == nil {
+		t.Fatalf("claim = %s err=%v", claim.Body, err)
+	}
+	if claimed.Task.Type != types.AgentTaskWebsiteApply || claimed.Task.ID != website.TaskID {
+		t.Fatalf("claimed task = %#v", claimed.Task)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(claimed.Task.Payload), &payload); err != nil || len(payload) != 1 || payload[0].Domain != "edge.test" {
+		t.Fatalf("payload = %q err=%v", claimed.Task.Payload, err)
+	}
+
+	// 上报成功后网站回到 applied。
+	report := agentRequest(t, router, http.MethodPut, "/api/agent/tasks/"+claimed.Task.ID, credential, `{"status":"succeeded"}`)
+	if report.Code != http.StatusOK {
+		t.Fatalf("report status=%d body=%s", report.Code, report.Body)
+	}
+	list := consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites", "")
+	var websites []types.Website
+	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 1 {
+		t.Fatalf("list = %s err=%v", list.Body, err)
+	}
+	if websites[0].State != types.WebsiteStateApplied {
+		t.Fatalf("website state = %#v", websites[0])
+	}
+
+	// 停用失败时网站标记 error 并携带任务错误。
+	update := consoleRequest(t, router, http.MethodPut, "/api/nodes/"+nodeID+"/websites/"+website.ID,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","enabled":false}`)
+	if update.Code != http.StatusAccepted {
+		t.Fatalf("update status=%d body=%s", update.Code, update.Body)
+	}
+	var updated types.Website
+	if err := json.Unmarshal(update.Body.Bytes(), &updated); err != nil || updated.State != types.WebsiteStatePending || updated.Enabled {
+		t.Fatalf("updated website = %#v err=%v", updated, err)
+	}
+	claim = agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next", credential, "")
+	claimed.Task = nil
+	if err := json.Unmarshal(claim.Body.Bytes(), &claimed); err != nil || claimed.Task == nil {
+		t.Fatalf("second claim = %s err=%v", claim.Body, err)
+	}
+	report = agentRequest(t, router, http.MethodPut, "/api/agent/tasks/"+claimed.Task.ID, credential, `{"status":"failed","error":"nginx -t failed"}`)
+	if report.Code != http.StatusOK {
+		t.Fatalf("failed report status=%d body=%s", report.Code, report.Body)
+	}
+	list = consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites", "")
+	websites = nil
+	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 1 {
+		t.Fatalf("list after failure = %s err=%v", list.Body, err)
+	}
+	if websites[0].State != types.WebsiteStateError || websites[0].Error != "nginx -t failed" || websites[0].Enabled {
+		t.Fatalf("website after failure = %#v", websites[0])
+	}
+
+	// 删除也会下发任务。
+	remove := consoleRequest(t, router, http.MethodDelete, "/api/nodes/"+nodeID+"/websites/"+website.ID, "")
+	if remove.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d body=%s", remove.Code, remove.Body)
+	}
+	list = consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites", "")
+	websites = nil
+	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 0 {
+		t.Fatalf("list after delete = %s err=%v", list.Body, err)
+	}
+}
+
+func TestAgentWebsiteCreateValidation(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := enrollWebsiteAgent(t, router, true)
+
+	// 未安装 Nginx 的 Agent 节点返回 422。
+	plainID, _ := enrollWebsiteAgent(t, router, false)
+	response := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+plainID+"/websites",
+		`{"domain":"plain.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("create without nginx status=%d body=%s", response.Code, response.Body)
+	}
+
+	// 不存在的节点返回 404。
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/agent_missing/websites",
+		`{"domain":"x.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("create on missing node status=%d body=%s", response.Code, response.Body)
+	}
+
+	// 重复域名返回 409。
+	body := `{"domain":"dup.test","target_type":"url","target":"http://127.0.0.1:3000"}`
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites", body)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("first create status=%d body=%s", response.Code, response.Body)
+	}
+	var first types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	// 首个任务仍排队时重复提交返回 409（任务冲突）。
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites", body)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("conflicting create status=%d body=%s", response.Code, response.Body)
+	}
+	// 完成首个任务后，重复域名返回 409（域名冲突）。
+	task, err := s.store.ClaimAgentTask(t.Context(), nodeID)
+	if err != nil || task == nil {
+		t.Fatalf("claim task = %#v err=%v", task, err)
+	}
+	if err := s.store.UpdateAgentTask(t.Context(), nodeID, task.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites", body)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("duplicate create status=%d body=%s", response.Code, response.Body)
+	}
+
+	// 非法输入返回 400。
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid create status=%d body=%s", response.Code, response.Body)
+	}
+}
+
+// TestLocalWebsiteCreateStillAppliesDirectly 确认本机节点仍同步应用配置，不经过 Agent 任务。
+func TestLocalWebsiteCreateStillAppliesDirectly(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	s.websites = system.WebsiteManager{
+		ConfigDir: filepath.Join(t.TempDir(), "conf.d"),
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			return nil, nil
+		},
+	}
+	node := types.Node{
+		ID:             localNodeID,
+		Name:           "local",
+		Hostname:       "local-host",
+		ConnectionType: "local",
+		Status:         "online",
+		OS:             "Linux",
+		Arch:           "amd64",
+		Capabilities:   []string{"metrics"},
+		Nginx:          types.Nginx{Installed: true, Running: true, Enabled: true, InstallMethods: []string{}},
+	}
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	response := consoleRequest(t, router, http.MethodPost, "/api/nodes/local/websites",
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("local create status=%d body=%s", response.Code, response.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if website.State != types.WebsiteStateApplied || website.TaskID != "" {
+		t.Fatalf("local website = %#v", website)
+	}
+}

@@ -6,7 +6,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 
 - 本机总览：显示主机名、操作系统、架构、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
-- 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；HTTPS、编译安装、Docker 安装和远程节点尚未支持。
+- 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；HTTPS、编译安装和 Docker 安装尚未支持。
 - 网站页 Nginx 状态栏支持启动并设置开机自启；服务操作目前支持本机和 Agent 节点，其他停止、重启、重载、卸载入口尚未开放。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
@@ -54,7 +54,7 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 使用 `host-hive server --config /etc/host-hive/server.json5` 加载配置。未填写字段沿用默认值。
 
-网站配置默认写入 `/etc/nginx/conf.d/host-hive-websites.conf`。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload。
+网站配置默认写入 `/etc/nginx/conf.d/`，每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。可使用 `--nginx-config-dir` 指定目录；该目录必须被 Nginx 主配置 include，且运行服务的用户必须有写权限。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机 `/etc/nginx/conf.d` 下应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，同一节点同时只允许一个未完成的网站任务，失败时全部站点标记异常并展示任务错误。
 
 ## 构建与 RPM 打包
 
@@ -114,13 +114,13 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/nodes/:id/nginx/start` | 请求 `{"confirmed":true}`；本机通过 systemd 启动并设置开机自启（仅回环请求），Agent 节点通过固定任务执行 |
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
-| `GET` | `/api/nodes/local/websites` | 获取网站列表 |
+| `GET` | `/api/nodes/:id/websites` | 获取网站列表 |
 | `GET` | `/api/nodes/:id/tasks` | 获取当前节点的固定任务记录 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
-| `POST` | `/api/nodes/local/websites` | 创建并应用网站配置；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note` |
-| `PUT` | `/api/nodes/local/websites/:websiteID` | 更新网站或启用/停用网站 |
-| `DELETE` | `/api/nodes/local/websites/:websiteID` | 删除网站并重新应用配置 |
+| `POST` | `/api/nodes/:id/websites` | 创建网站；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites` 和 `note`。本机节点同步应用并返回 `201`；Agent 节点返回 `202` 和带 `task_id` 的待生效网站 |
+| `PUT` | `/api/nodes/:id/websites/:websiteID` | 更新网站或启用/停用网站；Agent 节点同样返回 `202` 和 `task_id` |
+| `DELETE` | `/api/nodes/:id/websites/:websiteID` | 删除网站并重新应用配置；Agent 节点在任务排队后返回 `204` |
 | `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"mode":"single","ttl_seconds":3600}`；`single` 仅注册一次，`batch` 可重复注册，token 只在创建响应明文返回 |
 | `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |
 | `DELETE` | `/api/agents/enrollment/:id` | 管理员会话撤销尚有效的注册凭据 |

@@ -28,6 +28,8 @@
   const INSTALL_POLL_RETRY = 5_000;
   const START_POLL_INTERVAL = 3_500;
   const START_POLL_RETRY = 5_000;
+  // 远程节点的网站配置通过 Agent 任务下发，pending 状态下定期刷新列表。
+  const WEBSITE_SYNC_INTERVAL = 3_500;
 
   type Filter = "all" | "enabled" | "disabled" | "error";
 
@@ -55,6 +57,7 @@
   let installBusy = $state(false);
   let installTimer: ReturnType<typeof setTimeout> | null = null;
   let startTimer: ReturnType<typeof setTimeout> | null = null;
+  let websiteSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 添加网站弹窗表单。
   let modalOpen = $state(false);
@@ -86,7 +89,7 @@
       (nginx?.install_methods ?? []).includes("package_manager"),
   );
   const websiteSupported = $derived(
-    Boolean(nginx?.installed) && node?.id === "local",
+    Boolean(nginx?.installed) && (node?.id === "local" || remoteAgent),
   );
 
   const nginxState = $derived(
@@ -340,11 +343,31 @@
     }
   }
 
+  function clearWebsiteSyncTimer() {
+    if (websiteSyncTimer !== null) {
+      clearTimeout(websiteSyncTimer);
+      websiteSyncTimer = null;
+    }
+  }
+
+  function scheduleWebsiteSync(delay = WEBSITE_SYNC_INTERVAL) {
+    clearWebsiteSyncTimer();
+    websiteSyncTimer = setTimeout(() => void loadWebsites(), delay);
+  }
+
   async function loadWebsites() {
     loadingWebsites = true;
     try {
       const list = await listWebsites(pathNodeID);
       websites = Array.isArray(list) ? list : [];
+      if (
+        remoteAgent &&
+        websites.some((item) => item.state === "pending")
+      ) {
+        scheduleWebsiteSync();
+      } else {
+        clearWebsiteSyncTimer();
+      }
     } finally {
       loadingWebsites = false;
     }
@@ -367,7 +390,10 @@
           }
         }
       }
-      if (Boolean(data.nginx?.installed) && data.id === "local") {
+      if (
+        Boolean(data.nginx?.installed) &&
+        (data.id === "local" || data.connection_type === "agent")
+      ) {
         await loadWebsites();
       }
     } catch (error) {
@@ -467,10 +493,11 @@
 
   onMount(() => {
     void loadNode();
-    // 组件销毁时停止安装与启动轮询，避免离开页面后继续请求。
+    // 组件销毁时停止安装、启动与网站同步轮询，避免离开页面后继续请求。
     return () => {
       clearInstallTimer();
       clearStartTimer();
+      clearWebsiteSyncTimer();
     };
   });
 </script>
@@ -697,6 +724,9 @@
               <div class="website-main">
                 <strong>{website.domain}</strong>
                 <small>反向代理 · {website.id}</small>
+                {#if website.state === "error" && website.error}
+                  <small class="website-error">{website.error}</small>
+                {/if}
               </div>
               <div>
                 <strong>{website.target}</strong>
@@ -707,25 +737,34 @@
               <span
                 class="website-badge"
                 class:error={website.state === "error"}
-                class:enabled={website.state !== "error" && website.enabled}
-                class:disabled={website.state !== "error" && !website.enabled}
+                class:pending={website.state === "pending"}
+                class:enabled={website.state !== "error" &&
+                  website.state !== "pending" &&
+                  website.enabled}
+                class:disabled={website.state !== "error" &&
+                  website.state !== "pending" &&
+                  !website.enabled}
                 >{website.state === "error"
                   ? "异常"
-                  : website.enabled
-                    ? "已启用"
-                    : "已停用"}</span
+                  : website.state === "pending"
+                    ? "生效中"
+                    : website.enabled
+                      ? "已启用"
+                      : "已停用"}</span
               >
               <div class="website-actions">
                 <button
                   type="button"
-                  disabled={actingWebsiteId === website.id}
+                  disabled={actingWebsiteId === website.id ||
+                    website.state === "pending"}
                   onclick={() => void toggleWebsite(website)}
                   >{website.enabled ? "停用" : "启用"}</button
                 >
                 <button
                   type="button"
                   class="danger"
-                  disabled={actingWebsiteId === website.id}
+                  disabled={actingWebsiteId === website.id ||
+                    website.state === "pending"}
                   onclick={() => void removeWebsite(website)}>删除</button
                 >
               </div>
@@ -838,8 +877,13 @@
             />
           </div>
           <p class="form-hint">
-            保存前会先执行 <code>nginx -t</code>，通过后 reload
-            应用配置。新网站默认启用。
+            {#if remoteAgent}
+              保存后下发配置任务到 Agent，先执行 <code>nginx -t</code>，通过后
+              reload 应用配置。新网站默认启用，生效前状态显示为「生效中」。
+            {:else}
+              保存前会先执行 <code>nginx -t</code>，通过后 reload
+              应用配置。新网站默认启用。
+            {/if}
           </p>
           <p class="form-error" role="alert" hidden={formError === ""}>
             {formError}
@@ -1401,6 +1445,16 @@
     color: #b77b34;
   }
 
+  .website-badge.pending {
+    background: #e8f1fb;
+    color: #3d6d9e;
+  }
+
+  .website-error {
+    color: #a54c3c;
+    overflow-wrap: anywhere;
+  }
+
   .website-actions {
     display: flex;
     gap: 4px;
@@ -1696,6 +1750,15 @@
   :global(html[data-theme="dark"]) .website-badge.disabled {
     background: #303b37;
     color: #b1beb9;
+  }
+
+  :global(html[data-theme="dark"]) .website-badge.pending {
+    background: #22333f;
+    color: #9cc4e4;
+  }
+
+  :global(html[data-theme="dark"]) .website-error {
+    color: #f0aaa0;
   }
 
   :global(html[data-theme="dark"]) .website-modal {

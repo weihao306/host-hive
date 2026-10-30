@@ -184,14 +184,14 @@ curl --fail "http://$vm_ip:18080/api/nodes"
 
 ```bash
 ssh "apps@$vm_ip" 'sudo systemctl stop host-hive-verify; sudo systemctl reset-failed host-hive-verify 2>/dev/null; sudo systemctl stop nginx 2>/dev/null'
-ssh "apps@$vm_ip" 'sudo rm -f /usr/local/bin/host-hive /etc/nginx/conf.d/host-hive-websites.conf; sudo rm -rf /var/lib/host-hive'
+ssh "apps@$vm_ip" 'sudo rm -f /usr/local/bin/host-hive /etc/nginx/conf.d/host-hive-*.conf; sudo rm -rf /var/lib/host-hive'
 ssh "apps@$vm_ip" 'sudo dnf -y remove nginx nginx-core nginx-filesystem; sudo rm -rf /etc/nginx'
 sudo virsh shutdown "$vm"
 sudo virsh list --all
 rm -rf /tmp/host-hive-verify
 ```
 
-`systemctl stop host-hive-verify` 会移除 `systemd-run` 创建的临时单元。如果虚拟机本来就有 Nginx，跳过上面的 `dnf remove` 和 `rm -rf /etc/nginx`，只删除 `host-hive-websites.conf`。`virsh shutdown` 是 ACPI 优雅关机；几秒后 `virsh list --all` 中该域应变为 `shut off`。若在步骤 1 创建了快照，也可以改用 `sudo virsh snapshot-revert "$vm" before-host-hive-verify` 直接回到基线：回滚在关机状态下创建的快照会让虚拟机停机，因此此时 `virsh shutdown` 会报 “domain is not running”，可以忽略；回滚后同样用 `sudo virsh snapshot-delete "$vm" before-host-hive-verify` 删除快照。清理只针对本次验证安装的文件和本次专用的虚拟机，不要把命令中的路径替换为包含其他数据的位置，也不要对生产虚拟机执行卸载。
+`systemctl stop host-hive-verify` 会移除 `systemd-run` 创建的临时单元。如果虚拟机本来就有 Nginx，跳过上面的 `dnf remove` 和 `rm -rf /etc/nginx`，只删除 `host-hive-*.conf`。`virsh shutdown` 是 ACPI 优雅关机；几秒后 `virsh list --all` 中该域应变为 `shut off`。若在步骤 1 创建了快照，也可以改用 `sudo virsh snapshot-revert "$vm" before-host-hive-verify` 直接回到基线：回滚在关机状态下创建的快照会让虚拟机停机，因此此时 `virsh shutdown` 会报 “domain is not running”，可以忽略；回滚后同样用 `sudo virsh snapshot-delete "$vm" before-host-hive-verify` 删除快照。清理只针对本次验证安装的文件和本次专用的虚拟机，不要把命令中的路径替换为包含其他数据的位置，也不要对生产虚拟机执行卸载。
 
 ### 网络与边界
 

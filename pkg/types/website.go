@@ -5,10 +5,14 @@ import "time"
 const (
 	WebsiteTargetURL     = "url"
 	WebsiteTargetUNIX    = "unix"
+	WebsiteStatePending  = "pending"
 	WebsiteStateApplied  = "applied"
 	WebsiteStateDisabled = "disabled"
 	WebsiteStateError    = "error"
 )
+
+// AgentTaskWebsiteApply 是控制中心下发给 Agent 的网站配置任务类型。
+const AgentTaskWebsiteApply = "website.apply"
 
 // Website describes one HTTP reverse-proxy site managed on a node.
 type Website struct {
@@ -24,6 +28,9 @@ type Website struct {
 	State      string           `json:"state"`
 	Error      string           `json:"error,omitempty"`
 	UpdatedAt  time.Time        `json:"updated_at"`
+	// TaskID 只在响应中出现：远程节点保存后返回受理的 Agent 任务，
+	// 前端据此进入轮询；不参与持久化。
+	TaskID string `json:"task_id,omitempty"`
 }
 
 type WebsiteRewrite struct {

@@ -194,6 +194,10 @@ func (s *Server) updateAgentTask(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not update task"})
 		return
 	}
+	// website.apply 任务结束后回写网站状态；失败不影响任务上报本身。
+	if err := s.store.CompleteWebsiteApply(c.Request.Context(), nodeID, c.Param("taskID")); err != nil {
+		s.logger.Error("complete website apply task", "node_id", nodeID, "task_id", c.Param("taskID"), "error", err)
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 

@@ -106,6 +106,72 @@ func TestRunAgentRequiresEnrollmentTokenForMissingConfig(t *testing.T) {
 	}
 }
 
+func TestRunAgentTaskAppliesWebsites(t *testing.T) {
+	var result map[string]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	original := applyAgentWebsites
+	t.Cleanup(func() { applyAgentWebsites = original })
+	var gotPayload string
+	applyAgentWebsites = func(_ context.Context, payload string) error {
+		gotPayload = payload
+		return nil
+	}
+
+	payload := `[{"id":"site_1","node_id":"agent_web","domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}]`
+	installed := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", Nginx: types.Nginx{Installed: true, Running: true}}, nil
+	}
+	task := agentTask{ID: "task-1", Type: types.AgentTaskWebsiteApply, Payload: payload}
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web", task, installed); err != nil {
+		t.Fatal(err)
+	}
+	if gotPayload != payload {
+		t.Fatalf("apply payload = %q, want %q", gotPayload, payload)
+	}
+	if result["status"] != "succeeded" {
+		t.Fatalf("reported result = %#v", result)
+	}
+
+	// 未安装 Nginx 时任务失败并上报错误。
+	missing := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1"}, nil
+	}
+	gotPayload = ""
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web", agentTask{ID: "task-2", Type: types.AgentTaskWebsiteApply, Payload: payload}, missing); err != nil {
+		t.Fatal(err)
+	}
+	if gotPayload != "" {
+		t.Fatalf("apply called without nginx, payload = %q", gotPayload)
+	}
+	if result["status"] != "failed" || !strings.Contains(result["error"], "nginx") {
+		t.Fatalf("reported failure = %#v", result)
+	}
+
+	// 未知任务类型被拒绝。
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web", agentTask{ID: "task-3", Type: "shell.exec"}, installed); err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != "failed" || result["error"] != "unsupported task" {
+		t.Fatalf("unsupported task result = %#v", result)
+	}
+}
+
 func TestAgentConfigWriteIsPrivate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "agent.json")
 	if err := writeAgentConfig(path, agentConfig{Server: "https://example.com", NodeID: "agent_x", Credential: "secret"}); err != nil {

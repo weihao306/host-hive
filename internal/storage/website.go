@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -115,5 +116,203 @@ func nonNilRewrites(values []types.WebsiteRewrite) []types.WebsiteRewrite {
 }
 
 var ErrWebsiteNotFound = errors.New("website not found")
+var ErrWebsiteExists = errors.New("website domain exists")
+
+// QueueWebsiteCreate 在事务内校验节点与域名冲突，写入待生效网站并排队 website.apply 任务。
+// 任务载荷是节点完整的期望网站列表，Agent 拿到后重新校验并整体应用。
+func (s *Store) QueueWebsiteCreate(ctx context.Context, nodeID string, website types.Website) (types.Website, AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&Website{}).Where("node_id = ? AND domain = ?", nodeID, website.Domain).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrWebsiteExists
+		}
+		return createWebsiteApplyTask(tx, nodeID, website, &task)
+	})
+	if err != nil {
+		return types.Website{}, AgentTask{}, err
+	}
+	website.State, website.Error = types.WebsiteStatePending, ""
+	return website, task, nil
+}
+
+// QueueWebsiteUpdate 替换网站记录并重新排队 website.apply 任务。
+func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website types.Website) (types.Website, AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&Website{}).Where("node_id = ? AND domain = ? AND id <> ?", nodeID, website.Domain, website.ID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrWebsiteExists
+		}
+		var current int64
+		if err := tx.Model(&Website{}).Where("node_id = ? AND id = ?", nodeID, website.ID).Count(&current).Error; err != nil {
+			return err
+		}
+		if current == 0 {
+			return ErrWebsiteNotFound
+		}
+		record := Website{
+			ID: website.ID, NodeID: nodeID, Domain: website.Domain,
+			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
+			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+			State: types.WebsiteStatePending, Error: "", UpdatedAt: Timestamp{Time: time.Now().UTC()},
+		}
+		result := tx.Model(&Website{}).
+			Where("node_id = ? AND id = ?", nodeID, website.ID).
+			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error", "updated_at").
+			Updates(record)
+		if result.Error != nil {
+			return fmt.Errorf("update website: %w", result.Error)
+		}
+		return queueWebsiteApply(tx, nodeID, &task)
+	})
+	if err != nil {
+		return types.Website{}, AgentTask{}, err
+	}
+	website.State, website.Error = types.WebsiteStatePending, ""
+	return website, task, nil
+}
+
+// QueueWebsiteDelete 删除网站记录并排队 website.apply 任务，让 Agent 收起对应 server 块。
+func (s *Store) QueueWebsiteDelete(ctx context.Context, nodeID, websiteID string) (AgentTask, error) {
+	var task AgentTask
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
+			return err
+		}
+		result := tx.Where("node_id = ? AND id = ?", nodeID, websiteID).Delete(&Website{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWebsiteNotFound
+		}
+		return queueWebsiteApply(tx, nodeID, &task)
+	})
+	return task, err
+}
+
+// requireWebsiteApplyTarget 复核节点是可用且已安装 Nginx 的 Agent 节点，
+// 并确认没有排队或执行中的 website.apply 任务，避免并发下发互相覆盖。
+func requireWebsiteApplyTarget(tx *gorm.DB, nodeID string) error {
+	var node Node
+	if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNodeNotFound
+		}
+		return err
+	}
+	if !node.NginxInstalled {
+		return ErrNginxNotInstalled
+	}
+	var count int64
+	if err := tx.Model(&AgentTask{}).Where("node_id = ? AND type = ? AND status IN ?", nodeID, types.AgentTaskWebsiteApply, []string{"queued", "running"}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrTaskConflict
+	}
+	return nil
+}
+
+// ErrNginxNotInstalled 表示目标 Agent 节点尚未安装 Nginx，无法下发网站配置。
+var ErrNginxNotInstalled = errors.New("nginx is not installed")
+
+// createWebsiteApplyTask 先落库网站记录（pending 状态），再读取完整列表排队任务。
+func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, task *AgentTask) error {
+	now := Timestamp{Time: time.Now().UTC()}
+	record := Website{
+		ID: website.ID, NodeID: nodeID, Domain: website.Domain,
+		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
+		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		State: types.WebsiteStatePending, Error: "", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := tx.Create(&record).Error; err != nil {
+		return fmt.Errorf("create website: %w", err)
+	}
+	return queueWebsiteApply(tx, nodeID, task)
+}
+
+func queueWebsiteApply(tx *gorm.DB, nodeID string, task *AgentTask) error {
+	var records []Website
+	if err := tx.Where("node_id = ?", nodeID).Order("domain ASC").Find(&records).Error; err != nil {
+		return err
+	}
+	websites := make([]types.Website, 0, len(records))
+	for _, record := range records {
+		websites = append(websites, record.toType())
+	}
+	payload, err := json.Marshal(websites)
+	if err != nil {
+		return err
+	}
+	if len(payload) > maxWebsiteApplyPayloadBytes {
+		return ErrWebsitePayloadTooLarge
+	}
+	id, err := randomCredential(32)
+	if err != nil {
+		return err
+	}
+	*task = AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Status: "queued", Payload: string(payload), CreatedAt: time.Now().UTC()}
+	return tx.Create(task).Error
+}
+
+// ErrWebsitePayloadTooLarge 表示网站列表超出任务载荷上限。
+var ErrWebsitePayloadTooLarge = errors.New("website payload too large")
+
+// CompleteWebsiteApply 在 Agent 上报 website.apply 终态后回写网站状态；
+// 只有节点上最新一次 website.apply 任务的结果会生效，避免迟到的重复上报覆盖新状态。
+// 成功时全部站点回到 applied，失败时全部标记 error 并携带任务错误信息。
+func (s *Store) CompleteWebsiteApply(ctx context.Context, nodeID, taskID string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task AgentTask
+		if err := tx.Where("id = ? AND node_id = ? AND type = ?", taskID, nodeID, types.AgentTaskWebsiteApply).Take(&task).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		var latest AgentTask
+		err := tx.Where("node_id = ? AND type = ?", nodeID, types.AgentTaskWebsiteApply).Order("created_at DESC").Take(&latest).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && latest.ID != task.ID {
+			return nil
+		}
+		if task.Status != "succeeded" && task.Status != "failed" {
+			return nil
+		}
+		updates := map[string]any{"state": types.WebsiteStateApplied, "error": "", "updated_at": Timestamp{Time: time.Now().UTC()}}
+		if task.Status == "failed" {
+			message := task.Error
+			if message == "" {
+				message = "应用 Nginx 配置失败"
+			}
+			updates["state"] = types.WebsiteStateError
+			updates["error"] = truncateWebsiteError(message)
+		}
+		return tx.Model(&Website{}).Where("node_id = ?", nodeID).Updates(updates).Error
+	})
+}
+
+func truncateWebsiteError(message string) string {
+	if len(message) > 2000 {
+		return message[:2000]
+	}
+	return message
+}
 
 func normalizeWebsiteDomain(domain string) string { return strings.ToLower(strings.TrimSpace(domain)) }

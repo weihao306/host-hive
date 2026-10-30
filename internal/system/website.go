@@ -46,8 +46,34 @@ type WebsiteManager struct {
 	Runner    func(context.Context, string, ...string) ([]byte, error)
 }
 
-// Apply 以原子替换方式更新配置文件：先写临时文件，nginx -t 通过后 reload；
-// 校验或重载失败时恢复旧配置，避免留下无法加载的配置。
+// 每个网站一个配置文件，文件名由网站域名派生并带 host-hive- 前缀，
+// 这样 Apply 能识别并清理不再需要的站点文件，同时不会误动目录里其他配置。
+// legacyWebsiteConfig 是早期版本所有网站共用的配置文件，应用时会被移除。
+const (
+	websiteConfigPrefix = "host-hive-"
+	legacyWebsiteConfig = "host-hive-websites.conf"
+)
+
+// WebsiteConfigName 返回网站对应的配置文件名；域名中不适合文件名的字符替换为 _。
+func WebsiteConfigName(domain string) string {
+	var name strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(domain)) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_':
+			name.WriteRune(r)
+		default:
+			name.WriteByte('_')
+		}
+	}
+	if name.Len() == 0 {
+		name.WriteString("site")
+	}
+	return websiteConfigPrefix + name.String() + ".conf"
+}
+
+// Apply 以原子替换方式更新每个网站的配置文件：先写临时文件，nginx -t 通过后 reload；
+// 校验或重载失败时恢复原有文件集合，避免留下无法加载的配置。
+// 不在期望列表中的 host-hive-*.conf（停用或已删除的网站）会被移除。
 func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) error {
 	if strings.TrimSpace(m.ConfigDir) == "" {
 		return errors.New("nginx config directory is empty")
@@ -60,17 +86,94 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 			return err
 		}
 	}
-	content, err := RenderWebsites(websites)
+	desired := map[string][]byte{}
+	for _, website := range websites {
+		if !website.Enabled {
+			continue
+		}
+		content, err := RenderWebsite(website)
+		if err != nil {
+			return err
+		}
+		desired[WebsiteConfigName(website.Domain)] = content
+	}
+	// 快照当前由 Host Hive 管理的文件，失败时整体恢复。
+	snapshot, err := m.snapshotManaged()
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(m.ConfigDir, "host-hive-websites.conf")
-	oldContent, oldErr := os.ReadFile(path)
-	hadOldConfig := oldErr == nil
-	if oldErr != nil && !errors.Is(oldErr, os.ErrNotExist) {
-		return fmt.Errorf("read existing nginx config: %w", oldErr)
+	if err := m.writeManaged(desired); err != nil {
+		return err
 	}
-	temporary, err := os.CreateTemp(m.ConfigDir, ".host-hive-websites-*.conf")
+	rollback := func() {
+		_ = m.restoreManaged(snapshot)
+	}
+	if _, err := m.run(ctx, "-t"); err != nil {
+		rollback()
+		return fmt.Errorf("nginx -t failed: %w", err)
+	}
+	if _, err := m.run(ctx, "-s", "reload"); err != nil {
+		rollback()
+		return fmt.Errorf("nginx reload failed: %w", err)
+	}
+	return nil
+}
+
+// snapshotManaged 读取配置目录中全部 host-hive-*.conf 及历史共用配置的内容。
+func (m WebsiteManager) snapshotManaged() (map[string][]byte, error) {
+	entries, err := os.ReadDir(m.ConfigDir)
+	if err != nil {
+		return nil, fmt.Errorf("read nginx config directory: %w", err)
+	}
+	snapshot := map[string][]byte{}
+	for _, entry := range entries {
+		if entry.IsDir() || !managedWebsiteConfig(entry.Name()) {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(m.ConfigDir, entry.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("read existing nginx config: %w", err)
+		}
+		snapshot[entry.Name()] = content
+	}
+	return snapshot, nil
+}
+
+func managedWebsiteConfig(name string) bool {
+	return strings.HasPrefix(name, websiteConfigPrefix) && strings.HasSuffix(name, ".conf") || name == legacyWebsiteConfig
+}
+
+// writeManaged 写入内容有变化的站点文件，并移除不再需要的托管文件。
+func (m WebsiteManager) writeManaged(desired map[string][]byte) error {
+	entries, err := os.ReadDir(m.ConfigDir)
+	if err != nil {
+		return fmt.Errorf("read nginx config directory: %w", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !managedWebsiteConfig(name) {
+			continue
+		}
+		if content, ok := desired[name]; ok {
+			if existing, readErr := os.ReadFile(filepath.Join(m.ConfigDir, name)); readErr == nil && string(existing) == string(content) {
+				delete(desired, name)
+			}
+			continue
+		}
+		if err := os.Remove(filepath.Join(m.ConfigDir, name)); err != nil {
+			return fmt.Errorf("remove stale nginx config %s: %w", name, err)
+		}
+	}
+	for name, content := range desired {
+		if err := m.writeConfig(name, content); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m WebsiteManager) writeConfig(name string, content []byte) error {
+	temporary, err := os.CreateTemp(m.ConfigDir, ".host-hive-site-*.conf")
 	if err != nil {
 		return fmt.Errorf("create temporary nginx config: %w", err)
 	}
@@ -87,23 +190,31 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("close nginx config: %w", err)
 	}
-	if err := os.Rename(temporaryName, path); err != nil {
+	if err := os.Rename(temporaryName, filepath.Join(m.ConfigDir, name)); err != nil {
 		return fmt.Errorf("activate nginx config: %w", err)
 	}
-	restore := func() {
-		if hadOldConfig {
-			_ = os.WriteFile(path, oldContent, 0o640)
-		} else {
-			_ = os.Remove(path)
+	return nil
+}
+
+// restoreManaged 把配置目录恢复到快照状态：删除快照之外的托管文件，重写快照内容。
+func (m WebsiteManager) restoreManaged(snapshot map[string][]byte) error {
+	entries, err := os.ReadDir(m.ConfigDir)
+	if err != nil {
+		return fmt.Errorf("read nginx config directory: %w", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !managedWebsiteConfig(name) {
+			continue
+		}
+		if _, ok := snapshot[name]; !ok {
+			_ = os.Remove(filepath.Join(m.ConfigDir, name))
 		}
 	}
-	if _, err := m.run(ctx, "-t"); err != nil {
-		restore()
-		return fmt.Errorf("nginx -t failed: %w", err)
-	}
-	if _, err := m.run(ctx, "-s", "reload"); err != nil {
-		restore()
-		return fmt.Errorf("nginx reload failed: %w", err)
+	for name, content := range snapshot {
+		if err := m.writeConfig(name, content); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -146,26 +257,21 @@ func ValidateWebsite(website types.Website) error {
 	return nil
 }
 
-// RenderWebsites 只渲染启用的站点；UNIX Socket 目标会转换为 http://unix:... 形式。
-func RenderWebsites(websites []types.Website) ([]byte, error) {
+// RenderWebsite 渲染单个站点的 server 块；UNIX Socket 目标会转换为 http://unix:... 形式。
+func RenderWebsite(website types.Website) ([]byte, error) {
 	var output bytes.Buffer
-	for _, website := range websites {
-		if !website.Enabled {
-			continue
-		}
-		proxyPass := website.Target
-		if website.TargetType == types.WebsiteTargetUNIX {
-			proxyPass = "http://unix:" + website.Target + ":"
-		}
-		data := struct {
-			Domain    string
-			ProxyHost string
-			ProxyPass string
-			Rewrites  []types.WebsiteRewrite
-		}{website.Domain, website.ProxyHost, proxyPass, website.Rewrites}
-		if err := websiteTemplate.Execute(&output, data); err != nil {
-			return nil, fmt.Errorf("render nginx config: %w", err)
-		}
+	proxyPass := website.Target
+	if website.TargetType == types.WebsiteTargetUNIX {
+		proxyPass = "http://unix:" + website.Target + ":"
+	}
+	data := struct {
+		Domain    string
+		ProxyHost string
+		ProxyPass string
+		Rewrites  []types.WebsiteRewrite
+	}{website.Domain, website.ProxyHost, proxyPass, website.Rewrites}
+	if err := websiteTemplate.Execute(&output, data); err != nil {
+		return nil, fmt.Errorf("render nginx config: %w", err)
 	}
 	return output.Bytes(), nil
 }

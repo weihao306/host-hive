@@ -145,11 +145,7 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 			collectErr = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", config.Credential, node, nil)
 			if collectErr == nil {
 				var taskResponse struct {
-					Task *struct {
-						ID     string `json:"id"`
-						Type   string `json:"type"`
-						Method string `json:"method"`
-					} `json:"task"`
+					Task *agentTask `json:"task"`
 				}
 				collectErr = getAgentJSON(ctx, client, base+"/api/agent/tasks/next", config.Credential, &taskResponse)
 				if collectErr == nil && taskResponse.Task != nil {
@@ -432,20 +428,35 @@ func getAgentJSON(ctx context.Context, client *http.Client, endpoint, credential
 }
 
 type agentTask struct {
-	ID     string
-	Type   string
-	Method string
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Method  string `json:"method"`
+	Payload string `json:"payload"`
 }
 
-// runAgentTask 处理 nginx.install / nginx.start 任务，执行前先把状态改为 running，结束后上报终态；
+// agentNginxConfigDir 与控制中心默认的 --nginx-config-dir 保持一致。
+const agentNginxConfigDir = "/etc/nginx/conf.d"
+
+// applyAgentWebsites 默认在 Agent 主机上校验并整体应用网站配置；测试中可替换。
+var applyAgentWebsites = func(ctx context.Context, payload string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("applying website configuration requires the agent to run as root")
+	}
+	var websites []types.Website
+	if err := json.Unmarshal([]byte(payload), &websites); err != nil {
+		return fmt.Errorf("decode website task payload: %w", err)
+	}
+	return system.WebsiteManager{ConfigDir: agentNginxConfigDir}.Apply(ctx, websites)
+}
+
+// runAgentTask 处理 nginx.install / nginx.start / website.apply 任务，执行前先把状态改为 running，结束后上报终态；
 // 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态。
-func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Method string `json:"method"`
-}, collect func() (types.Node, error)) error {
+func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task agentTask, collect func() (types.Node, error)) error {
 	status, message := "failed", "unsupported task"
-	if task.ID == "" || (task.Type != "nginx.install" || task.Method != types.NginxInstallMethodPackageManager) && (task.Type != "nginx.start" || task.Method != "") {
+	valid := task.ID != "" && ((task.Type == "nginx.install" && task.Method == types.NginxInstallMethodPackageManager) ||
+		(task.Type == "nginx.start" && task.Method == "") ||
+		(task.Type == types.AgentTaskWebsiteApply && task.Method == ""))
+	if !valid {
 		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
 	}
 	local, err := collect()
@@ -463,6 +474,13 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential, no
 			err = errors.New("nginx is not installed")
 		} else {
 			err = system.StartNginx(ctx)
+		}
+	}
+	if err == nil && task.Type == types.AgentTaskWebsiteApply {
+		if !local.Nginx.Installed {
+			err = errors.New("nginx is not installed")
+		} else {
+			err = applyAgentWebsites(ctx, task.Payload)
 		}
 	}
 	if err == nil {

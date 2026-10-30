@@ -49,6 +49,16 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if node.ConnectionType == "agent" {
+		// 远程节点：事务内保存并排队 website.apply 任务，由 Agent 应用配置。
+		stored, task, err := s.store.QueueWebsiteCreate(c.Request.Context(), nodeID, website)
+		if !s.writeWebsiteTaskError(c, err) {
+			return
+		}
+		stored.TaskID = task.ID
+		c.JSON(http.StatusAccepted, stored)
+		return
+	}
 	if err := s.applyWebsiteChange(c, website, false); err != nil {
 		return
 	}
@@ -88,6 +98,15 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if node.ConnectionType == "agent" {
+		stored, task, err := s.store.QueueWebsiteUpdate(c.Request.Context(), nodeID, website)
+		if !s.writeWebsiteTaskError(c, err) {
+			return
+		}
+		stored.TaskID = task.ID
+		c.JSON(http.StatusAccepted, stored)
+		return
+	}
 	if err := s.applyWebsiteChange(c, website, true); err != nil {
 		return
 	}
@@ -96,7 +115,8 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 
 func (s *Server) DeleteWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	if _, ok := s.websiteNode(c, nodeID); !ok {
+	node, ok := s.websiteNode(c, nodeID)
+	if !ok {
 		return
 	}
 	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
@@ -108,18 +128,45 @@ func (s *Server) DeleteWebsite(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
 		return
 	}
+	if node.ConnectionType == "agent" {
+		if _, taskErr := s.store.QueueWebsiteDelete(c.Request.Context(), nodeID, website.ID); !s.writeWebsiteTaskError(c, taskErr) {
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
 	if err := s.applyWebsiteRemoval(c, website); err != nil {
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
-// websiteNode 目前只接受本机节点，远程节点的网站管理尚未实现。
-func (s *Server) websiteNode(c *gin.Context, id string) (types.Node, bool) {
-	if id != localNodeID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Nginx 未启用，暂不支持网站管理。"})
-		return types.Node{}, false
+// writeWebsiteTaskError 把远程网站任务的存储错误映射为 HTTP 响应；返回 false 表示已写入响应。
+func (s *Server) writeWebsiteTaskError(c *gin.Context, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, storage.ErrNodeNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+	case errors.Is(err, storage.ErrNginxNotInstalled):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+	case errors.Is(err, storage.ErrWebsiteExists):
+		c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
+	case errors.Is(err, storage.ErrWebsiteNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+	case errors.Is(err, storage.ErrTaskConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": "已有网站配置任务在执行，请稍后重试"})
+	case errors.Is(err, storage.ErrWebsitePayloadTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "网站数量或内容超出限制"})
+	default:
+		s.logger.Error("queue website apply task", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建网站配置任务"})
 	}
+	return false
+}
+
+// websiteNode 读取目标节点；本机节点直接应用配置，Agent 节点通过 website.apply 任务下发。
+func (s *Server) websiteNode(c *gin.Context, id string) (types.Node, bool) {
 	node, err := s.store.GetNode(c.Request.Context(), id)
 	if errors.Is(err, storage.ErrNodeNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})

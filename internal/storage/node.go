@@ -236,18 +236,24 @@ type AgentCredential struct {
 }
 
 // AgentTask is a narrowly-scoped operation; task type and method are never user commands.
+// Payload carries a type-specific body, currently only the full desired website list
+// for website.apply tasks, and is always re-validated before execution.
 type AgentTask struct {
 	ID         string     `gorm:"primaryKey;size:64" json:"id"`
 	NodeID     string     `gorm:"index;not null;size:64" json:"node_id"`
 	Type       string     `gorm:"not null" json:"type"`
 	Method     string     `gorm:"not null" json:"method"`
 	Status     string     `gorm:"index;not null" json:"status"`
+	Payload    string     `gorm:"type:text;not null;default:''" json:"payload,omitempty"`
 	Error      string     `gorm:"not null;default:''" json:"error,omitempty"`
 	Log        string     `gorm:"type:text;not null;default:''" json:"log"`
 	CreatedAt  time.Time  `gorm:"index;not null" json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
+
+// maxWebsiteApplyPayloadBytes 限制 website.apply 任务载荷大小，防止无限增长占满数据库。
+const maxWebsiteApplyPayloadBytes = 256 << 10
 
 var ErrTaskConflict = errors.New("agent task conflict")
 
