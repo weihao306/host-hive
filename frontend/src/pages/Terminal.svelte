@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
@@ -24,7 +24,20 @@
   let terminalPanel: HTMLElement;
   let terminal: Terminal;
   let fit: FitAddon;
+  let observer: ResizeObserver;
   let socket: WebSocket | null = null;
+  let sessions = $state<{ id: number; socket: WebSocket; terminal: Terminal; fit: FitAddon; label: string }[]>([]);
+  let selectedSession = $state(0);
+  let nextSessionID = 1;
+
+  function activateSession(session: (typeof sessions)[number]) {
+    selectedSession = session.id;
+    terminal = session.terminal;
+    fit = session.fit;
+    socket = session.socket;
+    if (observer && container) observer.observe(container);
+    requestAnimationFrame(() => { session.fit.fit(); session.terminal.focus(); });
+  }
 
   function send(message: object) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -43,16 +56,9 @@
   }
   onMount(() => {
     const controller = new AbortController();
-    terminal = new Terminal({ cursorBlink: true, scrollback: 2000, fontSize: 13, fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", monospace', theme: { background: "#172624", foreground: "#c9d9d4", cursor: "#7be0bd", green: "#7be0bd" } });
-    fit = new FitAddon();
-    terminal.loadAddon(fit);
-    terminal.open(container);
-    fit.fit();
-    const data = terminal.onData((value) => { if (connected) send({ type: "input", data: value }); });
-    const resize = terminal.onResize(({ cols, rows }) => { if (connected) send({ type: "resize", columns: cols, rows }); });
-    const observer = new ResizeObserver(() => fit.fit());
+    observer = new ResizeObserver(() => { for (const session of sessions) if (session.id === selectedSession) session.fit.fit(); });
     observer.observe(container);
-    const heartbeat = setInterval(() => send({ type: "ping" }), 20_000);
+    const heartbeat = setInterval(() => { for (const session of sessions) if (session.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify({ type: "ping" })); }, 20_000);
     const clock = setInterval(() => {
       if (startedAt !== null) {
         const seconds = Math.floor((Date.now() - startedAt) / 1000);
@@ -60,32 +66,40 @@
       }
     }, 1000);
     void refreshUsers(controller.signal);
-    return () => { controller.abort(); clearInterval(heartbeat); clearInterval(clock); observer.disconnect(); data.dispose(); resize.dispose(); socket?.close(); terminal.dispose(); };
+    return () => { controller.abort(); clearInterval(heartbeat); clearInterval(clock); observer.disconnect(); for (const session of sessions) { session.socket.close(); session.terminal.dispose(); } };
   });
   function connect() {
-    if (!confirmed || !userID || busy || connected) return;
+    if (!confirmed || !userID || busy || sessions.length >= 10) return;
     error = ""; busy = true; status = "正在连接";
-    terminal.reset();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/nodes/${encodeURIComponent(id)}/terminal/ws`);
-    socket = ws;
-    ws.onopen = () => { fit.fit(); send({ type: "open", user_id: userID, columns: terminal.cols, rows: terminal.rows }); };
+    const term = new Terminal({ cursorBlink: true, scrollback: 2000, fontSize: 13, fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", monospace', theme: { background: "#172624", foreground: "#c9d9d4", cursor: "#7be0bd", green: "#7be0bd" } });
+    const addon = new FitAddon(); term.loadAddon(addon);
+    const session = { id: nextSessionID++, socket: ws, terminal: term, fit: addon, label: `会话 ${sessions.length + 1}` };
+    sessions = [...sessions, session]; activateSession(session);
+    void tick().then(() => {
+      const host = document.querySelector<HTMLElement>(`[data-session-id="${session.id}"]`);
+      if (host) { term.open(host); addon.fit(); }
+    });
+    term.onData((value) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "input", data: value })); });
+    term.onResize(({ cols, rows }) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resize", columns: cols, rows })); });
+    ws.onopen = () => { addon.fit(); ws.send(JSON.stringify({ type: "open", user_id: userID, columns: term.cols, rows: term.rows })); };
     ws.onmessage = (event) => {
       try {
         const m = JSON.parse(event.data);
-        if (m.type === "opened") { connected = true; busy = false; startedAt = Date.now(); status = "已连接"; terminal.focus(); }
-        else if (m.type === "output") terminal.write(Uint8Array.from(atob(m.data), (value) => value.charCodeAt(0)));
+        if (m.type === "opened") { connected = true; busy = false; startedAt = Date.now(); status = "已连接"; term.focus(); }
+        else if (m.type === "output") term.write(Uint8Array.from(atob(m.data), (value) => value.charCodeAt(0)));
         else if (m.type === "error") error = m.reason;
         else if (m.type === "exit") { status = `会话已结束：${m.reason}`; ws.close(); }
       } catch { error = "终端消息格式无效"; ws.close(); }
     };
     ws.onerror = () => { error = "终端连接失败，请检查登录状态、HTTPS 配置和 Agent 连接。"; };
-    ws.onclose = () => { connected = false; busy = false; confirmed = false; startedAt = null; if (socket === ws) socket = null; if (status === "已连接" || status === "正在连接") status = "连接已断开"; };
+    ws.onclose = () => { sessions = sessions.filter((item) => item.id !== session.id); connected = false; busy = false; confirmed = false; startedAt = null; if (socket === ws) socket = null; if (status === "已连接" || status === "正在连接") status = "连接已断开"; };
   }
-  function disconnect() { send({ type: "close" }); socket?.close(); startedAt = null; }
+  function disconnect() { for (const session of sessions) { if (session.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify({ type: "close" })); session.socket.close(); } sessions = []; startedAt = null; }
   async function toggleFullscreen() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await terminalPanel.requestFullscreen();
-    requestAnimationFrame(() => fit.fit());
+    requestAnimationFrame(() => { if (fit) fit.fit(); });
   }
 </script>
 
@@ -100,16 +114,23 @@
         <label class="user-select"><span>运行用户</span><select bind:value={userID} disabled={busy || connected || users.length === 0}>{#each users as user}<option value={user.id}>{user.name}</option>{/each}</select></label>
         <button class="secondary" onclick={toggleFullscreen} title="切换全屏">⛶ <span>全屏</span></button>
         <button class="disconnect" onclick={disconnect} disabled={!connected && !busy}>× <span>断开连接</span></button>
-        <span class="tooltip-anchor" data-tooltip={connected ? "当前已有活动终端会话" : busy ? "正在建立终端连接" : !userID ? "暂无可用运行用户，无法连接" : !confirmed ? "请先勾选下方确认框，确认后才能连接终端" : undefined}>
-          <button class="connect" onclick={connect} disabled={!confirmed || !userID || busy || connected}>{busy ? "连接中…" : connected ? "已连接" : "连接终端"}</button>
+        <span class="tooltip-anchor" data-tooltip={sessions.length >= 10 ? "已达到 10 个会话上限" : busy ? "正在建立终端连接" : !userID ? "暂无可用运行用户，无法连接" : !confirmed ? "请先勾选下方确认框，确认后才能连接终端" : undefined}>
+          <button class="connect" onclick={connect} disabled={!confirmed || !userID || busy || sessions.length >= 10}>{busy ? "连接中…" : "新建会话"}</button>
         </span>
       </div>
     </section>
     {#if error}<p role="alert" class="error-message">{error}</p>{/if}
+    <div class="session-tabs" role="tablist" aria-label="终端会话">
+      {#each sessions as session (session.id)}
+        <button role="tab" aria-selected={selectedSession === session.id} class:active={selectedSession === session.id} onclick={() => activateSession(session)}>{session.label}</button>
+        <button class="close-session" aria-label={`关闭${session.label}`} onclick={() => { session.socket.send(JSON.stringify({ type: "close" })); session.socket.close(); }}>×</button>
+      {/each}
+      <small>{sessions.length}/10</small>
+    </div>
     <section class="terminal-frame" bind:this={terminalPanel} aria-label="终端">
       <div class="terminal-toolbar"><span class="prompt-mark">›_</span><span class="traffic"><i></i><i></i><i></i></span><span class="terminal-label">AGENT · PTY · UTF-8</span><span class="live-state"><i class:offline={!connected}></i>{connected ? "实时连接" : "未连接"}</span></div>
-      <div class="terminal" bind:this={container}></div>
-      {#if !connected && !busy}<div class="terminal-overlay"><p>终端尚未连接</p><span>确认运行用户及操作权限后连接 Agent</span></div>{/if}
+      <div class="terminal" bind:this={container}>{#each sessions as session (session.id)}<div class="terminal-host" class:visible={selectedSession === session.id} data-session-id={session.id}></div>{/each}</div>
+      {#if !sessions.length}<div class="terminal-overlay"><p>终端尚未连接</p><span>确认运行用户及操作权限后连接 Agent</span></div>{/if}
     </section>
     <div class="command-row">
       <span class="command-symbol">$</span>
@@ -118,7 +139,7 @@
     </div>
     <section class="security-row">
       <div><h2>会话安全</h2><p>Agent 仅声明固定用户；终端内容不保存，也不构成命令审计。root 用户拥有节点完整系统权限。</p><button class="refresh-users" onclick={() => refreshUsers()} disabled={connected || busy}>↻ 刷新可用用户</button></div>
-      <aside><b>连接与保留限制</b><span>每节点 1 个活动会话 · 最长 30 分钟 · 空闲 10 分钟自动结束</span><span>断开连接或刷新页面后，终端内容将清除</span></aside>
+       <aside><b>连接与保留限制</b><span>每节点最多 10 个活动会话 · 最长 30 分钟 · 空闲 10 分钟自动结束</span><span>断开连接或刷新页面后，终端内容将清除</span></aside>
     </section>
     <footer class="page-footer"><span>Host Hive · 节点控制台 · 终端</span><span class="footer-note">终端仅对已认证管理员开放</span></footer>
   </section>
@@ -130,6 +151,11 @@
   .page-heading h1 { margin: 0; font-size: 25px; }
   .page-heading .subtitle { margin-top: 7px; }
   .session-bar { min-height: 76px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: var(--panel, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px #183a3608; }
+  .session-tabs { min-height: 40px; margin-top: 14px; display: flex; align-items: stretch; gap: 4px; border-bottom: 1px solid var(--line); }
+  .session-tabs button { display: flex; align-items: center; gap: 12px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+  .session-tabs button.active { border-bottom-color: #279879; color: var(--text); }
+  .session-tabs .close-session { margin-left: -8px; padding: 0 5px; border: 0; background: transparent; color: #9a7771; font-size: 15px; cursor: pointer; }
+  .session-tabs small { margin: auto 0 auto auto; color: var(--muted); font-size: 10px; }
   .session-info { min-width: 180px; display: flex; align-items: center; gap: 13px; }
   .session-info > i, .live-state i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #27b98f; }
   .session-info > i.offline, .live-state i.offline { background: #9aa8a4; }
@@ -158,6 +184,8 @@
   .live-state { margin-left: auto; display: flex; align-items: center; gap: 7px; color: #93aca3; font-size: 10px; }
   .live-state i { width: 6px; height: 6px; }
   .terminal { height: calc(100% - 44px); padding: 18px; overflow: hidden; background: #172624; }
+  .terminal-host { display: none; height: 100%; }
+  .terminal-host.visible { display: block; }
   .terminal :global(.xterm) { height: 100%; }
   .terminal-overlay { position: absolute; inset: 44px 0 0; display: grid; align-content: center; justify-items: center; gap: 5px; background: #172624e8; pointer-events: none; }
   .terminal-overlay p { margin: 0; color: #d4e4de; font-size: 14px; font-weight: 600; }

@@ -136,7 +136,7 @@ make rpm SAVE_IMAGE=1
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。终端连接默认只允许 HTTPS/WSS；仅在显式设置 `allow_insecure_agent_connections: true` 或使用 `--allow-insecure-agent-connections` 时允许开发环境 HTTP/WS，并在启动时告警。终端限制为每节点一个活动会话，单次最长 30 分钟、空闲 10 分钟，消息上限 64 KiB；关闭凭证、停用节点、Agent 断开或 Server 重启都会结束会话。终端不记录命令审计，仅记录所有者、节点、用户、时间、结束原因、字节计数和 PTY 尺寸。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。终端连接默认只允许 HTTPS/WSS；仅在显式设置 `allow_insecure_agent_connections: true` 或使用 `--allow-insecure-agent-connections` 时允许开发环境 HTTP/WS，并在启动时告警。每节点及每管理员最多 10 个活动终端会话；单次最长 30 分钟、空闲 10 分钟，消息上限 64 KiB；关闭凭证、停用节点、Agent 断开或 Server 重启都会结束会话。终端不记录命令审计，仅记录所有者、节点、用户、时间、结束原因、字节计数和 PTY 尺寸。
 
 ## 数据采集
 
@@ -144,7 +144,7 @@ make rpm SAVE_IMAGE=1
 
 ## Agent 终端安全与限制
 
-终端仅支持 Agent 节点；本机终端未开放。Agent 必须以 root 运行才会声明固定的 `root` 用户，Server 和 Agent 均验证用户 ID，浏览器不能自由指定系统用户名。每节点只保留一条 Agent 连接和一个终端会话，每管理员最多两个会话；连接被替换时会关闭旧会话。会话最长 30 分钟，10 分钟无输入结束，20 秒应用心跳，60 秒无消息判定断开，单消息上限 64 KiB。输出超过每秒 1 MiB 时结束会话，不将内容写入日志或数据库。浏览器仅持有管理员 Cookie，不接收 Agent 地址或凭据。
+终端仅支持 Agent 节点；本机终端未开放。Agent 必须以 root 运行才会声明固定的 `root` 用户，Server 和 Agent 均验证用户 ID，浏览器不能自由指定系统用户名。每节点仅保留一条 Agent 连接，最多并行运行 10 个终端会话；每管理员最多 10 个活动会话。连接被替换时会关闭旧会话。会话最长 30 分钟，10 分钟无输入结束，20 秒应用心跳，60 秒无消息判定断开，单消息上限 64 KiB。输出超过每秒 1 MiB 时结束会话，不将内容写入日志或数据库。浏览器仅持有管理员 Cookie，不接收 Agent 地址或凭据。
 
 生产环境应由 HTTPS 反向代理终止 TLS 并支持 WebSocket Upgrade。当前终端只信任来自回环代理的 `X-Forwarded-Proto: https`；代理必须覆盖该头、保留原始 Host，Server 上游监听端口必须保持私有。跨主机代理不能直接使用该头绕过 TLS 要求。仅在隔离开发环境显式开启 `allow_insecure_agent_connections` 才允许浏览器及 Agent 使用 WS。不要启用终端输入输出的代理抓包或请求体日志。异常重启时，下次 Server 启动会将遗留 running 元数据标记为 `server_restarted`；未正常结束前的字节计数可能不完整。
 

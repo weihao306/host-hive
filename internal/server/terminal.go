@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	terminalMaxSessions = 10
 	terminalMaxMessage  = 64 * 1024
 	terminalMaxDuration = 30 * time.Minute
 	terminalIdleTimeout = 10 * time.Minute
@@ -320,7 +321,7 @@ func (s *Server) browserTerminal(c *gin.Context) {
 			reason := ""
 			if agent == nil {
 				reason = "agent terminal is not connected"
-			} else if len(agent.sessions) > 0 {
+			} else if len(agent.sessions) >= terminalMaxSessions {
 				reason = "node session limit reached"
 			} else {
 				valid := false
@@ -341,7 +342,7 @@ func (s *Server) browserTerminal(c *gin.Context) {
 					}
 				}
 			}
-			if count >= 2 {
+			if count >= terminalMaxSessions {
 				reason = "administrator session limit reached"
 			}
 			if reason != "" {

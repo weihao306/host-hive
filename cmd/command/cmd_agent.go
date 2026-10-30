@@ -245,7 +245,7 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 		file    *os.File
 		command *exec.Cmd
 	}
-	var active *running
+	active := make(map[string]*running)
 	var mu sync.Mutex
 	var writer sync.Mutex
 	send := func(m terminalWireMessage) error {
@@ -262,8 +262,8 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 	defer func() {
 		mu.Lock()
 		defer mu.Unlock()
-		if active != nil {
-			stop(active)
+		for _, r := range active {
+			stop(r)
 		}
 	}()
 	go func() { <-ctx.Done(); _ = conn.Close() }()
@@ -281,7 +281,7 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 			}
 		case "open":
 			mu.Lock()
-			if active != nil || m.UserID != "root" || os.Geteuid() != 0 || m.SessionID == "" {
+			if len(active) >= 10 || active[m.SessionID] != nil || m.UserID != "root" || os.Geteuid() != 0 || m.SessionID == "" {
 				mu.Unlock()
 				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "user unavailable or session busy"})
 				continue
@@ -294,8 +294,8 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 				_ = send(terminalWireMessage{Type: "error", SessionID: m.SessionID, Reason: "PTY could not start"})
 				continue
 			}
-			active = &running{session: m.SessionID, file: file, command: command}
-			current := active
+			current := &running{session: m.SessionID, file: file, command: command}
+			active[m.SessionID] = current
 			mu.Unlock()
 			if m.Columns > 0 && m.Rows > 0 {
 				_ = pty.Setsize(file, &pty.Winsize{Cols: m.Columns, Rows: m.Rows})
@@ -303,9 +303,9 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 			go func(session string, output *os.File) {
 				defer func() {
 					mu.Lock()
-					if active == current {
+					if active[session] == current {
 						stop(current)
-						active = nil
+						delete(active, session)
 					}
 					mu.Unlock()
 					_ = command.Wait()
@@ -328,21 +328,21 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 			}(m.SessionID, file)
 		case "input":
 			mu.Lock()
-			if active != nil && active.session == m.SessionID {
-				_, _ = active.file.Write([]byte(m.Data))
+			if r := active[m.SessionID]; r != nil {
+				_, _ = r.file.Write([]byte(m.Data))
 			}
 			mu.Unlock()
 		case "resize":
 			mu.Lock()
-			if active != nil && active.session == m.SessionID {
-				_ = pty.Setsize(active.file, &pty.Winsize{Cols: m.Columns, Rows: m.Rows})
+			if r := active[m.SessionID]; r != nil {
+				_ = pty.Setsize(r.file, &pty.Winsize{Cols: m.Columns, Rows: m.Rows})
 			}
 			mu.Unlock()
 		case "close":
 			mu.Lock()
-			if active != nil && active.session == m.SessionID {
-				stop(active)
-				active = nil
+			if r := active[m.SessionID]; r != nil {
+				stop(r)
+				delete(active, m.SessionID)
 			}
 			mu.Unlock()
 		}

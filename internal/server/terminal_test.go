@@ -93,6 +93,7 @@ func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
 		return c
 	}
 	browser := dial()
+	additional := make([]*websocket.Conn, 0, terminalMaxSessions-1)
 	read := func(c *websocket.Conn) terminalMessage {
 		t.Helper()
 		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
@@ -110,10 +111,29 @@ func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
 	if m := read(browser); m.Type != "opened" {
 		t.Fatalf("opened=%+v", m)
 	}
+	for i := 1; i < terminalMaxSessions; i++ {
+		other := dial()
+		additional = append(additional, other)
+		_ = other.WriteJSON(terminalMessage{Type: "open", UserID: "root"})
+		if openedOther := read(agent); openedOther.Type != "open" || openedOther.SessionID == "" {
+			t.Fatalf("open session %d=%+v", i+1, openedOther)
+		}
+		if m := read(other); m.Type != "opened" {
+			t.Fatalf("opened session %d=%+v", i+1, m)
+		}
+	}
 	other := dial()
 	_ = other.WriteJSON(terminalMessage{Type: "open", UserID: "root"})
-	if m := read(other); m.Type != "error" || m.Reason != "node session limit reached" {
+	if m := read(other); m.Type != "error" || (m.Reason != "node session limit reached" && m.Reason != "administrator session limit reached") {
 		t.Fatalf("limit=%+v", m)
+	}
+	for _, c := range additional {
+		_ = c.Close()
+	}
+	for range additional {
+		if m := read(agent); m.Type != "close" {
+			t.Fatalf("closed extra session=%+v", m)
+		}
 	}
 	_ = browser.WriteJSON(terminalMessage{Type: "input", Data: "hello\r"})
 	if m := read(agent); m.Data != "hello\r" {
@@ -150,9 +170,11 @@ func TestTerminalForwardLimitsAndCleanup(t *testing.T) {
 		}
 	}
 	browser = dial()
-	_ = browser.WriteJSON(terminalMessage{Type:"open",UserID:"root"})
+	_ = browser.WriteJSON(terminalMessage{Type: "open", UserID: "root"})
 	_ = read(agent)
 	_ = read(browser)
 	s.closeNodeTerminal(node, "node_disabled")
-	if m:=read(browser); m.Type!="exit"||m.Reason!="node_disabled" { t.Fatalf("disable reason=%+v",m) }
+	if m := read(browser); m.Type != "exit" || m.Reason != "node_disabled" {
+		t.Fatalf("disable reason=%+v", m)
+	}
 }
