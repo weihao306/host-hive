@@ -14,7 +14,8 @@
 
 data/
 
-.opencode/
+.opencode/*
+!.opencode/wiki/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
 tmp/

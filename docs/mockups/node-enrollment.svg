@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="8" stdDeviation="18" flood-color="#183A36" flood-opacity=".14"/></filter>
+    <style>
+      .sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+      .text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}
+      .card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}
+    </style>
+  </defs>
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- Dimmed node-management page behind the modal -->
+  <g opacity=".9">
+    <rect width="236" height="1000" fill="#142A29"/>
+    <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+    <text x="70" y="39" class="sans" fill="#F2FBF8" font-size="17" font-weight="700">Host Hive</text>
+    <rect x="236" width="1204" height="72" fill="#FFF"/>
+    <text x="270" y="145" class="sans text" font-size="25" font-weight="700">节点管理</text>
+    <rect x="270" y="208" width="265" height="92" rx="13" class="card"/><rect x="551" y="208" width="265" height="92" rx="13" class="card"/><rect x="832" y="208" width="265" height="92" rx="13" class="card"/><rect x="1113" y="208" width="293" height="92" rx="13" class="card"/>
+    <rect x="270" y="340" width="1136" height="470" rx="14" class="card"/>
+  </g>
+  <rect width="1440" height="1000" fill="#142A29" opacity=".45"/>
+
+  <!-- Enrollment modal -->
+  <g filter="url(#shadow)"><rect x="430" y="110" width="580" height="780" rx="16" fill="#FFF"/></g>
+  <text x="462" y="154" class="sans text" font-size="18" font-weight="700">接入节点</text>
+  <text x="462" y="176" class="sans muted tiny">生成注册凭据，在目标主机上执行接入命令完成注册</text>
+  <circle cx="972" cy="146" r="14" fill="#F5F8F6"/><path d="m967 141 10 10m0-10-10 10" stroke="#82928F" stroke-width="1.5" stroke-linecap="round"/>
+
+  <!-- Form: create enrollment token -->
+  <text x="462" y="216" class="sans muted tiny">注册凭据类型</text>
+  <rect x="462" y="226" width="516" height="38" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/>
+  <text x="478" y="250" class="sans text small">单次接入（仅注册一个节点）</text><path d="m952 241 5 5 5-5" stroke="#82928F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="462" y="282" width="16" height="16" rx="5" fill="#173E37"/><path d="m466 290 4 4 7-8" stroke="#BDF5E5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="488" y="295" class="sans text small">新节点需要审批后接纳</text>
+
+  <text x="462" y="336" class="sans muted tiny">有效期</text>
+  <rect x="462" y="346" width="516" height="38" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/>
+  <text x="478" y="370" class="sans text small">1 小时</text><path d="m952 361 5 5 5-5" stroke="#82928F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="462" y="400" width="516" height="46" rx="8" fill="#F7FAF8"/>
+  <text x="478" y="419" class="sans muted" font-size="10">批量凭据只允许注册新节点。注册后每个节点会获得独立凭证；</text>
+  <text x="478" y="436" class="sans muted" font-size="10">可在凭据列表撤销批量注册权限。</text>
+
+  <rect x="462" y="462" width="516" height="40" rx="9" fill="#173E37"/>
+  <text x="720" y="487" text-anchor="middle" class="sans" fill="#F4FFFC" font-size="13" font-weight="600">生成接入凭据</text>
+
+  <line x1="462" y1="534" x2="978" y2="534" class="line"/>
+
+  <!-- Enrollment list -->
+  <text x="462" y="568" class="sans text small" font-weight="700">注册凭据 · 2</text>
+  <text x="978" y="568" text-anchor="end" class="sans" fill="#279B7D" font-size="10" font-weight="600">查看全部 2 条</text>
+
+  <rect x="462" y="584" width="516" height="58" rx="9" fill="#F8FAF9"/>
+  <text x="482" y="608" class="sans text small" font-weight="600">批量接入</text>
+  <text x="482" y="627" class="sans muted" font-size="10">有效至 2026-10-31 10:24</text>
+  <rect x="812" y="600" width="52" height="22" rx="11" fill="#E7F7F0"/><circle cx="823" cy="611" r="3" fill="#27B98F"/><text x="832" y="615" class="sans" fill="#228365" font-size="9" font-weight="600">有效</text>
+  <rect x="896" y="598" width="58" height="26" rx="7" fill="#FFF" stroke="#EADADA"/><text x="925" y="615" text-anchor="middle" class="sans" fill="#A85B55" font-size="10">撤销</text>
+
+  <rect x="462" y="654" width="516" height="58" rx="9" fill="#F8FAF9"/>
+  <text x="482" y="678" class="sans text small" font-weight="600">单次接入</text>
+  <text x="482" y="697" class="sans muted" font-size="10">已于 2026-10-29 18:02 使用</text>
+  <rect x="806" y="670" width="64" height="22" rx="11" fill="#F0F2F1"/><circle cx="817" cy="681" r="3" fill="#9AA8A4"/><text x="826" y="685" class="sans" fill="#879691" font-size="9" font-weight="600">已使用</text>
+
+  <!-- Generated token state hint -->
+  <rect x="462" y="736" width="516" height="118" rx="10" fill="#F8FAF9" stroke="#E1EBE7"/>
+  <text x="482" y="762" class="sans text tiny" font-weight="700">生成成功后一次性显示注册凭据</text>
+  <text x="482" y="783" class="sans muted" font-size="10">单次凭据有效至 {过期时间}，成功注册一个节点后立即失效。</text>
+  <rect x="482" y="796" width="396" height="24" rx="6" fill="#EDF2F0"/><text x="494" y="812" class="sans muted" font-size="10" font-family="monospace">hh enroll token …（仅显示一次）</text>
+  <rect x="888" y="794" width="72" height="24" rx="6" fill="#EAF7F1"/><text x="924" y="810" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">复制凭据</text>
+  <rect x="482" y="826" width="478" height="20" rx="5" fill="#172624"/><text x="492" y="840" class="sans" fill="#7BE0BD" font-size="9" font-family="monospace">host-hive agent --server https://&lt;server&gt; --token &lt;token&gt; --name &lt;node-name&gt;</text>
+
+  <text x="430" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点管理 · 接入节点</text><text x="1010" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">点击「添加节点」打开此弹窗。</text>
+</svg>

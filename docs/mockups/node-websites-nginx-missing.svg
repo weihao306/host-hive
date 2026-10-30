@@ -28,61 +28,77 @@
   <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
   <g stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="39" y="116" width="20" height="17" rx="2"/><path d="M43 120h12m-12 4h12m-8 4h5M49 133v4m-5 0h10"/></g>
   <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">本机节点</text>
-  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">在线 · hive-control</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">连接稳定 · 192.168.10.2</text>
   <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
 
   <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
 
   <!-- Overview -->
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="234" width="16" height="14" rx="2"/><path d="M34 238h8m-8 4h5M38 248v4m-4 0h8"/></g>
-  <text x="59" y="249" class="sans side" font-size="13">概览</text>
+  <svg x="29" y="237" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="59" y="251" class="sans side" font-size="13">概览</text>
 
   <!-- Website, active -->
-  <rect x="12" y="271" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="271" width="3" height="44" rx="1.5" fill="#54D6B0"/>
-  <g fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="286" width="16" height="12" rx="2"/><path d="M34 290h8m-8 4h5M38 298v3m-4 0h8"/></g>
-  <text x="59" y="296" class="sans side-on" font-size="13">网站</text><rect x="198" y="280" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="293" class="sans" fill="#C8F2E5" font-size="10">00</text>
-
-  <!-- Future menus -->
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="38" cy="340" rx="9" ry="6"/><path d="M29 340v8c0 3 4 6 9 6s9-3 9-6v-8M29 348c0 3 4 6 9 6s9-3 9-6"/></g>
-  <text x="59" y="348" class="sans side" font-size="13">数据库</text><text x="158" y="348" class="sans side-muted" font-size="10">即将支持</text>
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M30 388h16v18H30zM34 392h8m-8 4h8m-8 4h5"/></g>
-  <text x="59" y="399" class="sans side" font-size="13">文件</text><text x="158" y="399" class="sans side-muted" font-size="10">即将支持</text>
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M29 435h18M29 441h18M29 447h18"/><path d="M33 431v20m10-20v20"/></g>
-  <text x="59" y="446" class="sans side" font-size="13">监控</text><text x="158" y="446" class="sans side-muted" font-size="10">即将支持</text>
+  <rect x="12" y="276" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="276" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+  <svg x="29" y="289" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/></svg>
+  <text x="59" y="303" class="sans side-on" font-size="13">网站</text><rect x="198" y="289" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="302" class="sans" fill="#C8F2E5" font-size="10">00</text>
 
   <!-- Task logs -->
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="482" width="16" height="19" rx="2"/><path d="M34 487h8m-8 4h8m-8 4h5"/></g>
-  <text x="59" y="493" class="sans side" font-size="13">任务日志</text><rect x="198" y="477" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="490" class="sans" fill="#C8F2E5" font-size="10">08</text>
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="528" width="17" height="17" rx="3"/><path d="M34 524v7m9-7v7M34 536h9"/></g>
-  <text x="59" y="540" class="sans side" font-size="13">计划任务</text><text x="158" y="540" class="sans side-muted" font-size="10">即将支持</text>
-  <g fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M38 570v17m-7-10 7 7 7-7M29 591h18"/></g>
-  <text x="59" y="587" class="sans side" font-size="13">安全</text><text x="158" y="587" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="341" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+  <text x="59" y="355" class="sans side" font-size="13">任务日志</text><rect x="198" y="341" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="354" class="sans" fill="#C8F2E5" font-size="10">08</text>
 
-  <line x1="20" y1="903" x2="230" y2="903" stroke="#2D4642"/>
-  <path d="M37 926h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="53" y="930" class="sans side" font-size="12">返回节点列表</text>
-  <circle cx="34" cy="967" r="16" fill="#29413D"/><text x="60" y="965" class="sans" fill="#E1EEEA" font-size="11" font-weight="600">管理员</text><text x="60" y="981" class="sans" fill="#79928C" font-size="9">本地控制中心</text><text x="211" y="974" fill="#78918A" font-size="18">···</text>
+  <!-- Terminal -->
+  <svg x="29" y="393" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 4 5-4 5M11 17h8"/></svg>
+  <text x="59" y="407" class="sans side" font-size="13">终端</text>
+
+  <!-- Future menus -->
+  <svg x="29" y="445" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/></svg>
+  <text x="59" y="459" class="sans side" font-size="13">数据库</text><text x="158" y="459" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="497" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/></svg>
+  <text x="59" y="511" class="sans side" font-size="13">文件</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="549" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></svg>
+  <text x="59" y="563" class="sans side" font-size="13">监控</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="601" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/></svg>
+  <text x="59" y="615" class="sans side" font-size="13">计划任务</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="653" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v19M5 9l7 7 7-7M3 21h18"/></svg>
+  <text x="59" y="667" class="sans side" font-size="13">安全</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+
+  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text>
+  <text x="29" y="925" class="sans side" font-size="12">⚙</text><text x="53" y="925" class="sans side" font-size="12">设置</text>
+  <circle cx="34" cy="962" r="16" fill="#29413D"/><text x="60" y="960" class="sans" fill="#E1EEEA" font-size="11" font-weight="600">管理员</text><text x="60" y="976" class="sans" fill="#79928C" font-size="9">本地控制中心</text><text x="211" y="969" fill="#78918A" font-size="18">···</text>
 
   <!-- Node-console top bar -->
   <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
   <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">本机节点</text><text x="495" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="515" y="40" class="sans text" font-size="12" font-weight="600">网站</text>
-  <rect x="1048" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="1065" cy="36" r="4" fill="#27B98F"/><text x="1076" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
-  <rect x="1180" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/><path d="M1197 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round"/><path d="M1203 28v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><text x="1215" y="40" class="sans" fill="#526662" font-size="10">刷新</text>
-  <circle cx="1312" cy="36" r="16" fill="#EAF4F0"/><path d="M1308 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="885" cy="36" r="4" fill="#27B98F"/><text x="896" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
+  <rect x="1000" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/><path d="M1017 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round"/><path d="M1023 28v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><text x="1035" y="40" class="sans" fill="#526662" font-size="10">刷新</text>
+  <!-- Theme control -->
+  <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/>
+  <rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1109" y="41" class="sans" fill="#176D56" font-size="10" font-weight="600">◐ 自动</text>
+  <text x="1171" y="41" class="sans" fill="#54716A" font-size="10">☀ 白天</text>
+  <text x="1233" y="41" class="sans" fill="#54716A" font-size="10">☾ 黑夜</text>
+  <circle cx="1322" cy="36" r="16" fill="#EAF4F0"/><path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
 
   <!-- Page title -->
   <text x="284" y="113" class="sans" fill="#7D9690" font-size="9" font-weight="700" letter-spacing="1.5">NODE PANEL　/　WEBSITES</text>
-  <text x="284" y="149" class="sans title text">网站</text><text x="284" y="176" class="sans muted body">管理当前节点上的反向代理网站</text>
+  <text x="284" y="149" class="sans title text">网站</text><text x="284" y="176" class="sans muted body">本机节点 · hive-control</text>
   <rect x="1260" y="116" width="146" height="38" rx="9" fill="#C3CEC9"/><path d="M1278 135h12m-6-6v12" stroke="#F4F8F6" stroke-width="1.6" stroke-linecap="round"/><text x="1300" y="140" class="sans" fill="#F4F8F6" font-size="12" font-weight="600">添加网站</text><rect x="1254" y="160" width="158" height="18" rx="6" fill="#FBF1E8"/><text x="1333" y="173" text-anchor="middle" class="sans" fill="#B77B34" font-size="9">安装 Nginx 后可用</text>
 
   <!-- Nginx status bar: not installed -->
   <g filter="url(#shadow)"><rect x="284" y="202" width="1122" height="54" rx="11" class="card"/></g>
   <rect x="304" y="217" width="24" height="24" rx="7" fill="#FBF1E8"/><path d="M316 222v8m0 4v.2" stroke="#D59444" stroke-width="1.6" stroke-linecap="round"/>
-  <text x="342" y="229" class="sans text small" font-weight="700">当前服务：Nginx</text><circle cx="462" cy="226" r="3" fill="#D59444"/><text x="473" y="230" class="sans" fill="#B77B34" font-size="11" font-weight="600">未安装</text>
-  <line x1="586" y1="217" x2="586" y2="241" class="line"/><text x="612" y="230" class="sans muted tiny">配置目录</text><text x="670" y="230" class="sans muted tiny">不可用</text>
-  <line x1="781" y1="217" x2="781" y2="241" class="line"/><text x="807" y="230" class="sans muted tiny">最近检查</text><text x="865" y="230" class="sans text tiny">刚刚</text>
-  <text x="1378" y="230" text-anchor="end" class="sans muted" font-size="10">系统 PATH 与常见路径均未检测到 nginx 可执行文件</text>
+  <text x="342" y="225" class="sans text small" font-weight="700">未检测到 Nginx</text>
+  <text x="342" y="242" class="sans muted" font-size="10">系统 PATH 与常见路径均未检测到 nginx 可执行文件。</text>
+  <rect x="600" y="217" width="72" height="24" rx="10" fill="#FFF3E5"/><circle cx="613" cy="229" r="3" fill="#D59444"/><text x="622" y="233" class="sans" fill="#B77B34" font-size="10" font-weight="600">未安装</text>
+  <!-- Service operations all disabled while Nginx is missing -->
+  <rect x="944" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="971" y="233" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10" font-weight="600">启动</text>
+  <rect x="1006" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="1033" y="233" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10" font-weight="600">停止</text>
+  <rect x="1068" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="1095" y="233" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10" font-weight="600">重启</text>
+  <rect x="1130" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="1157" y="233" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10" font-weight="600">重载</text>
+  <rect x="1192" y="215" width="54" height="28" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="1219" y="233" text-anchor="middle" class="sans" fill="#C9AFA9" font-size="10" font-weight="600">卸载</text>
 
   <!-- Empty state card -->
   <g filter="url(#shadow)"><rect x="284" y="278" width="1122" height="632" rx="14" class="card"/></g>
@@ -95,7 +111,7 @@
   <path d="m886 506 30 30m0-30-30 30" stroke="#D59444" stroke-width="3" stroke-linecap="round"/>
 
   <text x="845" y="572" text-anchor="middle" class="sans text" font-size="18" font-weight="700">当前节点未安装 Nginx</text>
-  <text x="845" y="598" text-anchor="middle" class="sans muted body">网站功能依赖 Nginx 提供反向代理。可在本机通过包管理器安装，安装过程在后台执行。</text>
+  <text x="845" y="598" text-anchor="middle" class="sans muted body">网站功能依赖 Nginx 提供反向代理。可通过包管理器安装，安装过程在后台执行。</text>
 
   <!-- Install actions -->
   <rect x="735" y="624" width="220" height="44" rx="10" fill="#173E37"/>
@@ -106,9 +122,9 @@
   <text x="1046" y="684" text-anchor="middle" class="sans muted" font-size="10">编译安装、Docker 安装即将支持</text>
 
   <!-- Notes -->
-  <rect x="640" y="726" width="410" height="96" rx="10" fill="#F8FAF9" stroke="#ECF1EF"/>
+  <rect x="640" y="726" width="430" height="96" rx="10" fill="#F8FAF9" stroke="#ECF1EF"/>
   <g class="sans">
-    <circle cx="662" cy="749" r="3" fill="#27B98F"/><text x="674" y="753" class="muted" font-size="11">仅支持 RedHat 系 Linux（AlmaLinux、Rocky、CentOS 等）</text>
+    <circle cx="662" cy="749" r="3" fill="#27B98F"/><text x="674" y="753" class="muted" font-size="11">通过 dnf 或 yum 快速安装，支持 RedHat 系发行版。</text>
     <circle cx="662" cy="777" r="3" fill="#27B98F"/><text x="674" y="781" class="muted" font-size="11">安装需要 root 或免密 sudo 权限，安装后不会自动启动服务</text>
     <circle cx="662" cy="805" r="3" fill="#27B98F"/><text x="674" y="809" class="muted" font-size="11">安装进度和结果可在「任务日志」中查看</text>
   </g>

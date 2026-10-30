@@ -8,7 +8,7 @@
     </style>
   </defs>
   <rect width="1440" height="1000" fill="#F5F8F6"/>
-  <!-- Original Host Hive navigation rail -->
+  <!-- Host Hive navigation rail -->
   <rect width="236" height="1000" fill="#142A29"/>
   <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
   <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
@@ -33,49 +33,61 @@
   <!-- Header -->
   <rect x="236" width="1204" height="72" fill="#FFFFFF"/><line x1="236" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
   <text x="270" y="43" class="sans muted small">工作台</text><path d="m329 38 4 4-4 4" stroke="#B3C0BD" stroke-width="1.4"/><text x="345" y="43" class="sans text small" font-weight="600">本机总览</text>
-  <rect x="1200" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="1217" cy="36" r="4" fill="#27B98F"/><text x="1228" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
-  <circle cx="1350" cy="36" r="16" fill="#EAF4F0"/><path d="M1346 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1010" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="1027" cy="36" r="4" fill="#27B98F"/><text x="1038" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
+  <!-- Theme control: 跟随系统 / 白天 / 黑夜 -->
+  <rect x="1140" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/>
+  <rect x="1143" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1153" y="41" class="sans" fill="#176D56" font-size="10" font-weight="600">◐ 自动</text>
+  <text x="1215" y="41" class="sans" fill="#54716A" font-size="10">☀ 白天</text>
+  <text x="1277" y="41" class="sans" fill="#54716A" font-size="10">☾ 黑夜</text>
   <!-- Main heading -->
-  <text x="270" y="124" class="sans title text">本机总览</text>
-  <text x="270" y="151" class="sans muted body">控制中心所在主机的运行状态与资源概况</text>
-  <rect x="1286" y="102" width="120" height="38" rx="9" fill="#173E37"/><path d="M1304 121h12m-6-6v12" stroke="#BDF5E5" stroke-width="1.6" stroke-linecap="round"/><text x="1324" y="126" class="sans" fill="#F4FFFC" font-size="12" font-weight="600">新建任务</text>
+  <text x="270" y="105" class="sans" fill="#7D9690" font-size="9" font-weight="700" letter-spacing="1.5">HOST HIVE　/　OVERVIEW</text>
+  <text x="270" y="141" class="sans title text">本机总览</text>
+  <text x="270" y="168" class="sans muted body">控制中心所在主机的运行状态与资源概况</text>
+  <rect x="1286" y="112" width="120" height="38" rx="9" fill="#F8FAF9" stroke="#E1EBE7"/><text x="1304" y="136" class="sans" fill="#4C8878" font-size="13">↻</text><text x="1324" y="136" class="sans" fill="#526662" font-size="12" font-weight="600">刷新数据</text>
   <!-- Host summary -->
-  <g filter="url(#shadow)"><rect x="270" y="177" width="1136" height="130" rx="14" class="card"/></g>
-  <rect x="290" y="197" width="50" height="50" rx="13" fill="#EAF7F2"/><g stroke="#299B7D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="303" y="209" width="24" height="21" rx="3"/><path d="M308 214h14m-14 5h14m-10 5h6M315 230v4m-6 0h12"/></g>
-  <text x="355" y="214" class="sans text medium" font-weight="700">本机节点</text><rect x="355" y="225" width="59" height="20" rx="10" fill="#E7F7F0"/><circle cx="367" cy="235" r="3" fill="#27B98F"/><text x="376" y="239" class="sans" fill="#228365" font-size="10" font-weight="600">运行中</text>
-  <text x="290" y="277" class="sans muted small">节点 ID</text><text x="340" y="277" class="sans text small" font-family="monospace">local-7f2a91</text><text x="515" y="277" class="sans muted small">主机名</text><text x="568" y="277" class="sans text small">hive-control</text>
-  <line x1="730" y1="198" x2="730" y2="287" class="line"/><text x="760" y="216" class="sans muted tiny">操作系统</text><text x="760" y="241" class="sans text body" font-weight="600">Ubuntu 24.04 LTS</text><text x="760" y="270" class="sans muted tiny">内核</text><text x="760" y="289" class="sans text small">Linux 6.8.0 · x86_64</text>
-  <line x1="1002" y1="198" x2="1002" y2="287" class="line"/><text x="1032" y="216" class="sans muted tiny">运行时间</text><text x="1032" y="242" class="sans text" font-size="20" font-weight="700">12<tspan font-size="12" font-weight="500" fill="#71837F"> 天</tspan> 04<tspan font-size="12" font-weight="500" fill="#71837F"> 小时</tspan></text><text x="1032" y="273" class="sans muted tiny">最近采集 · 约 20 秒前</text><path d="m1358 222 5 5-5 5" stroke="#A9B8B4" stroke-width="1.5"/>
+  <g filter="url(#shadow)"><rect x="270" y="194" width="1136" height="130" rx="14" class="card"/></g>
+  <rect x="290" y="212" width="50" height="50" rx="13" fill="#EAF7F2"/><g stroke="#299B7D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="303" y="224" width="24" height="21" rx="3"/><path d="M308 229h14m-14 5h14m-10 5h6M315 245v4m-6 0h12"/></g>
+  <text x="355" y="229" class="sans text medium" font-weight="700">本机节点</text><rect x="355" y="240" width="59" height="20" rx="10" fill="#E7F7F0"/><circle cx="367" cy="250" r="3" fill="#27B98F"/><text x="376" y="254" class="sans" fill="#228365" font-size="10" font-weight="600">运行中</text>
+  <text x="290" y="292" class="sans muted small">节点 ID</text><text x="340" y="292" class="sans text small" font-family="monospace">local</text><text x="440" y="292" class="sans muted small">主机名</text><text x="493" y="292" class="sans text small">hive-control</text>
+  <line x1="730" y1="213" x2="730" y2="302" class="line"/><text x="760" y="231" class="sans muted tiny">操作系统</text><text x="760" y="256" class="sans text body" font-weight="600">Ubuntu 24.04 LTS</text><text x="760" y="285" class="sans muted tiny">系统架构</text><text x="760" y="304" class="sans text small">x86_64</text>
+  <line x1="1002" y1="213" x2="1002" y2="302" class="line"/><text x="1032" y="231" class="sans muted tiny">连接类型</text><text x="1032" y="256" class="sans text body" font-weight="600">local</text><text x="1032" y="285" class="sans muted tiny">节点能力</text><text x="1032" y="304" class="sans text small">metrics</text>
   <!-- Metrics cards -->
-  <text x="270" y="351" class="sans text" font-size="17" font-weight="700">资源使用</text><text x="365" y="351" class="sans muted small">实时采样 · 每 30 秒更新</text>
-  <g filter="url(#shadow)"><rect x="270" y="373" width="358" height="199" rx="14" class="card"/><rect x="647" y="373" width="358" height="199" rx="14" class="card"/><rect x="1024" y="373" width="382" height="199" rx="14" class="card"/></g>
+  <text x="270" y="368" class="sans text" font-size="17" font-weight="700">资源使用</text><circle cx="371" cy="364" r="3" fill="#27B98F"/><text x="381" y="368" class="sans muted" font-size="10">当前采集快照</text>
+  <g filter="url(#shadow)"><rect x="270" y="390" width="358" height="199" rx="14" class="card"/><rect x="647" y="390" width="358" height="199" rx="14" class="card"/><rect x="1024" y="390" width="382" height="199" rx="14" class="card"/></g>
   <!-- CPU -->
-  <rect x="290" y="393" width="34" height="34" rx="9" fill="#E7F8F2"/><path d="M301 403v14m6-18v18m6-11v11" stroke="#22A883" stroke-width="2.2" stroke-linecap="round"/><text x="334" y="415" class="sans text medium" font-weight="600">处理器</text><text x="572" y="413" text-anchor="end" class="sans" fill="#20A882" font-size="11" font-weight="600">正常</text>
-  <text x="290" y="467" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">23<tspan font-size="19" fill="#7E8F8B" font-weight="500">%</tspan></text><text x="291" y="489" class="sans muted tiny">4 核 · Intel Xeon E-2388G</text>
-  <rect x="290" y="514" width="318" height="5" rx="2.5" fill="#EDF2F0"/><rect x="290" y="514" width="73" height="5" rx="2.5" fill="url(#cpu)"/><path d="M290 507c24-2 29-5 45-2s22-12 37-6 18-4 33-3 20 3 32 0 20 3 32-2 18 1 30-3 15 1 24-3 14 1 22-4 16-1 24-4 17 1 28-4 18 2 25-2 19 0 31-4 20-3 28-5" transform="translate(0 25)" stroke="#51CDA7" stroke-width="1.7" opacity=".9"/>
+  <rect x="290" y="410" width="34" height="34" rx="9" fill="#E7F8F2"/><path d="M301 420v14m6-18v18m6-11v11" stroke="#22A883" stroke-width="2.2" stroke-linecap="round"/><text x="334" y="432" class="sans text medium" font-weight="600">处理器</text><text x="572" y="430" text-anchor="end" class="sans" fill="#B77B34" font-size="11" font-weight="600">采集范围有限</text>
+  <text x="290" y="484" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">8<tspan font-size="19" fill="#7E8F8B" font-weight="500"> 核心</tspan></text><text x="291" y="506" class="sans muted tiny">逻辑 CPU 数量 · 系统平均负载</text>
+  <rect x="290" y="531" width="318" height="5" rx="2.5" fill="#EDF2F0"/><text x="608" y="567" text-anchor="end" class="sans muted tiny">1 / 5 / 15 分钟：0.42 / 0.38 / 0.35</text>
   <!-- Memory -->
-  <rect x="667" y="393" width="34" height="34" rx="9" fill="#EEF0FF"/><rect x="677" y="402" width="14" height="16" rx="2" stroke="#6975D8" stroke-width="1.6"/><path d="M680 406h8m-8 4h8m-8 4h5" stroke="#6975D8" stroke-width="1.3"/><text x="711" y="415" class="sans text medium" font-weight="600">内存</text><text x="976" y="413" text-anchor="end" class="sans" fill="#20A882" font-size="11" font-weight="600">正常</text>
-  <text x="667" y="467" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">6.2<tspan font-size="19" fill="#7E8F8B" font-weight="500"> GB</tspan></text><text x="668" y="489" class="sans muted tiny">已用  /  总量 16 GB</text>
-  <rect x="667" y="514" width="318" height="5" rx="2.5" fill="#EDF2F0"/><rect x="667" y="514" width="123" height="5" rx="2.5" fill="#777CE3"/><text x="985" y="550" text-anchor="end" class="sans muted tiny">38.7% 使用率</text>
+  <rect x="667" y="410" width="34" height="34" rx="9" fill="#EEF0FF"/><rect x="677" y="419" width="14" height="16" rx="2" stroke="#6975D8" stroke-width="1.6"/><path d="M680 423h8m-8 4h8m-8 4h5" stroke="#6975D8" stroke-width="1.3"/><text x="711" y="432" class="sans text medium" font-weight="600">内存</text><text x="976" y="430" text-anchor="end" class="sans" fill="#20A882" font-size="11" font-weight="600">已采集</text>
+  <text x="667" y="484" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">6.2<tspan font-size="19" fill="#7E8F8B" font-weight="500"> GB</tspan></text><text x="668" y="506" class="sans muted tiny">6.2 GB 已用 / 16 GB 总量</text>
+  <rect x="667" y="531" width="318" height="5" rx="2.5" fill="#EDF2F0"/><rect x="667" y="531" width="123" height="5" rx="2.5" fill="#777CE3"/><text x="985" y="567" text-anchor="end" class="sans muted tiny">38.7% 使用率 · MemAvailable 估算</text>
   <!-- Disk -->
-  <rect x="1044" y="393" width="34" height="34" rx="9" fill="#FFF4E8"/><rect x="1053" y="402" width="17" height="15" rx="3" stroke="#DE984D" stroke-width="1.6"/><path d="M1057 406h9m-9 4h9m-9 4h5" stroke="#DE984D" stroke-width="1.2"/><text x="1088" y="415" class="sans text medium" font-weight="600">系统磁盘</text><text x="1376" y="413" text-anchor="end" class="sans" fill="#C68538" font-size="11" font-weight="600">注意空间</text>
-  <text x="1044" y="467" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">71<tspan font-size="19" fill="#7E8F8B" font-weight="500">%</tspan></text><text x="1045" y="489" class="sans muted tiny">已用 142 GB  /  总量 200 GB</text>
-  <rect x="1044" y="514" width="342" height="5" rx="2.5" fill="#EDF2F0"/><rect x="1044" y="514" width="243" height="5" rx="2.5" fill="#E7A34C"/><text x="1386" y="550" text-anchor="end" class="sans" fill="#B77B34" font-size="10">建议检查大文件与日志占用</text>
-  <!-- Lower panels -->
-  <g filter="url(#shadow)"><rect x="270" y="597" width="704" height="335" rx="14" class="card"/><rect x="993" y="597" width="413" height="335" rx="14" class="card"/></g>
-  <text x="294" y="634" class="sans text" font-size="16" font-weight="700">系统负载</text><rect x="829" y="612" width="121" height="30" rx="7" fill="#F5F8F6"/><text x="846" y="632" class="sans" fill="#526662" font-size="11">最近 1 小时</text><path d="m931 624 4 4 4-4" stroke="#82928F" stroke-width="1.3"/>
-  <text x="294" y="667" class="sans muted tiny">CPU 使用率</text><text x="385" y="667" class="sans" fill="#1C302E" font-size="11" font-weight="600">23%</text><circle cx="453" cy="663" r="3" fill="#777CE3"/><text x="463" y="667" class="sans muted tiny">内存使用率</text><text x="554" y="667" class="sans" fill="#1C302E" font-size="11" font-weight="600">39%</text>
-  <line x1="326" y1="713" x2="946" y2="713" class="line"/><line x1="326" y1="759" x2="946" y2="759" class="line"/><line x1="326" y1="805" x2="946" y2="805" class="line"/><line x1="326" y1="851" x2="946" y2="851" class="line"/>
-  <text x="295" y="717" class="sans muted tiny">80%</text><text x="295" y="763" class="sans muted tiny">60%</text><text x="295" y="809" class="sans muted tiny">40%</text><text x="295" y="855" class="sans muted tiny">20%</text><text x="301" y="899" class="sans muted tiny">0%</text>
-  <path d="M326 838 C355 833 360 821 388 824 S430 841 455 820 S496 813 521 824 S558 799 585 809 S622 829 649 801 S691 806 715 790 S754 811 782 785 S818 793 844 776 S881 785 906 759 S932 776 946 748 L946 897 L326 897Z" fill="#36C49D" opacity=".075"/>
-  <path d="M326 838 C355 833 360 821 388 824 S430 841 455 820 S496 813 521 824 S558 799 585 809 S622 829 649 801 S691 806 715 790 S754 811 782 785 S818 793 844 776 S881 785 906 759 S932 776 946 748" stroke="#25B78D" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M326 875 C353 872 364 866 389 869 S431 861 456 867 S496 859 522 864 S559 851 585 858 S623 854 649 855 S691 848 715 853 S755 842 782 849 S818 845 844 848 S882 838 906 844 S930 837 946 841" stroke="#777CE3" stroke-width="1.8" stroke-linecap="round"/>
-  <text x="326" y="917" class="sans muted tiny">10:00</text><text x="480" y="917" class="sans muted tiny">10:15</text><text x="635" y="917" class="sans muted tiny">10:30</text><text x="790" y="917" class="sans muted tiny">10:45</text><text x="919" y="917" class="sans muted tiny">11:00</text>
-  <!-- Recent tasks -->
-  <text x="1017" y="634" class="sans text" font-size="16" font-weight="700">最近任务</text><text x="1369" y="633" text-anchor="end" class="sans" fill="#279B7D" font-size="11" font-weight="600">查看全部　›</text>
-  <rect x="1017" y="655" width="365" height="60" rx="9" fill="#F8FAF9"/><circle cx="1040" cy="685" r="12" fill="#E8F7F1"/><path d="m1035 685 4 4 7-8" stroke="#2AAA84" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><text x="1062" y="680" class="sans text small" font-weight="600">采集系统信息</text><text x="1062" y="699" class="sans muted tiny">本机 · 11:02:18</text><rect x="1317" y="674" width="49" height="20" rx="10" fill="#EAF7F1"/><text x="1327" y="688" class="sans" fill="#278D6E" font-size="10" font-weight="600">成功</text>
-  <rect x="1017" y="725" width="365" height="60" rx="9" fill="#F8FAF9"/><circle cx="1040" cy="755" r="12" fill="#EAF0FB"/><path d="M1036 755h8m-4-4v8" stroke="#6B7CC4" stroke-width="1.5" stroke-linecap="round"/><text x="1062" y="750" class="sans text small" font-weight="600">检查磁盘空间</text><text x="1062" y="769" class="sans muted tiny">本机 · 10:54:03</text><rect x="1317" y="744" width="49" height="20" rx="10" fill="#EAF7F1"/><text x="1327" y="758" class="sans" fill="#278D6E" font-size="10" font-weight="600">成功</text>
-  <rect x="1017" y="795" width="365" height="60" rx="9" fill="#F8FAF9"/><circle cx="1040" cy="825" r="12" fill="#FFF3E5"/><path d="M1040 819v7m0 4v.2" stroke="#D59444" stroke-width="1.7" stroke-linecap="round"/><text x="1062" y="820" class="sans text small" font-weight="600">查看服务状态</text><text x="1062" y="839" class="sans muted tiny">本机 · 10:38:41</text><rect x="1309" y="814" width="57" height="20" rx="10" fill="#FFF3E5"/><text x="1318" y="828" class="sans" fill="#AD7733" font-size="10" font-weight="600">待确认</text>
-  <line x1="1017" y1="877" x2="1382" y2="877" class="line"/><text x="1017" y="903" class="sans muted tiny">所有高权限操作均记录在操作审计中。</text><path d="M1360 897h10m-4-4 4 4-4 4" stroke="#83948F" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="270" y="970" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 本机节点视图</text><text x="1406" y="970" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">示意数据，仅用于界面设计</text>
+  <rect x="1044" y="410" width="34" height="34" rx="9" fill="#FFF4E8"/><rect x="1053" y="419" width="17" height="15" rx="3" stroke="#DE984D" stroke-width="1.6"/><path d="M1057 423h9m-9 4h9m-9 4h5" stroke="#DE984D" stroke-width="1.2"/><text x="1088" y="432" class="sans text medium" font-weight="600">系统磁盘</text><text x="1376" y="430" text-anchor="end" class="sans" fill="#20A882" font-size="11" font-weight="600">已采集</text>
+  <text x="1044" y="484" class="sans text" font-size="35" font-weight="700" letter-spacing="-1">71<tspan font-size="19" fill="#7E8F8B" font-weight="500">%</tspan></text><text x="1045" y="506" class="sans muted tiny">142 GB 已用 / 200 GB 总量</text>
+  <rect x="1044" y="531" width="342" height="5" rx="2.5" fill="#EDF2F0"/><rect x="1044" y="531" width="243" height="5" rx="2.5" fill="#E7A34C"/><text x="1386" y="567" text-anchor="end" class="sans muted tiny">71.0% 使用率 · 根分区</text>
+  <!-- Lower panels: node info + service status -->
+  <g filter="url(#shadow)"><rect x="270" y="614" width="704" height="318" rx="14" class="card"/><rect x="993" y="614" width="413" height="318" rx="14" class="card"/></g>
+  <text x="294" y="651" class="sans text" font-size="16" font-weight="700">节点信息</text><text x="294" y="673" class="sans muted tiny">由本机只读 API 提供</text>
+  <rect x="878" y="634" width="72" height="24" rx="7" fill="#F5F8F6"/><text x="914" y="649" text-anchor="middle" class="sans" fill="#668078" font-size="9" font-weight="700" letter-spacing="1">LOCAL NODE</text>
+  <g class="sans">
+    <text x="294" y="716" class="muted tiny">节点名称</text><text x="400" y="716" class="text small">本机节点</text>
+    <text x="640" y="716" class="muted tiny">连接方式</text><text x="746" y="716" class="text small">local</text>
+    <line x1="294" y1="736" x2="950" y2="736" class="line"/>
+    <text x="294" y="768" class="muted tiny">系统平台</text><text x="400" y="768" class="text small">Ubuntu 24.04 LTS · x86_64</text>
+    <text x="640" y="768" class="muted tiny">运行时间</text><text x="746" y="768" class="text small">12 天 4 小时</text>
+    <line x1="294" y1="788" x2="950" y2="788" class="line"/>
+    <text x="294" y="820" class="muted tiny">可用能力</text><text x="400" y="820" class="text small">metrics</text>
+  </g>
+  <rect x="294" y="852" width="656" height="56" rx="9" fill="#F8FAF9"/><circle cx="318" cy="880" r="10" fill="#E7F7F0"/><text x="314" y="884" class="sans" fill="#299B7D" font-size="11" font-weight="700">i</text><text x="340" y="876" class="sans muted tiny">此版本仅展示本机只读信息。</text><text x="340" y="894" class="sans muted tiny">任务执行、远程节点和历史监控尚未开放。</text>
+  <!-- Service status -->
+  <text x="1017" y="651" class="sans text" font-size="16" font-weight="700">服务状态</text><text x="1017" y="673" class="sans muted tiny">控制中心连接情况</text><circle cx="1382" cy="644" r="4" fill="#35BD96"/><circle cx="1382" cy="644" r="8" fill="#35BD96" opacity=".18"/>
+  <circle cx="1041" cy="712" r="14" fill="#E8F7F1"/><path d="m1035 712 4 4 8-9" stroke="#2AAA84" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="1065" y="709" class="sans text small" font-weight="700">服务运行正常</text><text x="1065" y="727" class="sans muted tiny">Host Hive API</text>
+  <line x1="1017" y1="752" x2="1382" y2="752" class="line"/>
+  <text x="1017" y="782" class="sans muted tiny">健康检查</text><text x="1382" y="782" text-anchor="end" class="sans" fill="#278D6E" font-size="11" font-weight="600">正常</text>
+  <text x="1017" y="814" class="sans muted tiny">节点数据</text><text x="1382" y="814" text-anchor="end" class="sans text tiny">11:02:18</text>
+  <text x="1017" y="846" class="sans muted tiny">自动刷新</text><text x="1382" y="846" text-anchor="end" class="sans text tiny">每 30 秒</text>
+  <rect x="1017" y="872" width="365" height="36" rx="8" fill="#F5F8F6"/><text x="1199" y="895" text-anchor="middle" class="sans" fill="#526662" font-size="11" font-weight="600">重新检查 ↗</text>
+  <text x="270" y="970" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 本机节点视图</text><text x="1406" y="970" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">数据来自当前控制中心，不执行任何系统操作</text>
 </svg>

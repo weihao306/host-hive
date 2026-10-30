@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="30" flood-color="#183A36" flood-opacity=".2"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+      .mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+      .text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}
+      .card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}.side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}
+    </style>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- Dimmed task-log page behind the modal -->
+  <g opacity=".9">
+    <rect width="250" height="1000" fill="#142A29"/>
+    <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+    <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+    <text x="70" y="39" class="sans" fill="#F2FBF8" font-size="17" font-weight="700">Host Hive</text>
+    <text x="70" y="54" class="sans" fill="#86A19A" font-size="9" letter-spacing="1.3">NODE PANEL</text>
+    <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+    <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+    <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">生产 API 节点</text>
+    <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">连接稳定 · 10.0.4.15</text>
+    <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+    <text x="59" y="251" class="sans side" font-size="13">概览</text>
+    <text x="59" y="303" class="sans side" font-size="13">网站</text>
+    <rect x="12" y="328" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="328" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+    <text x="59" y="355" class="sans side-on" font-size="13">任务日志</text>
+    <text x="59" y="407" class="sans side" font-size="13">终端</text>
+    <text x="59" y="459" class="sans side" font-size="13">数据库</text><text x="158" y="459" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="511" class="sans side" font-size="13">文件</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="563" class="sans side" font-size="13">监控</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="615" class="sans side" font-size="13">计划任务</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="667" class="sans side" font-size="13">安全</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+
+    <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+    <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">生产 API 节点</text><text x="509" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="529" y="40" class="sans text" font-size="12" font-weight="600">任务日志</text>
+    <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/><rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+    <text x="1109" y="41" class="sans" fill="#176D56" font-size="10" font-weight="600">◐ 自动</text><text x="1171" y="41" class="sans" fill="#54716A" font-size="10">☀ 白天</text><text x="1233" y="41" class="sans" fill="#54716A" font-size="10">☾ 黑夜</text>
+
+    <text x="284" y="149" class="sans text" font-size="25" font-weight="700">任务日志</text><text x="284" y="176" class="sans muted body">查看当前节点下发任务的执行记录与输出</text>
+    <rect x="1253" y="116" width="153" height="38" rx="9" fill="#173E37"/><text x="1295" y="140" class="sans" fill="#F4FFFC" font-size="12" font-weight="600">导出日志</text>
+    <rect x="284" y="202" width="265" height="88" rx="13" class="card"/><rect x="565" y="202" width="265" height="88" rx="13" class="card"/><rect x="846" y="202" width="265" height="88" rx="13" class="card"/><rect x="1127" y="202" width="279" height="88" rx="13" class="card"/>
+    <rect x="284" y="314" width="1122" height="62" rx="11" class="card"/>
+    <rect x="284" y="400" width="1122" height="510" rx="14" class="card"/>
+  </g>
+  <rect width="1440" height="1000" fill="#102A26" opacity=".53"/>
+
+  <!-- Task log dialog -->
+  <g filter="url(#shadow)"><rect x="270" y="150" width="900" height="700" rx="14" fill="#FFFFFF" stroke="#DFEAE5"/></g>
+  <text x="1150" y="184" text-anchor="middle" class="sans" fill="#82928F" font-size="25">×</text>
+  <text x="296" y="198" class="sans text" font-size="18" font-weight="700">安装 Nginx</text>
+  <text x="296" y="224" class="sans muted" font-size="12">#tsk_8f32a1 · 正在执行</text>
+
+  <rect x="296" y="252" width="848" height="520" rx="8" fill="#142A29"/>
+  <text x="316" y="290" class="mono" fill="#D8EEE7" font-size="12">Last metadata expiration check: 0:03:12 ago on Fri 30 Oct 2026 10:38:54 AM CST.</text>
+  <text x="316" y="320" class="mono" fill="#D8EEE7" font-size="12">Dependencies resolved.</text>
+  <text x="316" y="350" class="mono" fill="#7BE0BD" font-size="12">================================================================================</text>
+  <text x="316" y="380" class="mono" fill="#D8EEE7" font-size="12"> Package           Architecture   Version              Repository       Size</text>
+  <text x="316" y="410" class="mono" fill="#7BE0BD" font-size="12">================================================================================</text>
+  <text x="316" y="440" class="mono" fill="#D8EEE7" font-size="12">Installing:</text>
+  <text x="316" y="470" class="mono" fill="#D8EEE7" font-size="12"> nginx             x86_64         1.26.3-1.el10        appstream         42 k</text>
+  <text x="316" y="500" class="mono" fill="#D8EEE7" font-size="12"></text>
+  <text x="316" y="530" class="mono" fill="#D8EEE7" font-size="12">Transaction Summary</text>
+  <text x="316" y="560" class="mono" fill="#D8EEE7" font-size="12">Install  1 Package</text>
+  <text x="316" y="600" class="mono" fill="#D8EEE7" font-size="12">Downloading Packages:</text>
+  <text x="316" y="630" class="mono" fill="#D8EEE7" font-size="12">nginx-1.26.3-1.el10.x86_64.rpm     42 kB  |  120 kB/s     00:00</text>
+  <text x="316" y="660" class="mono" fill="#7BE0BD" font-size="12">Running transaction check</text>
+  <text x="316" y="690" class="mono" fill="#D8EEE7" font-size="12">正在安装软件包…</text>
+  <rect x="316" y="704" width="8" height="14" fill="#7BE0BD"/>
+
+  <!-- Scroll-to-bottom appears when the user scrolls up -->
+  <rect x="1022" y="726" width="108" height="30" rx="15" fill="#142A29" fill-opacity=".92" stroke="#3C5A52"/>
+  <text x="1076" y="746" text-anchor="middle" class="sans" fill="#8EE2C4" font-size="11">↓ 回到底部</text>
+
+  <text x="270" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · 任务日志 · 查看日志</text>
+  <text x="1170" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">执行中任务每秒增量读取日志；空日志显示「（暂无日志输出）」。</text>
+</svg>
