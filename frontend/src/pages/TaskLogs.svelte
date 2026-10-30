@@ -33,6 +33,13 @@
   const typeLabels: Record<string, string> = {
     "nginx.install": "安装 Nginx",
     "nginx.start": "启动并启用 Nginx",
+    "website.apply": "应用网站配置",
+  };
+  // website.apply 任务的 method 记录操作来源（"<操作>:<域名>"），用于展示中文任务名。
+  const websiteOpLabels: Record<string, string> = {
+    create: "添加网站",
+    update: "更新网站",
+    delete: "删除网站",
   };
 
   const filters: Array<{ status: string; label: string }> = [
@@ -82,7 +89,10 @@
     return tasks.filter(
       (task) =>
         (!statusFilter || task.status === statusFilter) &&
-        (!query || `${task.id} ${task.type}`.toLowerCase().includes(query)),
+        (!query ||
+          `${task.id} ${task.type} ${task.method}`
+            .toLowerCase()
+            .includes(query)),
     );
   });
 
@@ -104,6 +114,13 @@
   }
 
   function typeLabel(task: Task): string {
+    if (task.type === "website.apply" && task.method) {
+      const sep = task.method.indexOf(":");
+      const op = sep >= 0 ? task.method.slice(0, sep) : task.method;
+      const domain = sep >= 0 ? task.method.slice(sep + 1) : "";
+      const label = websiteOpLabels[op];
+      if (label) return domain ? `${label} ${domain}` : label;
+    }
     return typeLabels[task.type] || task.type;
   }
 

@@ -176,7 +176,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		if result.Error != nil {
 			return fmt.Errorf("update website: %w", result.Error)
 		}
-		return queueWebsiteApply(tx, nodeID, &task)
+		return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(types.WebsiteOpUpdate, website.Domain), &task)
 	})
 	if err != nil {
 		return types.Website{}, AgentTask{}, err
@@ -192,14 +192,18 @@ func (s *Store) QueueWebsiteDelete(ctx context.Context, nodeID, websiteID string
 		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
 			return err
 		}
-		result := tx.Where("node_id = ? AND id = ?", nodeID, websiteID).Delete(&Website{})
-		if result.Error != nil {
-			return result.Error
+		// 先读出域名写入任务 Method，删除后任务日志仍能展示操作对象。
+		var record Website
+		if err := tx.Where("node_id = ? AND id = ?", nodeID, websiteID).Take(&record).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrWebsiteNotFound
+			}
+			return err
 		}
-		if result.RowsAffected == 0 {
-			return ErrWebsiteNotFound
+		if err := tx.Where("node_id = ? AND id = ?", nodeID, websiteID).Delete(&Website{}).Error; err != nil {
+			return err
 		}
-		return queueWebsiteApply(tx, nodeID, &task)
+		return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(types.WebsiteOpDelete, record.Domain), &task)
 	})
 	return task, err
 }
@@ -242,10 +246,12 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 	if err := tx.Create(&record).Error; err != nil {
 		return fmt.Errorf("create website: %w", err)
 	}
-	return queueWebsiteApply(tx, nodeID, task)
+	return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(types.WebsiteOpCreate, website.Domain), task)
 }
 
-func queueWebsiteApply(tx *gorm.DB, nodeID string, task *AgentTask) error {
+// queueWebsiteApply 排队 website.apply 任务；method 记录触发操作和域名（如 "create:example.com"），
+// 只用于任务日志展示，Agent 执行内容始终以载荷中的完整网站列表为准。
+func queueWebsiteApply(tx *gorm.DB, nodeID, method string, task *AgentTask) error {
 	var records []Website
 	if err := tx.Where("node_id = ?", nodeID).Order("domain ASC").Find(&records).Error; err != nil {
 		return err
@@ -265,8 +271,31 @@ func queueWebsiteApply(tx *gorm.DB, nodeID string, task *AgentTask) error {
 	if err != nil {
 		return err
 	}
-	*task = AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Status: "queued", Payload: string(payload), CreatedAt: time.Now().UTC()}
+	*task = AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method, Status: "queued", Payload: string(payload), CreatedAt: time.Now().UTC()}
 	return tx.Create(task).Error
+}
+
+// RecordLocalWebsiteTask 为本机节点同步执行的网站变更补写一条已结束的任务记录，
+// 让本机的添加、更新和删除也出现在任务日志中；applyErr 非空时记录为失败并携带错误信息。
+func (s *Store) RecordLocalWebsiteTask(ctx context.Context, nodeID, method string, applyErr error) error {
+	id, err := randomCredential(32)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	task := AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method,
+		Status: "succeeded", CreatedAt: now, StartedAt: &now, FinishedAt: &now}
+	if applyErr != nil {
+		message := applyErr.Error()
+		if len(message) > 2048 {
+			message = message[:2048]
+		}
+		task.Status, task.Error = "failed", message
+	}
+	if err := s.db.WithContext(ctx).Create(&task).Error; err != nil {
+		return fmt.Errorf("record local website task: %w", err)
+	}
+	return nil
 }
 
 // ErrWebsitePayloadTooLarge 表示网站列表超出任务载荷上限。

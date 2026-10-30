@@ -57,7 +57,7 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 网站配置目录默认自动检测：解析 `nginx -V` 输出中的 `--conf-path`/`--prefix` 找到主配置，再递归解析主配置的 `include` 指令，选择在 `http` 块内被通配符 include 的目录（优先名为 `conf.d` 的目录，例如 `/etc/nginx/conf.d`）；`server` 等其它上下文中的 include（如 AlmaLinux 的 `default.d`）不算有效目录，主配置没有 include 任何目录时会报错而不是写入无效位置。也可通过 `--nginx-config-dir` 或配置文件的 `nginx_config_dir` 显式指定目录，显式指定时直接使用、不做检测，但该目录必须被 Nginx 主配置 include 才能生效。无论哪种方式，运行服务（或 Agent）的用户都必须对目录有写权限。
 
-每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机以同样的自动检测方式应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，同一节点同时只允许一个未完成的网站任务，失败时全部站点标记异常并展示任务错误。
+每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机以同样的自动检测方式应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，同一节点同时只允许一个未完成的网站任务，失败时全部站点标记异常并展示任务错误。无论本机还是 Agent 节点，网站的添加、更新和删除都会写入节点的任务日志，任务名为中文「操作 + 域名」（如「添加网站 example.com」「删除网站 example.com」），本机节点在同步执行后补写已完成或失败的记录。
 
 ## 构建与 RPM 打包
 
@@ -186,7 +186,7 @@ cd frontend && npm run dev    # Vite 开发服务器，仅用于本地开发预�
 
 Vite 开发服务器只用于开发，不用于生产部署；生产环境仍只需要一个 Go 二进制。容器化构建（`Dockerfile.build`）会先在 Node.js 阶段构建 Svelte 前端，再编译 Go；Node.js 和前端源码不进入最终产物。
 
-Docker 容器化和 libvirt 虚拟机验证见[验证流程](docs/verification/verification.md)，功能验证分为 [Nginx 包安装](docs/verification/nginx-install.md)、[网站反向代理管理](docs/verification/website-proxy.md) 和 [Agent 接入](docs/verification/agent.md)。构建包可使用 Docker，也可用 `CONTAINER_ENGINE=nerdctl`；这些工具仅为开发打包依赖，不进入应用运行依赖。
+构建包可使用 Docker，也可用 `CONTAINER_ENGINE=nerdctl`；这些工具仅为开发打包依赖，不进入应用运行依赖。
 
 ## 许可证
 

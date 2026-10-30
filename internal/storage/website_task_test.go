@@ -36,6 +36,9 @@ func TestQueueWebsiteCreateQueuesPendingSiteAndPayload(t *testing.T) {
 	if task.Type != types.AgentTaskWebsiteApply || task.Status != "queued" || task.Payload == "" {
 		t.Fatalf("task = %#v", task)
 	}
+	if task.Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, website.Domain) {
+		t.Fatalf("task method = %q, want create method", task.Method)
+	}
 	var payload []types.Website
 	if err := json.Unmarshal([]byte(task.Payload), &payload); err != nil {
 		t.Fatalf("decode payload: %v", err)
@@ -132,6 +135,9 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	if stored.State != types.WebsiteStatePending || updateTask.Type != types.AgentTaskWebsiteApply {
 		t.Fatalf("update result = %#v task = %#v", stored, updateTask)
 	}
+	if updateTask.Method != types.WebsiteTaskMethod(types.WebsiteOpUpdate, website.Domain) {
+		t.Fatalf("update task method = %q, want update method", updateTask.Method)
+	}
 	got, err := store.GetWebsite(ctx, website.NodeID, website.ID)
 	if err != nil || got.Target != website.Target || got.State != types.WebsiteStatePending {
 		t.Fatalf("updated website = %#v, err = %v", got, err)
@@ -153,6 +159,9 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("queue delete: %v", err)
 	}
+	if deleteTask.Method != types.WebsiteTaskMethod(types.WebsiteOpDelete, website.Domain) {
+		t.Fatalf("delete task method = %q, want delete method", deleteTask.Method)
+	}
 	var payload []types.Website
 	if err := json.Unmarshal([]byte(deleteTask.Payload), &payload); err != nil {
 		t.Fatalf("decode delete payload: %v", err)
@@ -162,6 +171,40 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	}
 	if _, err := store.GetWebsite(ctx, website.NodeID, website.ID); !errors.Is(err, ErrWebsiteNotFound) {
 		t.Fatalf("deleted website error = %v, want ErrWebsiteNotFound", err)
+	}
+}
+
+func TestRecordLocalWebsiteTask(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	if err := store.SaveNode(ctx, testNode()); err != nil {
+		t.Fatalf("save local node: %v", err)
+	}
+
+	// 成功的本机变更写入已完成任务，Method 记录操作和域名。
+	if err := store.RecordLocalWebsiteTask(ctx, "local", types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test"), nil); err != nil {
+		t.Fatalf("record success task: %v", err)
+	}
+	// 失败的本机变更写入失败任务并携带错误信息。
+	if err := store.RecordLocalWebsiteTask(ctx, "local", types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test"), errors.New("nginx -t failed")); err != nil {
+		t.Fatalf("record failed task: %v", err)
+	}
+
+	tasks, err := store.ListAgentTasks(ctx, "local")
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks = %#v, err = %v", tasks, err)
+	}
+	failed, succeeded := tasks[0], tasks[1]
+	if failed.Status != "failed" || failed.Error != "nginx -t failed" ||
+		failed.Method != types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test") {
+		t.Fatalf("failed task = %#v", failed)
+	}
+	if succeeded.Status != "succeeded" || succeeded.Error != "" ||
+		succeeded.Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test") {
+		t.Fatalf("succeeded task = %#v", succeeded)
+	}
+	if succeeded.StartedAt == nil || succeeded.FinishedAt == nil {
+		t.Fatalf("local task timestamps = %#v", succeeded)
 	}
 }
 

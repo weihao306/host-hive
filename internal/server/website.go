@@ -207,9 +207,20 @@ func validateWebsiteInput(website types.Website) error {
 	return system.ValidateWebsite(website)
 }
 
+// recordLocalWebsiteTask 尽力把本机网站变更写入任务日志；记录失败只记日志，不影响已生效的配置。
+func (s *Server) recordLocalWebsiteTask(c *gin.Context, nodeID, method string, applyErr error) {
+	if err := s.store.RecordLocalWebsiteTask(c.Request.Context(), nodeID, method, applyErr); err != nil {
+		s.logger.Error("record local website task", "node_id", nodeID, "error", err)
+	}
+}
+
 // applyWebsiteChange 基于完整网站列表重新生成 Nginx 配置，配置生效后再写入数据库。
 // 失败时函数已写入错误响应，调用方只需返回。
 func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, update bool) error {
+	method := types.WebsiteTaskMethod(types.WebsiteOpCreate, website.Domain)
+	if update {
+		method = types.WebsiteTaskMethod(types.WebsiteOpUpdate, website.Domain)
+	}
 	websites, err := s.store.ListWebsites(c.Request.Context(), website.NodeID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
@@ -241,6 +252,7 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 		websites = append(websites, website)
 	}
 	if err := s.websites.Apply(c.Request.Context(), websites); err != nil {
+		s.recordLocalWebsiteTask(c, website.NodeID, method, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", err)})
 		return err
 	}
@@ -254,6 +266,7 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存网站失败"})
 		return err
 	}
+	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)
 	return nil
 }
 
@@ -269,7 +282,9 @@ func (s *Server) applyWebsiteRemoval(c *gin.Context, website types.Website) erro
 			remaining = append(remaining, item)
 		}
 	}
+	method := types.WebsiteTaskMethod(types.WebsiteOpDelete, website.Domain)
 	if err := s.websites.Apply(c.Request.Context(), remaining); err != nil {
+		s.recordLocalWebsiteTask(c, website.NodeID, method, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", err)})
 		return err
 	}
@@ -277,5 +292,6 @@ func (s *Server) applyWebsiteRemoval(c *gin.Context, website types.Website) erro
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网站失败"})
 		return err
 	}
+	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)
 	return nil
 }

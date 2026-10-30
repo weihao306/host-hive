@@ -18,7 +18,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 白天、黑夜和跟随系统三种外观主题。
 - 管理员单账号认证、会话管理和待审批 Agent 节点接入。
 - Agent 固定任务：Nginx 包安装、Nginx 启动并开机自启、网站配置下发和 Web 终端。
-- 本机和 Agent 节点的 Nginx 反向代理网站管理：创建、更新、启停和删除；本机节点同步执行 `nginx -t` 并 reload，Agent 节点通过 `website.apply` 任务异步下发，要求 Agent 以 root 运行。
+- 本机和 Agent 节点的 Nginx 反向代理网站管理：创建、更新、启停和删除；本机节点同步执行 `nginx -t` 并 reload，Agent 节点通过 `website.apply` 任务异步下发，要求 Agent 以 root 运行。网站变更在任务日志中有记录，任务名为中文「操作 + 域名」（任务 `Method` 为 `<操作>:<域名>`），本机节点在执行后补写已结束的任务记录。
 
 尚未实现：
 
@@ -49,13 +49,13 @@ data/host-hive.db                   默认 SQLite 数据库
 
 ## 运行与验证
 
-验证优先使用不会修改宿主系统的方式。所有验证环境的约定和可执行示例见 [`docs/verification/verification.md`](docs/verification/verification.md)，功能验证见 [`nginx-install.md`](docs/verification/nginx-install.md) 和 [`website-proxy.md`](docs/verification/website-proxy.md)；代理应按变更类型采用以下流程：
+验证优先使用不会修改宿主系统的方式。代理应按变更类型采用以下流程：
 
 - 普通 Go 逻辑或 API 行为：运行相关测试，并按变更范围运行 `go test ./...`。
 - 依赖 Linux 发行版、包管理器、系统命令或会修改系统状态的行为：除单元测试外，使用匹配目标环境的一次性 Docker 容器验证。例如 RedHat 系 Nginx 包安装使用 `almalinux:10`。
 - 验证容器只用于测试，不为验证引入生产代码、Docker 支持或运行时依赖。记录镜像和关键结果；无法运行 Docker 或受环境限制时，在最终说明中明确未执行的验证和原因。
 - Docker 使用端口发布时绑定宿主回环接口（如 `-p 127.0.0.1:18080:18080`），不得使用 host 网络。若接口自身要求回环来源，考虑 Docker 端口转发后的来源地址；需要时从容器内向 `127.0.0.1` 发起请求，不要削弱被测安全约束来迁就测试。
-- 涉及用户可见页面或浏览器交互的变更，在 Docker/API 验证之外使用可用的 Playwright 工具覆盖关键用户路径和页面错误；不要让浏览器测试绕开服务端安全限制。详细示例见 `docs/verification/website-proxy.md` 和 `docs/verification/nginx-install.md`。
+- 涉及用户可见页面或浏览器交互的变更，在 Docker/API 验证之外使用可用的 Playwright 工具覆盖关键用户路径和页面错误；不要让浏览器测试绕开服务端安全限制。
 - 容器只挂载本次验证需要的二进制和临时数据，不挂载宿主敏感目录或 Docker socket。结束后清理本流程创建的容器和临时数据，不影响其他用户数据。
 
 开发服务器：

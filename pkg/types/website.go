@@ -14,6 +14,18 @@ const (
 // AgentTaskWebsiteApply 是控制中心下发给 Agent 的网站配置任务类型。
 const AgentTaskWebsiteApply = "website.apply"
 
+// website.apply 任务的操作来源，与域名一起写入任务 Method，供任务日志展示中文任务名。
+const (
+	WebsiteOpCreate = "create"
+	WebsiteOpUpdate = "update"
+	WebsiteOpDelete = "delete"
+)
+
+// WebsiteTaskMethod 生成 website.apply 任务的 Method 值，格式为 "<操作>:<域名>"。
+func WebsiteTaskMethod(op, domain string) string {
+	return op + ":" + domain
+}
+
 // Website describes one HTTP reverse-proxy site managed on a node.
 type Website struct {
 	ID         string           `json:"id"`

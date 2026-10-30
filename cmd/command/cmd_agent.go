@@ -451,9 +451,11 @@ var applyAgentWebsites = func(ctx context.Context, payload string) error {
 // 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态。
 func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task agentTask, collect func() (types.Node, error)) error {
 	status, message := "failed", "unsupported task"
+	// website.apply 的 Method 只记录操作来源（如 create:example.com）供任务日志展示，
+	// 执行内容始终以重新校验过的 Payload 为准，因此不限制 Method 取值。
 	valid := task.ID != "" && ((task.Type == "nginx.install" && task.Method == types.NginxInstallMethodPackageManager) ||
 		(task.Type == "nginx.start" && task.Method == "") ||
-		(task.Type == types.AgentTaskWebsiteApply && task.Method == ""))
+		(task.Type == types.AgentTaskWebsiteApply))
 	if !valid {
 		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -103,12 +104,13 @@ func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
 		t.Fatalf("created website = %#v", website)
 	}
 
-	// Agent 领取 website.apply 任务，载荷包含完整网站列表。
+	// Agent 领取 website.apply 任务，载荷包含完整网站列表，Method 记录操作和域名供任务日志展示。
 	claim := agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next", credential, "")
 	var claimed struct {
 		Task *struct {
 			ID      string `json:"id"`
 			Type    string `json:"type"`
+			Method  string `json:"method"`
 			Payload string `json:"payload"`
 		} `json:"task"`
 	}
@@ -117,6 +119,9 @@ func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
 	}
 	if claimed.Task.Type != types.AgentTaskWebsiteApply || claimed.Task.ID != website.TaskID {
 		t.Fatalf("claimed task = %#v", claimed.Task)
+	}
+	if claimed.Task.Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "edge.test") {
+		t.Fatalf("claimed task method = %q, want create method", claimed.Task.Method)
 	}
 	var payload []types.Website
 	if err := json.Unmarshal([]byte(claimed.Task.Payload), &payload); err != nil || len(payload) != 1 || payload[0].Domain != "edge.test" {
@@ -152,6 +157,9 @@ func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
 	if err := json.Unmarshal(claim.Body.Bytes(), &claimed); err != nil || claimed.Task == nil {
 		t.Fatalf("second claim = %s err=%v", claim.Body, err)
 	}
+	if claimed.Task.Method != types.WebsiteTaskMethod(types.WebsiteOpUpdate, "edge.test") {
+		t.Fatalf("update task method = %q, want update method", claimed.Task.Method)
+	}
 	report = agentRequest(t, router, http.MethodPut, "/api/agent/tasks/"+claimed.Task.ID, credential, `{"status":"failed","error":"nginx -t failed"}`)
 	if report.Code != http.StatusOK {
 		t.Fatalf("failed report status=%d body=%s", report.Code, report.Body)
@@ -174,6 +182,16 @@ func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
 	websites = nil
 	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 0 {
 		t.Fatalf("list after delete = %s err=%v", list.Body, err)
+	}
+
+	// 删除任务的 Method 记录被删除的域名，任务日志可展示「删除网站 edge.test」。
+	claim = agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next", credential, "")
+	claimed.Task = nil
+	if err := json.Unmarshal(claim.Body.Bytes(), &claimed); err != nil || claimed.Task == nil {
+		t.Fatalf("delete claim = %s err=%v", claim.Body, err)
+	}
+	if claimed.Task.Method != types.WebsiteTaskMethod(types.WebsiteOpDelete, "edge.test") {
+		t.Fatalf("delete task method = %q, want delete method", claimed.Task.Method)
 	}
 }
 
@@ -269,5 +287,53 @@ func TestLocalWebsiteCreateStillAppliesDirectly(t *testing.T) {
 	}
 	if website.State != types.WebsiteStateApplied || website.TaskID != "" {
 		t.Fatalf("local website = %#v", website)
+	}
+
+	// 本机变更虽然同步执行，也会在任务日志中留下已完成记录。
+	tasks, err := s.store.ListAgentTasks(t.Context(), localNodeID)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("local tasks = %#v, err = %v", tasks, err)
+	}
+	if tasks[0].Type != types.AgentTaskWebsiteApply ||
+		tasks[0].Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test") ||
+		tasks[0].Status != "succeeded" || tasks[0].Error != "" {
+		t.Fatalf("local create task = %#v", tasks[0])
+	}
+
+	// 删除同样补写任务记录，Method 携带被删除的域名。
+	remove := consoleRequest(t, router, http.MethodDelete, "/api/nodes/local/websites/"+website.ID, "")
+	if remove.Code != http.StatusNoContent {
+		t.Fatalf("local delete status=%d body=%s", remove.Code, remove.Body)
+	}
+	tasks, err = s.store.ListAgentTasks(t.Context(), localNodeID)
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("local tasks after delete = %#v, err = %v", tasks, err)
+	}
+	if tasks[0].Type != types.AgentTaskWebsiteApply ||
+		tasks[0].Method != types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test") ||
+		tasks[0].Status != "succeeded" {
+		t.Fatalf("local delete task = %#v", tasks[0])
+	}
+
+	// 配置应用失败时记录失败任务并携带错误信息。
+	original := s.websites
+	s.websites = system.WebsiteManager{
+		ConfigDir: original.ConfigDir,
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			return nil, errors.New("nginx -t failed")
+		},
+	}
+	failed := consoleRequest(t, router, http.MethodPost, "/api/nodes/local/websites",
+		`{"domain":"broken.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if failed.Code != http.StatusInternalServerError {
+		t.Fatalf("local failing create status=%d body=%s", failed.Code, failed.Body)
+	}
+	tasks, err = s.store.ListAgentTasks(t.Context(), localNodeID)
+	if err != nil || len(tasks) != 3 {
+		t.Fatalf("local tasks after failure = %#v, err = %v", tasks, err)
+	}
+	if tasks[0].Status != "failed" || !strings.Contains(tasks[0].Error, "nginx -t failed") ||
+		tasks[0].Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "broken.test") {
+		t.Fatalf("local failed task = %#v", tasks[0])
 	}
 }
