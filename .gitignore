@@ -7,7 +7,7 @@
 !.vscode/*.code-snippets
 
 # Local History for Visual Studio Code
-.history/
+.history
 
 # Built Visual Studio Code Extensions
 *.vsix
@@ -15,14 +15,11 @@
 data/
 
 .opencode/*
-!.opencode/wiki/
-# Playwright CLI output (may contain credentials)
-.playwright-cli/
+opencode.json
+
 tmp/
 dist/
 
 # Frontend build artifacts
 frontend/node_modules/
 frontend/dist/
-# VM ops notes (contain internal network details)
-deploy/vm-agent-deploy.md
