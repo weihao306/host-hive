@@ -12,6 +12,7 @@
     address,
     taskCount = "00",
     websiteCount = "00",
+    trail = [],
     topbarExtra,
     children,
   }: {
@@ -23,6 +24,8 @@
     address: string;
     taskCount?: string;
     websiteCount?: string;
+    // 顶栏面包屑在节点名之后追加的层级，如 网站 / 编辑网站。
+    trail?: Array<{ label: string; href?: string }>;
     topbarExtra?: Snippet;
     children: Snippet;
   } = $props();
@@ -192,6 +195,14 @@
       <a href="/nodes">节点列表</a>
       <span class="divider">/</span>
       <b class="topbar-node">{nodeName}</b>
+      {#each trail as item (item.label)}
+        <span class="divider">/</span>
+        {#if item.href}
+          <a href={item.href}>{item.label}</a>
+        {:else}
+          <b>{item.label}</b>
+        {/if}
+      {/each}
     </div>
     <span class="service"><i></i>控制中心正常</span>
     {@render topbarExtra?.()}

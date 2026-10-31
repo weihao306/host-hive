@@ -195,6 +195,46 @@ func TestAgentWebsiteCreateApplyAndReport(t *testing.T) {
 	}
 }
 
+// TestGetWebsite 确认编辑页可读取单个网站；网站或节点不存在时返回 404。
+func TestGetWebsite(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := enrollWebsiteAgent(t, router, true)
+
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+
+	get := consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites/"+website.ID, "")
+	if get.Code != http.StatusOK {
+		t.Fatalf("get status=%d body=%s", get.Code, get.Body)
+	}
+	var got types.Website
+	if err := json.Unmarshal(get.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != website.ID || got.Domain != "edge.test" || got.Target != "http://127.0.0.1:3000" {
+		t.Fatalf("got website = %#v", got)
+	}
+
+	missing := consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites/site_missing", "")
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing website status=%d body=%s", missing.Code, missing.Body)
+	}
+	missingNode := consoleRequest(t, router, http.MethodGet, "/api/nodes/node_missing/websites/"+website.ID, "")
+	if missingNode.Code != http.StatusNotFound {
+		t.Fatalf("missing node status=%d body=%s", missingNode.Code, missingNode.Body)
+	}
+}
+
 func TestAgentWebsiteCreateValidation(t *testing.T) {
 	s, router := newWebsiteTestRouter(t)
 	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {

@@ -12,6 +12,16 @@ export async function listWebsites(
   return apiFetch<Website[]>(base(nodeId), { signal });
 }
 
+export async function getWebsite(
+  nodeId: string,
+  websiteId: string,
+  signal?: AbortSignal,
+): Promise<Website> {
+  return apiFetch<Website>(`${base(nodeId)}/${encodeURIComponent(websiteId)}`, {
+    signal,
+  });
+}
+
 export async function createWebsite(
   nodeId: string,
   input: WebsiteInput,

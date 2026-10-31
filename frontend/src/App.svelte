@@ -7,6 +7,7 @@
   import Nodes from "./pages/Nodes.svelte";
   import NodeDetail from "./pages/NodeDetail.svelte";
   import Websites from "./pages/Websites.svelte";
+  import WebsiteEdit from "./pages/WebsiteEdit.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
   import Terminal from "./pages/Terminal.svelte";
 
@@ -18,6 +19,7 @@
     | { name: "settings" }
     | { name: "node"; nodeId: string }
     | { name: "websites"; nodeId: string }
+    | { name: "website-edit"; nodeId: string; websiteId: string }
     | { name: "tasks"; nodeId: string }
     | { name: "terminal"; nodeId: string }
     | { name: "not-found" };
@@ -27,6 +29,16 @@
     if (pathname === "/") return { name: "overview" };
     if (pathname === "/nodes") return { name: "nodes" };
     if (pathname === "/settings") return { name: "settings" };
+    const websiteEditMatch = pathname.match(
+      /^\/nodes\/([^/]+)\/websites\/([^/]+)\/edit\/?$/,
+    );
+    if (websiteEditMatch) {
+      return {
+        name: "website-edit",
+        nodeId: websiteEditMatch[1],
+        websiteId: websiteEditMatch[2],
+      };
+    }
     const nodeMatch = pathname.match(
       /^\/nodes\/([^/]+)(\/websites|\/tasks|\/terminal)?\/?$/,
     );
@@ -49,6 +61,7 @@
     settings: "账号设置",
     node: "节点概览",
     websites: "网站",
+    "website-edit": "编辑网站",
     tasks: "任务日志",
     terminal: "终端",
     "not-found": "页面不存在",
@@ -127,6 +140,8 @@
   <NodeDetail nodeId={route.nodeId} />
 {:else if route.name === "websites"}
   <Websites nodeId={route.nodeId} />
+{:else if route.name === "website-edit"}
+  <WebsiteEdit nodeId={route.nodeId} websiteId={route.websiteId} />
   {:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
   {:else if route.name === "terminal"}

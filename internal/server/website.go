@@ -29,6 +29,23 @@ func (s *Server) ListWebsites(c *gin.Context) {
 	c.JSON(http.StatusOK, websites)
 }
 
+func (s *Server) GetWebsite(c *gin.Context) {
+	nodeID, id := c.Param("id"), c.Param("websiteID")
+	if _, ok := s.websiteNode(c, nodeID); !ok {
+		return
+	}
+	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
+	if errors.Is(err, storage.ErrWebsiteNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		return
+	}
+	c.JSON(http.StatusOK, website)
+}
+
 func (s *Server) CreateWebsite(c *gin.Context) {
 	nodeID := c.Param("id")
 	node, ok := s.websiteNode(c, nodeID)

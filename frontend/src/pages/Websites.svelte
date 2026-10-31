@@ -837,6 +837,11 @@
                       : "已停用"}</span
               >
               <div class="website-actions">
+                <a
+                  class="edit-link"
+                  href={`/nodes/${encodeURIComponent(node?.id || pathNodeID)}/websites/${encodeURIComponent(website.id)}/edit`}
+                  >编辑</a
+                >
                 <button
                   type="button"
                   disabled={actingWebsiteId === website.id ||
@@ -1485,7 +1490,7 @@
 
   .website-row {
     display: grid;
-    grid-template-columns: 1.2fr 1.1fr 100px 150px;
+    grid-template-columns: 1.2fr 1.1fr 100px 190px;
     align-items: center;
     gap: 18px;
     padding: 18px 12px;
@@ -1545,7 +1550,18 @@
 
   .website-actions {
     display: flex;
+    align-items: center;
     gap: 4px;
+  }
+
+  .website-actions .edit-link {
+    padding: 8px 11px;
+    border-radius: 7px;
+    color: #228365;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
   }
 
   .website-actions button {

@@ -165,6 +165,7 @@ func TestWebPagesAreServed(t *testing.T) {
 		{name: "nodes", path: "/nodes"},
 		{name: "node detail", path: "/nodes/local"},
 		{name: "node websites", path: "/nodes/local/websites"},
+		{name: "website edit", path: "/nodes/local/websites/site_1/edit"},
 		{name: "node tasks", path: "/nodes/local/tasks"},
 		{name: "settings", path: "/settings"},
 	}

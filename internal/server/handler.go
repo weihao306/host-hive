@@ -159,6 +159,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes", s.requirePageAuth(), page)
 	r.GET("/nodes/:id", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/websites", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/websites/:websiteID/edit", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/tasks", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/terminal", s.requirePageAuth(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
@@ -199,6 +200,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.POST("/nodes/:id/nginx/reload", s.ReloadNginx)
 	r.POST("/nodes/:id/nginx/uninstall", s.UninstallNginx)
 	r.GET("/nodes/:id/websites", s.ListWebsites)
+	r.GET("/nodes/:id/websites/:websiteID", s.GetWebsite)
 	r.GET("/nodes/:id/tasks", s.ListTasks)
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
 	r.GET("/nodes/:id/terminal/sessions", s.ListTerminalSessions)
