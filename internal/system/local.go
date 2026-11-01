@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -48,9 +49,9 @@ func LocalNode() (Node, error) {
 	if err != nil {
 		return Node{}, fmt.Errorf("get uptime: %w", err)
 	}
-	cpuModel, err := readCPUModel()
+	cpuModel, cpuMHz, err := readCPUInfo()
 	if err != nil {
-		return Node{}, fmt.Errorf("get cpu model: %w", err)
+		return Node{}, fmt.Errorf("get cpu info: %w", err)
 	}
 
 	return Node{
@@ -67,6 +68,7 @@ func LocalNode() (Node, error) {
 		Metrics: types.Metrics{
 			CPUCount:      runtime.NumCPU(),
 			CPUModel:      cpuModel,
+			CPUMHz:        cpuMHz,
 			LoadAverage:   loadAverage,
 			UptimeSeconds: uptime,
 			MemoryTotal:   memory.total,
@@ -152,28 +154,87 @@ func readLoadAverage() ([]float64, error) {
 	return loads, nil
 }
 
-// readCPUModel 返回 /proc/cpuinfo 中首个处理器的 model name 字段。
-// 部分平台（如多数 ARM 系统）不提供该字段，此时返回空字符串，不视为采集失败。
-func readCPUModel() (string, error) {
+// readCPUInfo 返回处理器型号与主频（MHz）。型号取自 /proc/cpuinfo 首个
+// 处理器的 model name；主频按优先级解析：cpufreq 的 base_frequency、型号
+// 字符串中的标称频率（Intel 的 “@ 3.00GHz”）、cpufreq 的 cpuinfo_max_freq、
+// /proc/cpuinfo 中所有核心里最大的 cpu MHz。字段缺失的平台返回空字符串或 0，
+// 不视为采集失败；无法读取 /proc/cpuinfo 时返回错误。
+func readCPUInfo() (string, float64, error) {
 	data, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return parseCPUModel(data), nil
+	model, maxCurrentMHz := parseCPUInfo(data)
+	mhz := firstPositiveFloat(
+		readSysfsMHz("base_frequency"),
+		parseModelMHz(model),
+		readSysfsMHz("cpuinfo_max_freq"),
+		maxCurrentMHz,
+	)
+	return model, mhz, nil
 }
 
-// parseCPUModel 从 /proc/cpuinfo 内容中提取第一个 model name 字段值。
-func parseCPUModel(data []byte) string {
+// parseCPUInfo 从 /proc/cpuinfo 内容中提取首个 model name 字段值和所有
+// 核心中最大的 cpu MHz。
+func parseCPUInfo(data []byte) (model string, maxMHz float64) {
 	for _, line := range strings.Split(string(data), "\n") {
 		key, value, found := strings.Cut(line, ":")
 		if !found {
 			continue
 		}
-		if strings.TrimSpace(key) == "model name" {
-			return strings.TrimSpace(value)
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		switch key {
+		case "model name":
+			if model == "" {
+				model = value
+			}
+		case "cpu MHz":
+			if current, parseErr := strconv.ParseFloat(value, 64); parseErr == nil && current > maxMHz {
+				maxMHz = current
+			}
 		}
 	}
-	return ""
+	return model, maxMHz
+}
+
+// cpuModelMHzPattern 匹配 Intel 型号字符串中的标称主频，如 “@ 3.00GHz”。
+var cpuModelMHzPattern = regexp.MustCompile(`(?i)@\s*([0-9]+(?:\.[0-9]+)?)\s*ghz`)
+
+// parseModelMHz 解析型号字符串中的标称主频（MHz），没有频率信息时返回 0。
+func parseModelMHz(model string) float64 {
+	match := cpuModelMHzPattern.FindStringSubmatch(model)
+	if match == nil {
+		return 0
+	}
+	mhz, err := strconv.ParseFloat(match[1], 64)
+	if err != nil || mhz <= 0 {
+		return 0
+	}
+	return mhz * 1000
+}
+
+// readSysfsMHz 读取 cpufreq 指定频率文件（单位 kHz，各核心一致，读取 cpu0）
+// 并换算为 MHz；文件缺失或无法解析时返回 0。
+func readSysfsMHz(name string) float64 {
+	data, err := os.ReadFile(filepath.Join("/sys/devices/system/cpu/cpu0/cpufreq", name))
+	if err != nil {
+		return 0
+	}
+	khz, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
+	if err != nil || khz <= 0 {
+		return 0
+	}
+	return khz / 1000
+}
+
+func firstPositiveFloat(values ...float64) float64 {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return 0
 }
 
 func readUptime() (uint64, error) {

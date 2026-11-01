@@ -49,3 +49,21 @@ export function usagePercent(
   if (used === undefined || !Number.isFinite(used) || used <= 0) return 0;
   return Math.min(100, (used / total) * 100);
 }
+
+// 处理器卡片说明文案：去掉型号自带的主频后缀（如 “@ 3.00GHz”），
+// 统一以采集到的主频（MHz）拼接为 “型号 · X.XX GHz”。
+// 型号缺失时返回占位文案；主频无法确定时只显示型号。
+export function cpuModelCaption(
+  model: string | undefined | null,
+  mhz: number | undefined | null,
+): string {
+  const modelText = (model || "")
+    .replace(/\s*@\s*\d+(?:\.\d+)?\s*GHz\s*$/i, "")
+    .trim();
+  if (!modelText) return "处理器型号暂不可用";
+  const frequency = Number(mhz);
+  if (Number.isFinite(frequency) && frequency > 0) {
+    return `${modelText} · ${(frequency / 1000).toFixed(2)} GHz`;
+  }
+  return modelText;
+}

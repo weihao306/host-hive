@@ -3,7 +3,7 @@
   import { ApiError } from "../lib/api/client";
   import { getNode, getNginxInstall, installNginx } from "../lib/api/nodes";
   import type { Node } from "../lib/types/node";
-  import { formatBytes, formatTime } from "../lib/utils/format";
+  import { cpuModelCaption, formatBytes, formatTime } from "../lib/utils/format";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
@@ -96,14 +96,15 @@
   );
   const load1 = $derived(Number.isFinite(loads[0]) ? loads[0] : null);
 
-  // 处理器卡片与本机总览保持一致：核心数作为标题，型号作为说明文字，
+  // 处理器卡片与本机总览保持一致：核心数作为标题，型号与主频作为说明文字，
   // 系统负载通过进度条和脚注展示。
   const cpu = $derived.by(() => {
+    const caption = cpuModelCaption(metrics?.cpu_model, metrics?.cpu_mhz);
     if (node === null) {
       return {
         value: "—",
         unit: "核心",
-        caption: "处理器型号暂不可用",
+        caption,
         meter: 0,
         foot: "等待数据",
         footWarn: false,
@@ -111,7 +112,6 @@
         stateWarn: false,
       };
     }
-    const model = metrics?.cpu_model || "";
     const loadLabel = loads
       .slice(0, 3)
       .map((value) => Number(value).toFixed(2))
@@ -120,7 +120,7 @@
     return {
       value: cores > 0 ? String(cores) : "—",
       unit: "核心",
-      caption: model || "处理器型号暂不可用",
+      caption,
       meter:
         load1 !== null && cores > 0
           ? clampPercent((load1 / cores) * 100)

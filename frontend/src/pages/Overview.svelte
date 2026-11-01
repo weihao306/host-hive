@@ -4,6 +4,7 @@
   import { getNodeMetrics } from "../lib/api/nodes";
   import type { Node } from "../lib/types/node";
   import {
+    cpuModelCaption,
     formatBytes,
     formatTime,
     formatUptime,
@@ -82,7 +83,7 @@
       : "—",
   );
   const cpuCaption = $derived(
-    metrics && metrics.cpu_model ? metrics.cpu_model : "处理器型号暂不可用",
+    cpuModelCaption(metrics?.cpu_model, metrics?.cpu_mhz),
   );
   const cpuLoadRatio = $derived.by(() => {
     const count = metrics?.cpu_count ?? 0;

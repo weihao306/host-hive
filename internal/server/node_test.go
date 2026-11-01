@@ -30,6 +30,7 @@ func localTestNode() types.Node {
 		Metrics: types.Metrics{
 			CPUCount:      4,
 			CPUModel:      "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
+			CPUMHz:        3000,
 			LoadAverage:   []float64{0.1, 0.2, 0.3},
 			UptimeSeconds: 120,
 			MemoryTotal:   1024,
@@ -81,6 +82,9 @@ func TestMetricsReturnsNodeArray(t *testing.T) {
 	}
 	if stored.Metrics.CPUModel != nodes[0].Metrics.CPUModel {
 		t.Errorf("persisted cpu_model = %q, want %q", stored.Metrics.CPUModel, nodes[0].Metrics.CPUModel)
+	}
+	if stored.Metrics.CPUMHz != nodes[0].Metrics.CPUMHz {
+		t.Errorf("persisted cpu_mhz = %v, want %v", stored.Metrics.CPUMHz, nodes[0].Metrics.CPUMHz)
 	}
 }
 

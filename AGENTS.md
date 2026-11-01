@@ -8,7 +8,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 
 当前已实现：
 
-- 本机 Linux 主机信息采集：主机名、操作系统、架构、首个非回环网卡的 IPv4 地址、逻辑 CPU 数、处理器型号（`/proc/cpuinfo` 的 `model name`，未提供该字段的平台为空）、系统负载、运行时间、内存和根分区磁盘使用情况。
+- 本机 Linux 主机信息采集：主机名、操作系统、架构、首个非回环网卡的 IPv4 地址、逻辑 CPU 数、处理器型号与主频（`/proc/cpuinfo` 的 `model name` 和 `cpu MHz`、cpufreq sysfs；未提供时为空或 0）、系统负载、运行时间、内存和根分区磁盘使用情况。
 - Nginx 安装和版本检测。
 - 本机 RedHat 系 Linux 的 Nginx dnf/yum 包管理器安装；安装需要 root 或免密 sudo，不会自动启动服务。
 - SQLite 持久化节点元数据和每个节点的最新资源快照。

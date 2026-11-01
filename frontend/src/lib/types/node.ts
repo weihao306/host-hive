@@ -3,6 +3,7 @@
 export interface Metrics {
   cpu_count: number;
   cpu_model: string;
+  cpu_mhz: number;
   load_average: number[];
   uptime_seconds: number;
   memory_total_bytes: number;

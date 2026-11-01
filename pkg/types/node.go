@@ -31,11 +31,13 @@ const NginxInstallMethodPackageManager = "package_manager"
 
 // Metrics 表示某一时刻的资源快照。内存和磁盘数值的单位为字节；CPUCount
 // 表示当前进程可见的逻辑 CPU 数量；CPUModel 为 /proc/cpuinfo 报告的处理器
-// 型号字符串，未提供该字段的平台为空字符串；LoadAverage 为 1、5、15 分钟
-// 平均负载；UptimeSeconds 为系统运行时间（秒）。
+// 型号字符串，未提供该字段的平台为空字符串；CPUMHz 为解析出的处理器频率
+// （MHz，无法确定时为 0）；LoadAverage 为 1、5、15 分钟平均负载；
+// UptimeSeconds 为系统运行时间（秒）。
 type Metrics struct {
 	CPUCount      int       `json:"cpu_count"`
 	CPUModel      string    `json:"cpu_model"`
+	CPUMHz        float64   `json:"cpu_mhz"`
 	LoadAverage   []float64 `json:"load_average"`
 	UptimeSeconds uint64    `json:"uptime_seconds"`
 	MemoryTotal   uint64    `json:"memory_total_bytes"`
