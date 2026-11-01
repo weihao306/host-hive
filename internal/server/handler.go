@@ -146,11 +146,21 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 		return err
 	}
 	// 登录页也需要加载前端资源，因此 /assets 不要求会话；其中只包含前端构建产物。
+	// Vite 产物文件名包含内容哈希，内容变化时文件名随之变化，可按不可变资源长期缓存；
+	// 长缓存使终端页等懒加载分包在重复访问时命中本地缓存，避免每次进入页面都重新下载。
+	// 404 响应不设置长缓存，防止浏览器对缺失资源做负缓存。
 	r.GET("/assets/*filepath", func(c *gin.Context) {
-		c.FileFromFS(strings.TrimPrefix(c.Param("filepath"), "/"), http.FS(assetsFS))
+		name := strings.TrimPrefix(c.Param("filepath"), "/")
+		if _, err := fs.Stat(assetsFS, name); err == nil {
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		c.FileFromFS(name, http.FS(assetsFS))
 	})
 
 	page := func(c *gin.Context) {
+		// index.html 引用带哈希的资源名：重新部署后资源名变化，页面必须重新获取，
+		// 否则浏览器缓存的旧页面会请求不存在的资源，导致懒加载分包加载失败。
+		c.Header("Cache-Control", "no-cache")
 		c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
 	}
 	r.GET("/login", page)

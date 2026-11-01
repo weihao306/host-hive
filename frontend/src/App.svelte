@@ -9,6 +9,7 @@
   import Websites from "./pages/Websites.svelte";
   import WebsiteEdit from "./pages/WebsiteEdit.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
+  import NodeShell from "./lib/components/layout/NodeShell.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -110,14 +111,40 @@
     updateRoute(url.pathname);
   }
 
+  // 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。
+  // 模块结果由浏览器缓存，重复调用只会得到同一模块，可用于预取。
+  function loadTerminalPage() {
+    return import("./pages/Terminal.svelte");
+  }
+
+  // 悬停或键盘聚焦终端入口时预取分包，点击进入后无需等待下载。
+  function preloadTerminalOnIntent(event: Event) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const link = target.closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.target === "_blank") return;
+
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+
+    if (parseRoute(url.pathname).name === "terminal") {
+      void loadTerminalPage();
+    }
+  }
+
   onMount(() => initTheme());
 
   onMount(() => {
     document.addEventListener("click", handleDocumentClick);
+    document.addEventListener("mouseover", preloadTerminalOnIntent);
+    document.addEventListener("focusin", preloadTerminalOnIntent);
     window.addEventListener("popstate", handlePopState);
 
     return () => {
       document.removeEventListener("click", handleDocumentClick);
+      document.removeEventListener("mouseover", preloadTerminalOnIntent);
+      document.removeEventListener("focusin", preloadTerminalOnIntent);
       window.removeEventListener("popstate", handlePopState);
     };
   });
@@ -145,12 +172,35 @@
   <TaskLogs nodeId={route.nodeId} />
   {:else if route.name === "terminal"}
   <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->
-  {#await import("./pages/Terminal.svelte")}
-    <main style="display: grid; min-height: 100vh; place-items: center;">
-      <p style="color: var(--muted); font-size: 13px;">正在加载终端…</p>
-    </main>
+  {#await loadTerminalPage()}
+    <NodeShell
+      nodeId={decodeURIComponent(route.nodeId)}
+      active="terminal"
+      nodeName="节点"
+      statusLabel="未知"
+      online={false}
+      address="—"
+    >
+      <div class="terminal-loading" role="status">正在加载终端…</div>
+    </NodeShell>
   {:then terminalPage}
     <terminalPage.default nodeId={route.nodeId} />
+  {:catch}
+    <NodeShell
+      nodeId={decodeURIComponent(route.nodeId)}
+      active="terminal"
+      nodeName="节点"
+      statusLabel="未知"
+      online={false}
+      address="—"
+    >
+      <div class="terminal-load-failed" role="alert">
+        <p>终端组件加载失败，请检查网络连接或刷新页面重试。</p>
+        <button type="button" onclick={() => window.location.reload()}>
+          刷新页面
+        </button>
+      </div>
+    </NodeShell>
   {/await}
 {:else}
   <main style="display: grid; min-height: 100vh; place-items: center;">
@@ -159,3 +209,47 @@
     </p>
   </main>
 {/if}
+
+<style>
+  /* 终端分包加载期间保持节点控制台外壳可见，避免整页空白。 */
+  .terminal-loading {
+    min-height: 60vh;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .terminal-load-failed {
+    min-height: 60vh;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .terminal-load-failed p {
+    margin: 0;
+  }
+
+  .terminal-load-failed button {
+    height: 34px;
+    padding: 0 18px;
+    border: 1px solid #e1ebe7;
+    border-radius: 8px;
+    background: #f8faf9;
+    color: #526662;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  :global(html[data-theme="dark"]) .terminal-load-failed button {
+    background: #202d29;
+    border-color: #364640;
+    color: #d1ded9;
+  }
+</style>

@@ -138,11 +138,19 @@ func TestBundledAssetsAreServed(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Errorf("GET %s = %d, want %d", path, response.Code, http.StatusOK)
 		}
+		// 文件名含内容哈希，可按不可变资源长期缓存，重复访问无需重新下载。
+		if cache := response.Header().Get("Cache-Control"); cache != "public, max-age=31536000, immutable" {
+			t.Errorf("GET %s Cache-Control = %q, want immutable long cache", path, cache)
+		}
 	}
 	missing := httptest.NewRecorder()
 	router.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/assets/not-present.js", nil))
 	if missing.Code != http.StatusNotFound {
 		t.Errorf("GET /assets/not-present.js = %d, want 404", missing.Code)
+	}
+	// 缺失资源不应设置长缓存，避免浏览器负缓存阻碍后续重试。
+	if cache := missing.Header().Get("Cache-Control"); cache != "" {
+		t.Errorf("GET /assets/not-present.js Cache-Control = %q, want empty", cache)
 	}
 }
 
@@ -177,6 +185,10 @@ func TestWebPagesAreServed(t *testing.T) {
 			}
 			if contentType := response.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
 				t.Fatalf("content type = %q, want text/html", contentType)
+			}
+			// 页面 shell 引用带哈希的资源名，必须每次重新获取，避免部署后引用旧资源。
+			if cache := response.Header().Get("Cache-Control"); cache != "no-cache" {
+				t.Fatalf("cache control = %q, want no-cache", cache)
 			}
 			// 所有页面路径统一返回 Svelte 应用 shell，浏览器端按路径渲染对应页面。
 			if body := response.Body.String(); !strings.Contains(body, `id="app"`) {
