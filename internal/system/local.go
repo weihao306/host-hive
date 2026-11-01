@@ -48,6 +48,10 @@ func LocalNode() (Node, error) {
 	if err != nil {
 		return Node{}, fmt.Errorf("get uptime: %w", err)
 	}
+	cpuModel, err := readCPUModel()
+	if err != nil {
+		return Node{}, fmt.Errorf("get cpu model: %w", err)
+	}
 
 	return Node{
 		ID:             "local",
@@ -62,6 +66,7 @@ func LocalNode() (Node, error) {
 		Nginx:          detectNginx(),
 		Metrics: types.Metrics{
 			CPUCount:      runtime.NumCPU(),
+			CPUModel:      cpuModel,
 			LoadAverage:   loadAverage,
 			UptimeSeconds: uptime,
 			MemoryTotal:   memory.total,
@@ -145,6 +150,30 @@ func readLoadAverage() ([]float64, error) {
 		}
 	}
 	return loads, nil
+}
+
+// readCPUModel 返回 /proc/cpuinfo 中首个处理器的 model name 字段。
+// 部分平台（如多数 ARM 系统）不提供该字段，此时返回空字符串，不视为采集失败。
+func readCPUModel() (string, error) {
+	data, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return "", err
+	}
+	return parseCPUModel(data), nil
+}
+
+// parseCPUModel 从 /proc/cpuinfo 内容中提取第一个 model name 字段值。
+func parseCPUModel(data []byte) string {
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+		if strings.TrimSpace(key) == "model name" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 func readUptime() (uint64, error) {

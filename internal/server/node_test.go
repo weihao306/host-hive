@@ -29,6 +29,7 @@ func localTestNode() types.Node {
 		Nginx:          types.Nginx{InstallMethods: []string{}},
 		Metrics: types.Metrics{
 			CPUCount:      4,
+			CPUModel:      "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
 			LoadAverage:   []float64{0.1, 0.2, 0.3},
 			UptimeSeconds: 120,
 			MemoryTotal:   1024,
@@ -77,6 +78,9 @@ func TestMetricsReturnsNodeArray(t *testing.T) {
 	}
 	if stored.Metrics.CPUCount != nodes[0].Metrics.CPUCount {
 		t.Errorf("persisted cpu_count = %d, want %d", stored.Metrics.CPUCount, nodes[0].Metrics.CPUCount)
+	}
+	if stored.Metrics.CPUModel != nodes[0].Metrics.CPUModel {
+		t.Errorf("persisted cpu_model = %q, want %q", stored.Metrics.CPUModel, nodes[0].Metrics.CPUModel)
 	}
 }
 

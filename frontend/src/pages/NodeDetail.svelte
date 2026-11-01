@@ -96,12 +96,14 @@
   );
   const load1 = $derived(Number.isFinite(loads[0]) ? loads[0] : null);
 
+  // 处理器卡片与本机总览保持一致：核心数作为标题，型号作为说明文字，
+  // 系统负载通过进度条和脚注展示。
   const cpu = $derived.by(() => {
     if (node === null) {
       return {
         value: "—",
-        unit: "负载",
-        caption: "1 / 5 / 15 分钟平均负载",
+        unit: "核心",
+        caption: "处理器型号暂不可用",
         meter: 0,
         foot: "等待数据",
         footWarn: false,
@@ -109,35 +111,26 @@
         stateWarn: false,
       };
     }
-    if (load1 === null || cores <= 0) {
-      return {
-        value: "—",
-        unit: "负载",
-        caption: "系统平均负载暂不可用",
-        meter: 0,
-        foot: "等待数据",
-        footWarn: false,
-        state: "未知",
-        stateWarn: false,
-      };
-    }
-    const loadRatio = clampPercent((load1 / cores) * 100);
+    const model = metrics?.cpu_model || "";
     const loadLabel = loads
       .slice(0, 3)
       .map((value) => Number(value).toFixed(2))
       .join(" / ");
-    const busy = load1 >= cores * 0.9;
+    const busy = load1 !== null && cores > 0 && load1 >= cores * 0.9;
     return {
-      value: load1.toFixed(2),
-      unit: "负载",
-      caption: `${cores} 核 · 1 / 5 / 15 分钟平均负载`,
-      meter: loadRatio,
+      value: cores > 0 ? String(cores) : "—",
+      unit: "核心",
+      caption: model || "处理器型号暂不可用",
+      meter:
+        load1 !== null && cores > 0
+          ? clampPercent((load1 / cores) * 100)
+          : 0,
       foot:
         loads.length >= 3
           ? `1 / 5 / 15 分钟：${loadLabel}`
           : "平均负载暂不可用",
       footWarn: false,
-      state: busyState(busy),
+      state: load1 !== null && cores > 0 ? busyState(busy) : "未知",
       stateWarn: busy,
     };
   });

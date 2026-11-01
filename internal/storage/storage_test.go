@@ -29,6 +29,7 @@ func testNode() types.Node {
 		Nginx:          types.Nginx{InstallMethods: []string{}},
 		Metrics: types.Metrics{
 			CPUCount:      8,
+			CPUModel:      "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
 			LoadAverage:   []float64{0.25, 0.5, 0.75},
 			UptimeSeconds: 3600,
 			MemoryTotal:   16 << 30,
@@ -275,6 +276,7 @@ func TestSaveNodeUpdatesExistingNode(t *testing.T) {
 
 	node.Name = "重命名节点"
 	node.Metrics.CPUCount = 16
+	node.Metrics.CPUModel = "AMD Ryzen 5 7430U with Radeon Graphics"
 	node.Metrics.LoadAverage = []float64{1, 2, 3}
 	if err := store.SaveNode(ctx, node); err != nil {
 		t.Fatalf("update node: %v", err)
@@ -287,7 +289,7 @@ func TestSaveNodeUpdatesExistingNode(t *testing.T) {
 	if len(nodes) != 1 {
 		t.Fatalf("list returned %d nodes, want 1", len(nodes))
 	}
-	if nodes[0].Name != "重命名节点" || nodes[0].Metrics.CPUCount != 16 {
+	if nodes[0].Name != "重命名节点" || nodes[0].Metrics.CPUCount != 16 || nodes[0].Metrics.CPUModel != "AMD Ryzen 5 7430U with Radeon Graphics" {
 		t.Fatalf("updated node = %#v", nodes[0])
 	}
 }

@@ -81,6 +81,17 @@
       ? String(metrics.cpu_count)
       : "—",
   );
+  const cpuCaption = $derived(
+    metrics && metrics.cpu_model ? metrics.cpu_model : "处理器型号暂不可用",
+  );
+  const cpuLoadRatio = $derived.by(() => {
+    const count = metrics?.cpu_count ?? 0;
+    const load = Number(loads[0]);
+    if (count <= 0 || !Number.isFinite(load) || load < 0) {
+      return 0;
+    }
+    return Math.min(100, (load / count) * 100);
+  });
   const cpuFoot = $derived(
     loads.length >= 3
       ? `1 / 5 / 15 分钟：${loads
@@ -174,8 +185,8 @@
       stateText="采集范围有限"
       value={cpuValue}
       unit="核心"
-      caption="逻辑 CPU 数量 · 系统平均负载"
-      meterPercent={0}
+      caption={cpuCaption}
+      meterPercent={cpuLoadRatio}
       meterClass="cpu-meter"
       foot={cpuFoot}
     />
