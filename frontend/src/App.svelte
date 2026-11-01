@@ -9,7 +9,6 @@
   import Websites from "./pages/Websites.svelte";
   import WebsiteEdit from "./pages/WebsiteEdit.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
-  import Terminal from "./pages/Terminal.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
   type Route =
@@ -145,7 +144,14 @@
   {:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
   {:else if route.name === "terminal"}
-  <Terminal nodeId={route.nodeId} />
+  <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->
+  {#await import("./pages/Terminal.svelte")}
+    <main style="display: grid; min-height: 100vh; place-items: center;">
+      <p style="color: var(--muted); font-size: 13px;">正在加载终端…</p>
+    </main>
+  {:then terminalPage}
+    <terminalPage.default nodeId={route.nodeId} />
+  {/await}
 {:else}
   <main style="display: grid; min-height: 100vh; place-items: center;">
     <p style="color: var(--muted); font-size: 13px;">
