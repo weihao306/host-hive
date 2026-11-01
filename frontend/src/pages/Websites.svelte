@@ -580,7 +580,6 @@
   statusLabel={nodeStatusLabel}
   {online}
   address={nodeAddress}
-  websiteCount={pad(counts.all)}
 >
   <div class="page-heading">
     <div>

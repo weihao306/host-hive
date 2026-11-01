@@ -168,15 +168,6 @@ button {
   cursor: default;
 }
 
-.nav-count {
-  margin-left: auto;
-  padding: 2px 7px;
-  border-radius: 10px;
-  background: #314946;
-  color: #a9bdb7;
-  font-size: 10px;
-}
-
 .system-label {
   margin-top: 38px;
 }

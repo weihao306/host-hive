@@ -285,7 +285,6 @@
 <AppShell
   active="nodes"
   breadcrumb={[{ label: "工作台" }, { label: "节点管理" }]}
-  nodesCount={nodesLoaded ? padded(nodes.length) : undefined}
 >
   <PageHeading
     eyebrow="HOST HIVE　/　INFRASTRUCTURE"

@@ -30,7 +30,7 @@
   <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
   <text x="59" y="251" class="sans side" font-size="13">概览</text>
   <rect x="12" y="276" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="276" width="3" height="44" rx="1.5" fill="#54D6B0"/>
-  <text x="59" y="303" class="sans side-on" font-size="13">网站</text><rect x="198" y="289" width="27" height="18" rx="9" fill="#356157"/><text x="205" y="302" class="sans" fill="#C8F2E5" font-size="10">03</text>
+  <text x="59" y="303" class="sans side-on" font-size="13">网站</text>
   <text x="59" y="355" class="sans side" font-size="13">任务日志</text><text x="59" y="407" class="sans side" font-size="13">终端</text>
   <text x="59" y="459" class="sans side" font-size="13">数据库</text><text x="158" y="459" class="sans side-muted" font-size="10">即将支持</text>
   <text x="59" y="511" class="sans side" font-size="13">文件</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>

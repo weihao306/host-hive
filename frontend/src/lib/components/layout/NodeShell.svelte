@@ -10,8 +10,6 @@
     statusLabel,
     online,
     address,
-    taskCount = "00",
-    websiteCount = "00",
     trail = [],
     topbarExtra,
     children,
@@ -22,8 +20,6 @@
     statusLabel: string;
     online: boolean;
     address: string;
-    taskCount?: string;
-    websiteCount?: string;
     // 顶栏面包屑在节点名之后追加的层级，如 网站 / 编辑网站。
     trail?: Array<{ label: string; href?: string }>;
     topbarExtra?: Snippet;
@@ -35,7 +31,6 @@
     label: string;
     href: string;
     icon: string;
-    count?: string;
   }
 
   const nav = $derived<NodeNavItem[]>([
@@ -50,14 +45,12 @@
       label: "网站",
       href: `/nodes/${encodeURIComponent(nodeId)}/websites`,
       icon: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/>',
-      count: websiteCount,
     },
     {
       key: "tasks",
       label: "任务日志",
       href: `/nodes/${encodeURIComponent(nodeId)}/tasks`,
       icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
-      count: taskCount,
     },
     {
       key: "terminal",
@@ -138,9 +131,6 @@
           {@html item.icon}
         </svg>
         <span>{item.label}</span>
-        {#if item.count !== undefined}
-          <em>{item.count}</em>
-        {/if}
       </a>
     {/each}
     {#each disabledNav as item (item.label)}
@@ -355,16 +345,6 @@
     color: #6de1be;
   }
 
-  .node-nav em {
-    margin-left: auto;
-    padding: 2px 8px;
-    border-radius: 10px;
-    background: #356157;
-    color: #c8f2e5;
-    font-size: 10px;
-    font-style: normal;
-  }
-
   .node-nav small {
     margin-left: auto;
     color: #6f8b84;
@@ -519,7 +499,6 @@
     .nav-label,
     .node-nav span,
     .node-nav small,
-    .node-nav em,
     .back-link,
     .account > span:not(.avatar) {
       display: none;

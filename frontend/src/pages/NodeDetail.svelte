@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import { ApiError } from "../lib/api/client";
   import { getNode, getNginxInstall, installNginx } from "../lib/api/nodes";
-  import { listTasks } from "../lib/api/tasks";
   import type { Node } from "../lib/types/node";
   import { formatBytes, formatTime } from "../lib/utils/format";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
@@ -18,7 +17,6 @@
   let node = $state<Node | null>(null);
   let loading = $state(false);
   let errorMessage = $state("");
-  let taskCount = $state("00");
   let sampledAt = $state("最近采集 · 等待数据");
   let hasSampled = $state(false);
   let operationTime = $state("");
@@ -271,12 +269,6 @@
       const data = await getNode(pathNodeID);
       if (!data || !data.id) throw new Error("节点接口返回了无效的数据。");
       node = data;
-      try {
-        const result = await listTasks(data.id, { page: 1, pageSize: 1 });
-        taskCount = String(result.stats?.total ?? 0).padStart(2, "0");
-      } catch {
-        // 任务历史是节点概览的补充信息，失败不影响主流程。
-      }
       const now = formatTime(new Date());
       sampledAt = `最近采集 · 约 ${now}`;
       operationTime = now;
@@ -376,8 +368,6 @@
   statusLabel={nodeStatusLabel}
   online={node === null ? true : online}
   address={nodeAddress}
-  {taskCount}
-  websiteCount="00"
 >
   {#snippet topbarExtra()}
     <button

@@ -335,7 +335,6 @@
   statusLabel={nodeStatusLabel}
   {online}
   address={nodeAddress}
-  taskCount={pad(stats.total)}
 >
   {#snippet topbarExtra()}
     <button
