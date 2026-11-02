@@ -76,10 +76,11 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 		c.JSON(http.StatusAccepted, stored)
 		return
 	}
-	if err := s.applyWebsiteChange(c, website, false); err != nil {
+	stored, err := s.applyWebsiteChange(c, website, false)
+	if err != nil {
 		return
 	}
-	c.JSON(http.StatusCreated, website)
+	c.JSON(http.StatusCreated, stored)
 }
 
 func (s *Server) UpdateWebsite(c *gin.Context) {
@@ -124,10 +125,11 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 		c.JSON(http.StatusAccepted, stored)
 		return
 	}
-	if err := s.applyWebsiteChange(c, website, true); err != nil {
+	stored, err := s.applyWebsiteChange(c, website, true)
+	if err != nil {
 		return
 	}
-	c.JSON(http.StatusOK, website)
+	c.JSON(http.StatusOK, stored)
 }
 
 func (s *Server) DeleteWebsite(c *gin.Context) {
@@ -209,7 +211,9 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 	return types.Website{ID: "site_" + hex.EncodeToString(randomID[:]), NodeID: nodeID,
 		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
-		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC()}
+		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
+		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
+		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}
 }
 
 func validateWebsiteInput(website types.Website) error {
@@ -229,9 +233,10 @@ func (s *Server) recordLocalWebsiteTask(c *gin.Context, nodeID, method string, a
 	}
 }
 
-// applyWebsiteChange 基于完整网站列表重新生成 Nginx 配置，配置生效后再写入数据库。
+// applyWebsiteChange 基于完整网站列表重新生成 Nginx 配置，配置生效后再写入数据库，
+// 随后立即探测代理目标连通性，返回持久化后的网站（含探测结果）。
 // 失败时函数已写入错误响应，调用方只需返回。
-func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, update bool) error {
+func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, update bool) (types.Website, error) {
 	method := types.WebsiteTaskMethod(types.WebsiteOpCreate, website.Domain)
 	if update {
 		method = types.WebsiteTaskMethod(types.WebsiteOpUpdate, website.Domain)
@@ -239,13 +244,13 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 	websites, err := s.store.ListWebsites(c.Request.Context(), website.NodeID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
-		return err
+		return types.Website{}, err
 	}
 	if !update {
 		for _, item := range websites {
 			if item.Domain == website.Domain {
 				c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
-				return errors.New("duplicate domain")
+				return types.Website{}, errors.New("duplicate domain")
 			}
 		}
 	}
@@ -253,7 +258,7 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 		for _, item := range websites {
 			if item.ID != website.ID && item.Domain == website.Domain {
 				c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
-				return errors.New("duplicate domain")
+				return types.Website{}, errors.New("duplicate domain")
 			}
 		}
 	}
@@ -269,7 +274,7 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 	if err := s.websites.Apply(c.Request.Context(), websites); err != nil {
 		s.recordLocalWebsiteTask(c, website.NodeID, method, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", err)})
-		return err
+		return types.Website{}, err
 	}
 	website.State, website.Error = types.WebsiteStateApplied, ""
 	if update {
@@ -279,10 +284,17 @@ func (s *Server) applyWebsiteChange(c *gin.Context, website types.Website, updat
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存网站失败"})
-		return err
+		return types.Website{}, err
 	}
 	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)
-	return nil
+	// 配置已生效，立即探测代理目标连通性，避免等到下一个采样周期才有结果。
+	s.refreshNodeWebsites(c.Request.Context(), website.NodeID)
+	stored, err := s.store.GetWebsite(c.Request.Context(), website.NodeID, website.ID)
+	if err != nil {
+		s.logger.Warn("read website after reachability probe", "node_id", website.NodeID, "website_id", website.ID, "error", err)
+		return website, nil
+	}
+	return stored, nil
 }
 
 func (s *Server) applyWebsiteRemoval(c *gin.Context, website types.Website) error {

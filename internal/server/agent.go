@@ -22,6 +22,9 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.PUT("/api/agent/tasks/:taskID", s.updateAgentTask)
 	r.PUT("/api/agent/tasks/:taskID/log", s.appendAgentTaskLog)
 	r.GET("/api/agent/tasks/next", s.claimAgentTask)
+	// Agent 在自己的主机上探测网站代理目标的连通性，读取目标列表并回报结果。
+	r.GET("/api/agent/websites", s.listAgentWebsites)
+	r.PUT("/api/agent/websites/reachability", s.reportAgentWebsiteReachability)
 }
 
 func bearer(c *gin.Context) string {

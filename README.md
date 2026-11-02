@@ -7,6 +7,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 本机总览：显示主机名、操作系统、架构、处理器型号与主频、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
 - 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持创建和编辑 URL/UNIX Socket 反向代理、Rewrite、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；HTTPS、编译安装和 Docker 安装尚未支持。
+- 网站页展示代理目标连通性：本机节点由控制中心探测、Agent 节点由 Agent 在自己主机上探测后上报，网站列表在代理目标旁显示「可用 / 不可用 / 未检测」，并附连接时延与检测时间。探测只建立传输层连接（TCP 或 UNIX Socket），不发送应用层请求，因此结果只表示 `ip:port` 可连接，不代表上游服务本身正常。
 - 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
@@ -58,6 +59,8 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 网站配置目录默认自动检测：解析 `nginx -V` 输出中的 `--conf-path`/`--prefix` 找到主配置，再递归解析主配置的 `include` 指令，选择在 `http` 块内被通配符 include 的目录（优先名为 `conf.d` 的目录，例如 `/etc/nginx/conf.d`）；`server` 等其它上下文中的 include（如 AlmaLinux 的 `default.d`）不算有效目录，主配置没有 include 任何目录时会报错而不是写入无效位置。也可通过 `--nginx-config-dir` 或配置文件的 `nginx_config_dir` 显式指定目录，显式指定时直接使用、不做检测，但该目录必须被 Nginx 主配置 include 才能生效。无论哪种方式，运行服务（或 Agent）的用户都必须对目录有写权限。
 
 每个网站一个独立文件，文件名为 `host-hive-<域名>.conf`（域名中不适合文件名的字符替换为 `_`）。每次网站变更都会先执行 `nginx -t`，通过后再 reload；停用或删除的网站会移除对应文件，早期版本的共用配置 `host-hive-websites.conf` 会在下次变更时自动移除。Agent 节点的网站配置由 Agent 在本机以同样的自动检测方式应用，要求 Agent 以 root 运行且节点已安装 Nginx；控制中心先把变更保存为待生效状态并排队 `website.apply` 任务，网站变更可并行排队、互不阻塞，Agent 按排队顺序逐个执行，每个任务都携带完整的网站列表，站点状态由最后一个任务的结果决定，失败时全部站点标记异常并展示任务错误。无论本机还是 Agent 节点，网站的添加、更新和删除都会写入节点的任务日志，任务名为中文「操作 + 域名」（如「添加网站 example.com」「删除网站 example.com」），本机节点在同步执行后补写已完成或失败的记录。
+
+代理目标连通性由后台探测填充，不产生任务日志：本机节点在控制中心启动时、每个 30 秒采样周期以及每次网站变更成功应用后立即探测；Agent 节点在每轮上报（约 30 秒）后读取控制中心下发的目标列表，在自己主机上探测并回报结果，探测时间统一由控制中心记录，避免 Agent 时钟偏差。单个目标探测超时 3 秒，同一节点最多 8 个并发探测；URL 目标未写端口时按 scheme 使用 80/443。连接被拒绝、超时或地址无法解析记为「不可用」并保留底层错误信息（最长 500 字符）；无权限访问 UNIX Socket 等无法判断的情况记为「未检测」；网站配置更新后旧结果作废并重置为「未检测」，等待下一轮探测。探测失败只记录日志，不影响指标采样、心跳与网站变更。
 
 ## 构建与 RPM 打包
 
@@ -122,7 +125,7 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/nodes/:id/nginx/uninstall` | 请求 `{"confirmed":true}`；在 RedHat 系系统通过 dnf/yum 卸载 Nginx 软件包（软件包脚本同时停止服务并取消开机自启）；本机仅回环请求，Agent 节点通过固定任务执行 |
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
-| `GET` | `/api/nodes/:id/websites` | 获取网站列表 |
+| `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
 | `GET` | `/api/nodes/:id/websites/:websiteID` | 获取单个网站详情；网站或节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
@@ -139,6 +142,8 @@ make rpm SAVE_IMAGE=1
 | `DELETE` | `/api/agents/pending/:id` | 管理员会话拒绝待审批节点并撤销其凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
+| `GET` | `/api/agent/websites` | Agent 使用节点凭证获取本节点待探测连通性的网站目标，响应 `{"websites":[{"id","target_type","target"}]}` |
+| `PUT` | `/api/agent/websites/reachability` | Agent 上报在自己主机上的探测结果，请求 `{"results":[{"id":"site_x","status":"ok","latency_ms":3}]}`；只能写入凭证所属节点自己的网站，未知网站 ID 被忽略，单次超过 500 条返回 `413`，请求体格式错误返回 `400` |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |
 | `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |

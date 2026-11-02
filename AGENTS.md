@@ -19,6 +19,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 管理员单账号认证、会话管理和待审批 Agent 节点接入。
 - Agent 固定任务：Nginx 包安装、Nginx 启动/停止/重启/重载/卸载、网站配置下发和 Web 终端。
 - 本机和 Agent 节点的 Nginx 反向代理网站管理：创建、更新、启停和删除；本机节点同步执行 `nginx -t` 并 reload，Agent 节点通过 `website.apply` 任务异步下发，要求 Agent 以 root 运行。网站变更在任务日志中有记录，任务名为中文「操作 + 域名」（任务 `Method` 为 `<操作>:<域名>`），本机节点在执行后补写已结束的任务记录。
+- 网站代理目标连通性探测与展示：只建立传输层连接（TCP 或 UNIX Socket，3 秒超时），结果为 `ok`/`unreachable`/`unknown`，前端显示「可用 / 不可用 / 未检测」。本机节点由控制中心在启动、每个采样周期和网站变更后探测；Agent 节点通过 `GET /api/agent/websites` 取目标、在自己主机探测后用 `PUT /api/agent/websites/reachability` 上报，探测时间由控制中心统一记录，网站配置更新后结果重置为 `unknown`。探测不写任务日志。
 
 尚未实现：
 

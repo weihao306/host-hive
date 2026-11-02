@@ -3,12 +3,14 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/titanous/json5"
 	"host-hive/pkg/types"
@@ -103,6 +105,77 @@ func TestRunAgentRequiresEnrollmentTokenForMissingConfig(t *testing.T) {
 	err := runAgent(context.Background(), "https://example.com", "", "", filepath.Join(t.TempDir(), "missing.json"), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "--token") {
 		t.Fatalf("error = %v, want missing enrollment token", err)
+	}
+}
+
+// TestRunAgentProbesWebsitesEachCycle 确认 Agent 主循环在每轮上报后读取目标列表，
+// 在本机探测代理目标连通性并回报结果，随后正常退出。
+func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
+	reachable, unreachable := startProbeListener(t), freeProbeAddress(t)
+	var reported struct {
+		Results []types.WebsiteReachabilityReport `json:"results"`
+	}
+	var cancel context.CancelFunc
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer secret-credential" {
+			t.Errorf("%s authorization = %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		switch {
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/tasks/next":
+			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/api/agent/websites" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"websites": []map[string]string{
+				{"id": "site_up", "target_type": "url", "target": "http://" + reachable},
+				{"id": "site_down", "target_type": "url", "target": "http://" + unreachable},
+			}})
+		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&reported); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+			// 延迟结束主循环，确保客户端已完整收到响应；
+			// 立即取消会让 Agent 把成功上报误判为失败。
+			if cancel != nil {
+				time.AfterFunc(200*time.Millisecond, cancel)
+			}
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent.json")
+	if err := writeAgentConfig(configPath, agentConfig{
+		Server:     strings.TrimRight(server.URL, "/"),
+		NodeID:     "agent_web",
+		Credential: "secret-credential",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	collect := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
+			Metrics: types.Metrics{CPUCount: 2, LoadAverage: []float64{0, 0, 0}}}, nil
+	}
+	if err := runAgent(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported.Results) != 2 {
+		t.Fatalf("reported results = %#v", reported.Results)
+	}
+	if reported.Results[0].ID != "site_up" || reported.Results[0].Status != types.WebsiteReachOK {
+		t.Fatalf("reachable result = %#v", reported.Results[0])
+	}
+	if reported.Results[1].ID != "site_down" ||
+		reported.Results[1].Status != types.WebsiteReachUnreachable ||
+		reported.Results[1].Error == "" {
+		t.Fatalf("unreachable result = %#v", reported.Results[1])
 	}
 }
 
@@ -281,5 +354,115 @@ func TestAgentConfigCanIncludeEnrollmentSettings(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+// startProbeListener 启动一个接受并立即关闭连接的 TCP 监听器，返回其地址。
+func startProbeListener(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+// freeProbeAddress 返回一个当前没有监听的回环地址，探测必然被拒绝。
+func freeProbeAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	return address
+}
+
+// TestProbeAgentWebsitesReportsLocalResults 确认 Agent 在自己的主机上探测代理目标并上报结果：
+// 可连接的目标报 ok，连接被拒绝的目标报 unreachable。
+func TestProbeAgentWebsitesReportsLocalResults(t *testing.T) {
+	reachable, unreachable := startProbeListener(t), freeProbeAddress(t)
+	var reported struct {
+		Results []types.WebsiteReachabilityReport `json:"results"`
+	}
+	reports := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer cred" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.URL.Path == "/api/agent/websites" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"websites": []map[string]string{
+				{"id": "site_up", "target_type": "url", "target": "http://" + reachable},
+				{"id": "site_down", "target_type": "url", "target": "http://" + unreachable},
+			}})
+		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
+			reports++
+			if err := json.NewDecoder(r.Body).Decode(&reported); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	if err := probeAgentWebsites(context.Background(), server.Client(), server.URL, "cred"); err != nil {
+		t.Fatalf("probe agent websites: %v", err)
+	}
+	if reports != 1 {
+		t.Fatalf("reports = %d, want one upload", reports)
+	}
+	if len(reported.Results) != 2 {
+		t.Fatalf("results = %#v", reported.Results)
+	}
+	if reported.Results[0].ID != "site_up" || reported.Results[0].Status != types.WebsiteReachOK {
+		t.Fatalf("reachable result = %#v", reported.Results[0])
+	}
+	if reported.Results[1].ID != "site_down" || reported.Results[1].Status != types.WebsiteReachUnreachable || reported.Results[1].Error == "" {
+		t.Fatalf("unreachable result = %#v", reported.Results[1])
+	}
+}
+
+// TestProbeAgentWebsitesSkipsEmptyNode 确认节点没有网站时不发起上报，凭据无效时返回错误。
+func TestProbeAgentWebsitesSkipsEmptyNode(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		requests++
+		if r.URL.Path == "/api/agent/websites/reachability" {
+			t.Error("reachability uploaded without websites")
+		}
+		if r.Header.Get("Authorization") != "Bearer cred" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"websites":[]}`))
+	}))
+	defer server.Close()
+
+	if err := probeAgentWebsites(context.Background(), server.Client(), server.URL, "cred"); err != nil {
+		t.Fatalf("probe empty node: %v", err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want only the target list", requests)
+	}
+	if err := probeAgentWebsites(context.Background(), server.Client(), server.URL, "bogus"); err == nil {
+		t.Fatal("probe with invalid credential should fail")
 	}
 }

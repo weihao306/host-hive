@@ -10,7 +10,7 @@
   } from "../lib/api/nodes";
   import type { NginxServiceOperation } from "../lib/api/nodes";
   import { listTasks } from "../lib/api/tasks";
-  import { formatCount } from "../lib/utils/format";
+  import { formatCount, formatTime } from "../lib/utils/format";
   import {
     listWebsites,
     createWebsite,
@@ -83,6 +83,9 @@
     );
   // 远程节点的网站配置通过 Agent 任务下发，pending 状态下定期刷新列表。
   const WEBSITE_SYNC_INTERVAL = 3_500;
+  // 连通性由后台探测（本机节点）或 Agent 上报（远程节点）刷新，
+  // 页面按采样周期静默拉取最新结果。
+  const WEBSITE_REACH_INTERVAL = 30_000;
 
   type Filter = "all" | "enabled" | "disabled" | "error";
 
@@ -111,6 +114,7 @@
   let installTimer: ReturnType<typeof setTimeout> | null = null;
   let serviceTimer: ReturnType<typeof setTimeout> | null = null;
   let websiteSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let reachTimer: ReturnType<typeof setInterval> | null = null;
 
   // 添加网站弹窗表单。
   let modalOpen = $state(false);
@@ -241,6 +245,60 @@
       );
     });
   });
+
+  // 代理目标连通性展示。探测只建立传输层连接（TCP 或 UNIX Socket），
+  // 结果表示 ip:port 是否可连接，不代表上游服务本身正常。
+  type ReachStatus = "ok" | "unreachable" | "unknown";
+
+  const reachLabels: Record<ReachStatus, string> = {
+    ok: "可用",
+    unreachable: "不可用",
+    unknown: "未检测",
+  };
+
+  function reachStatus(website: Website): ReachStatus {
+    const status = website.reachability?.status;
+    return status === "ok" || status === "unreachable" ? status : "unknown";
+  }
+
+  // 探测时间缺失或无法解析时返回空字符串，页面只显示目标类型与探测结论。
+  function reachCheckedAt(website: Website): string {
+    const raw = website.reachability?.checked_at;
+    if (!raw) return "";
+    const date = new Date(raw);
+    return Number.isNaN(date.getTime()) ? "" : formatTime(date);
+  }
+
+  function reachDetail(website: Website): string {
+    const parts = [
+      website.target_type === "unix" ? "UNIX Socket" : "HTTP",
+      "上游服务",
+    ];
+    if (reachStatus(website) === "ok") {
+      const latency = website.reachability?.latency_ms;
+      if (typeof latency === "number" && Number.isFinite(latency)) {
+        parts.push(`${latency} ms`);
+      }
+    }
+    const checked = reachCheckedAt(website);
+    if (checked) parts.push(`${checked} 检测`);
+    return parts.join(" · ");
+  }
+
+  function reachTitle(website: Website): string {
+    const reason = website.reachability?.error?.trim() ?? "";
+    const checked = reachCheckedAt(website);
+    switch (reachStatus(website)) {
+      case "ok":
+        return `代理目标可建立传输层连接${checked ? `（${checked} 检测）` : ""}；探测不发送应用层请求，不代表上游服务本身正常。`;
+      case "unreachable":
+        return `代理目标连接失败${reason ? `：${reason}` : ""}`;
+      default:
+        return reason
+          ? `暂时无法探测代理目标：${reason}`
+          : "尚未探测代理目标；本机节点由控制中心每 30 秒探测，Agent 节点由 Agent 探测后上报。";
+    }
+  }
 
   $effect(() => {
     document.title = node
@@ -421,8 +479,9 @@
     websiteSyncTimer = setTimeout(() => void loadWebsites(), delay);
   }
 
-  async function loadWebsites() {
-    loadingWebsites = true;
+  // silent 为 true 时不切换加载状态，供后台定时刷新连通性结果使用。
+  async function loadWebsites(silent = false) {
+    if (!silent) loadingWebsites = true;
     try {
       const list = await listWebsites(pathNodeID);
       websites = Array.isArray(list) ? list : [];
@@ -432,7 +491,7 @@
         clearWebsiteSyncTimer();
       }
     } finally {
-      loadingWebsites = false;
+      if (!silent) loadingWebsites = false;
     }
   }
 
@@ -556,11 +615,20 @@
 
   onMount(() => {
     void loadNode();
-    // 组件销毁时停止安装、服务操作与网站同步轮询，避免离开页面后继续请求。
+    // 连通性结果在后台刷新，页面按采样周期静默拉取；节点不支持网站时不发起请求。
+    reachTimer = setInterval(() => {
+      if (!websiteSupported) return;
+      void loadWebsites(true).catch(() => {});
+    }, WEBSITE_REACH_INTERVAL);
+    // 组件销毁时停止安装、服务操作、网站同步与连通性轮询，避免离开页面后继续请求。
     return () => {
       clearInstallTimer();
       clearServiceTimer();
       clearWebsiteSyncTimer();
+      if (reachTimer !== null) {
+        clearInterval(reachTimer);
+        reachTimer = null;
+      }
     };
   });
 </script>
@@ -819,11 +887,24 @@
                   <small class="website-error">{website.error}</small>
                 {/if}
               </div>
-              <div>
-                <strong>{website.target}</strong>
-                <small
-                  >{website.target_type === "unix" ? "UNIX Socket" : "HTTP"} · 上游服务</small
-                >
+              <div class="website-target">
+                <span class="target-head">
+                  <strong>{website.target}</strong>
+                  <span
+                    class="reach-badge"
+                    class:ok={reachStatus(website) === "ok"}
+                    class:unreachable={reachStatus(website) === "unreachable"}
+                    class:unknown={reachStatus(website) === "unknown"}
+                    title={reachTitle(website)}
+                    >{reachLabels[reachStatus(website)]}</span
+                  >
+                </span>
+                <small>{reachDetail(website)}</small>
+                {#if website.reachability?.error}
+                  <small class="website-reach-error"
+                    >{website.reachability.error}</small
+                  >
+                {/if}
               </div>
               <span
                 class="website-badge"
@@ -1528,6 +1609,40 @@
     font-weight: 700;
   }
 
+  .website-target .target-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .website-target .target-head strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .reach-badge {
+    flex: none;
+    padding: 3px 8px;
+    border-radius: 9px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .reach-badge.ok {
+    background: #e7f7f0;
+    color: #228365;
+  }
+
+  .reach-badge.unreachable {
+    background: #fdecea;
+    color: #b4544a;
+  }
+
+  .reach-badge.unknown {
+    background: #f0f2f1;
+    color: #879691;
+  }
+
   .website-badge {
     justify-self: start;
     padding: 5px 9px;
@@ -1555,7 +1670,9 @@
     color: #3d6d9e;
   }
 
-  .website-error {
+  /* 选择器需要高于 .website-row small，否则错误文本显示为次要灰色。 */
+  .website-row small.website-error,
+  .website-row small.website-reach-error {
     color: #a54c3c;
     overflow-wrap: anywhere;
   }
@@ -1877,7 +1994,23 @@
     color: #9cc4e4;
   }
 
-  :global(html[data-theme="dark"]) .website-error {
+  :global(html[data-theme="dark"]) .reach-badge.ok {
+    background: #234b3e;
+    color: #8ee2c4;
+  }
+
+  :global(html[data-theme="dark"]) .reach-badge.unreachable {
+    background: #382522;
+    color: #f0aaa0;
+  }
+
+  :global(html[data-theme="dark"]) .reach-badge.unknown {
+    background: #303b37;
+    color: #b1beb9;
+  }
+
+  :global(html[data-theme="dark"]) .website-row small.website-error,
+  :global(html[data-theme="dark"]) .website-row small.website-reach-error {
     color: #f0aaa0;
   }
 

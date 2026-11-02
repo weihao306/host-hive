@@ -14,6 +14,7 @@ import (
 
 	"host-hive/internal/storage"
 	"host-hive/internal/system"
+	"host-hive/pkg/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,14 +23,16 @@ import (
 const sampleInterval = 30 * time.Second
 
 type Server struct {
-	store                         *storage.Store
-	logger                        *slog.Logger
-	nginxInstall                  sync.Mutex
-	nginxService                  sync.Mutex
-	installNginx                  func(context.Context, string) error
-	serviceNginx                  func(context.Context, string) error
-	localNode                     func() (system.Node, error)
-	websites                      system.WebsiteManager
+	store        *storage.Store
+	logger       *slog.Logger
+	nginxInstall sync.Mutex
+	nginxService sync.Mutex
+	installNginx func(context.Context, string) error
+	serviceNginx func(context.Context, string) error
+	localNode    func() (system.Node, error)
+	websites     system.WebsiteManager
+	// probeWebsites 探测网站代理目标的连通性，默认使用 system.ProbeWebsites；测试中可替换。
+	probeWebsites                 func(context.Context, []types.Website) []types.WebsiteReachabilityReport
 	allowInsecureAgentConnections bool
 	terminal                      *terminalRegistry
 }
@@ -122,6 +125,10 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 	ticker := time.NewTicker(sampleInterval)
 	defer ticker.Stop()
 
+	// 启动后先探测一次本机网站的上游连通性，页面首次加载即可看到结果；
+	// 之后跟随采样周期刷新，与 Agent 每轮上报的节奏保持一致。
+	s.refreshNodeWebsites(ctx, localNodeID)
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -130,6 +137,7 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 			if err := s.refreshLocalNode(ctx); err != nil {
 				s.logger.Warn("local node sample failed", "error", err)
 			}
+			s.refreshNodeWebsites(ctx, localNodeID)
 		}
 	}
 }

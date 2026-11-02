@@ -153,6 +153,13 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 						logger.Warn("agent task failed", "task_id", taskResponse.Task.ID, "error", err)
 					}
 				}
+				if collectErr == nil {
+					// 网站配置任务可能刚刚改变代理目标，因此每轮上报后都在本机重新探测连通性。
+					// 探测失败只记录日志，不影响心跳与任务的重试节奏。
+					if err := probeAgentWebsites(ctx, client, base, config.Credential); err != nil {
+						logger.Warn("website reachability probe failed", "error", err)
+					}
+				}
 			}
 		}
 		if collectErr == nil {
@@ -513,6 +520,25 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential, no
 		}
 	}
 	return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
+}
+
+// probeAgentWebsites 读取控制中心下发的网站代理目标，在 Agent 本机探测连通性后上报结果。
+// 探测只建立传输层连接（TCP 或 UNIX Socket），不发送应用层请求；节点没有网站时不发起上报。
+func probeAgentWebsites(ctx context.Context, client *http.Client, base, credential string) error {
+	var response struct {
+		Websites []types.Website `json:"websites"`
+	}
+	if err := getAgentJSON(ctx, client, base+"/api/agent/websites", credential, &response); err != nil {
+		return fmt.Errorf("fetch website targets: %w", err)
+	}
+	if len(response.Websites) == 0 {
+		return nil
+	}
+	results := system.ProbeWebsites(ctx, response.Websites)
+	if err := postAgentJSON(ctx, client, base+"/api/agent/websites/reachability", credential, map[string]any{"results": results}, nil); err != nil {
+		return fmt.Errorf("report website reachability: %w", err)
+	}
+	return nil
 }
 
 func postTaskLog(ctx context.Context, client *http.Client, base, credential, taskID, chunk string) error {

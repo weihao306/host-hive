@@ -122,7 +122,9 @@
   <!-- Website row 1 -->
   <rect x="308" y="598" width="1074" height="72" rx="9" fill="#F8FAF9"/><circle cx="338" cy="634" r="17" fill="#E7F7F0"/><path d="M331 634h14m-10-5h6m-6 10h8" stroke="#299B7D" stroke-width="1.5" stroke-linecap="round"/>
   <text x="370" y="630" class="sans text small" font-weight="700">app.example.com</text><text x="370" y="649" class="sans muted" font-size="10">反向代理 · site_01</text>
-  <text x="650" y="630" class="sans text small">http://127.0.0.1:3000</text><text x="650" y="649" class="sans muted" font-size="10">HTTP · 上游服务</text>
+  <text x="650" y="630" class="sans text small">http://127.0.0.1:3000</text><text x="650" y="649" class="sans muted" font-size="10">HTTP · 上游服务 · 3 ms · 15:04:05 检测</text>
+  <!-- 代理目标连通性：只建立传输层连接，可用表示 ip:port 可连接 -->
+  <rect x="812" y="620" width="36" height="20" rx="10" fill="#E7F7F0"/><text x="830" y="634" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">可用</text>
   <rect x="935" y="622" width="61" height="20" rx="10" fill="#E7F7F0"/><circle cx="947" cy="632" r="3" fill="#27B98F"/><text x="956" y="636" class="sans" fill="#228365" font-size="9" font-weight="600">已启用</text>
   <rect x="1086" y="620" width="56" height="26" rx="7" fill="#FFF" stroke="#D2DED8"/><text x="1114" y="639" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">编辑</text>
   <rect x="1150" y="620" width="56" height="26" rx="7" fill="#FFF8EC" stroke="#F1E2C7"/><text x="1178" y="639" text-anchor="middle" class="sans" fill="#A9782E" font-size="10">停用</text>
@@ -132,7 +134,10 @@
   <!-- Website row 2 -->
   <circle cx="338" cy="720" r="17" fill="#E7F7F0"/><path d="M331 720h14m-10-5h6m-6 10h8" stroke="#299B7D" stroke-width="1.5" stroke-linecap="round"/>
   <text x="370" y="716" class="sans text small" font-weight="700">admin.example.com</text><text x="370" y="735" class="sans muted" font-size="10">反向代理 · site_02</text>
-  <text x="650" y="716" class="sans text small">http://127.0.0.1:8080</text><text x="650" y="735" class="sans muted" font-size="10">HTTP · 上游服务</text>
+  <text x="650" y="716" class="sans text small">http://127.0.0.1:8080</text><text x="650" y="735" class="sans muted" font-size="10">HTTP · 上游服务 · 15:04:12 检测</text>
+  <!-- 不可用：连接被拒绝、超时或地址无法解析，同时展示底层错误 -->
+  <rect x="812" y="706" width="46" height="20" rx="10" fill="#FDECEA"/><text x="835" y="720" text-anchor="middle" class="sans" fill="#B4544A" font-size="10" font-weight="600">不可用</text>
+  <text x="650" y="751" class="sans" fill="#B4544A" font-size="10">dial tcp 127.0.0.1:8080: connect: connection refused</text>
   <rect x="935" y="708" width="61" height="20" rx="10" fill="#F0F2F1"/><circle cx="947" cy="718" r="3" fill="#9AA8A4"/><text x="956" y="722" class="sans" fill="#879691" font-size="9" font-weight="600">已停用</text>
   <rect x="1086" y="706" width="56" height="26" rx="7" fill="#FFF" stroke="#D2DED8"/><text x="1114" y="725" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">编辑</text>
   <rect x="1150" y="706" width="56" height="26" rx="7" fill="#EAF7F1"/><text x="1178" y="725" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">启用</text>
@@ -143,6 +148,8 @@
   <circle cx="338" cy="806" r="17" fill="#EAF4F8"/><path d="M338 799v8l5 3" stroke="#4D98AF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   <text x="370" y="802" class="sans text small" font-weight="700">api.example.com</text><text x="370" y="821" class="sans muted" font-size="10">反向代理 · site_03</text>
   <text x="650" y="802" class="sans text small">https://internal-api:8443</text><text x="650" y="821" class="sans muted" font-size="10">HTTP · 上游服务</text>
+  <!-- 未检测：配置刚下发或探测无法进行（例如无权限访问 UNIX Socket） -->
+  <rect x="840" y="792" width="46" height="20" rx="10" fill="#F0F2F1"/><text x="863" y="806" text-anchor="middle" class="sans" fill="#879691" font-size="10" font-weight="600">未检测</text>
   <rect x="935" y="794" width="61" height="20" rx="10" fill="#EAF4F8"/><circle cx="947" cy="804" r="3" fill="#4D98AF"/><text x="956" y="808" class="sans" fill="#47879A" font-size="9" font-weight="600">生效中</text>
   <rect x="1086" y="792" width="56" height="26" rx="7" fill="#FFF" stroke="#D2DED8"/><text x="1114" y="811" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">编辑</text>
   <rect x="1150" y="792" width="56" height="26" rx="7" fill="#F5F8F6" stroke="#ECF1EF"/><text x="1178" y="811" text-anchor="middle" class="sans" fill="#9AA9A5" font-size="10">停用</text>

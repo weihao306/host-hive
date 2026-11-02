@@ -26,8 +26,13 @@ type Website struct {
 	Enabled    bool                   `gorm:"not null;default:false"`
 	State      string                 `gorm:"size:16;not null"`
 	Error      string                 `gorm:"size:2000;not null"`
-	CreatedAt  Timestamp              `gorm:"type:text;not null"`
-	UpdatedAt  Timestamp              `gorm:"type:text;not null"`
+	// 代理目标的最近一次连通性探测结果；与网站配置分开更新，配置变更时重置为 unknown。
+	ReachabilityStatus    string     `gorm:"column:reachability_status;size:16;not null;default:'unknown'"`
+	ReachabilityError     string     `gorm:"column:reachability_error;size:500;not null;default:''"`
+	ReachabilityLatencyMS int64      `gorm:"column:reachability_latency_ms;not null;default:0"`
+	ReachabilityCheckedAt *Timestamp `gorm:"column:reachability_checked_at;type:text"`
+	CreatedAt             Timestamp  `gorm:"type:text;not null"`
+	UpdatedAt             Timestamp  `gorm:"type:text;not null"`
 }
 
 func (s *Store) ListWebsites(ctx context.Context, nodeID string) ([]types.Website, error) {
@@ -60,7 +65,8 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
-		State: website.State, Error: website.Error, CreatedAt: now, UpdatedAt: now,
+		State: website.State, Error: website.Error, ReachabilityStatus: types.WebsiteReachUnknown,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.db.WithContext(ctx).Create(&record).Error; err != nil {
 		return fmt.Errorf("create website: %w", err)
@@ -73,13 +79,17 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
-		State: website.State, Error: website.Error, UpdatedAt: Timestamp{Time: time.Now().UTC()},
+		State: website.State, Error: website.Error,
+		// 代理目标可能已变更，旧的探测结果不再适用，统一重置为未探测。
+		ReachabilityStatus: types.WebsiteReachUnknown,
+		UpdatedAt:          Timestamp{Time: time.Now().UTC()},
 	}
 	// Select every mutable column so zero values (for example disabled websites) are written,
 	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
 	result := s.db.WithContext(ctx).Model(&Website{}).
 		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
-		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error", "updated_at").
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error",
+			"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 		Updates(record)
 	if result.Error != nil {
 		return fmt.Errorf("update website: %w", result.Error)
@@ -103,9 +113,21 @@ func (s *Store) DeleteWebsite(ctx context.Context, nodeID, id string) error {
 
 func (w Website) toType() types.Website {
 	updated := w.UpdatedAt.Time
+	reachability := types.WebsiteReachability{
+		Status:    w.ReachabilityStatus,
+		Error:     w.ReachabilityError,
+		LatencyMS: w.ReachabilityLatencyMS,
+	}
+	if reachability.Status == "" {
+		reachability.Status = types.WebsiteReachUnknown
+	}
+	if w.ReachabilityCheckedAt != nil {
+		checked := w.ReachabilityCheckedAt.Time
+		reachability.CheckedAt = &checked
+	}
 	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, TargetType: w.TargetType,
 		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites), Note: w.Note,
-		Enabled: w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated}
+		Enabled: w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
 }
 
 func nonNilRewrites(values []types.WebsiteRewrite) []types.WebsiteRewrite {
@@ -139,6 +161,8 @@ func (s *Store) QueueWebsiteCreate(ctx context.Context, nodeID string, website t
 		return types.Website{}, AgentTask{}, err
 	}
 	website.State, website.Error = types.WebsiteStatePending, ""
+	// 新建网站尚未探测，响应中显式返回 unknown，避免前端拿到空状态。
+	website.Reachability = types.WebsiteReachability{Status: types.WebsiteReachUnknown}
 	return website, task, nil
 }
 
@@ -167,11 +191,15 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 			ID: website.ID, NodeID: nodeID, Domain: website.Domain,
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
-			State: types.WebsiteStatePending, Error: "", UpdatedAt: Timestamp{Time: time.Now().UTC()},
+			State: types.WebsiteStatePending, Error: "",
+			// 代理目标可能已变更，旧的探测结果不再适用，等 Agent 下一轮探测重新填充。
+			ReachabilityStatus: types.WebsiteReachUnknown,
+			UpdatedAt:          Timestamp{Time: time.Now().UTC()},
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error", "updated_at").
+			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error",
+				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
 			return fmt.Errorf("update website: %w", result.Error)
@@ -182,6 +210,8 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		return types.Website{}, AgentTask{}, err
 	}
 	website.State, website.Error = types.WebsiteStatePending, ""
+	// 代理目标可能已变更，旧探测结果作废，等 Agent 下一轮探测重新填充。
+	website.Reachability = types.WebsiteReachability{Status: types.WebsiteReachUnknown}
 	return website, task, nil
 }
 
@@ -236,7 +266,8 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 		ID: website.ID, NodeID: nodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
-		State: types.WebsiteStatePending, Error: "", CreatedAt: now, UpdatedAt: now,
+		State: types.WebsiteStatePending, Error: "", ReachabilityStatus: types.WebsiteReachUnknown,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := tx.Create(&record).Error; err != nil {
 		return fmt.Errorf("create website: %w", err)
@@ -335,6 +366,54 @@ func (s *Store) CompleteWebsiteApply(ctx context.Context, nodeID, taskID string)
 func truncateWebsiteError(message string) string {
 	if len(message) > 2000 {
 		return message[:2000]
+	}
+	return message
+}
+
+// maxWebsiteReachabilityReports 限制单次上报的结果数量，与网站数量上限保持同一量级。
+const maxWebsiteReachabilityReports = 500
+
+// ErrWebsiteReachabilityTooLarge 表示单次上报的探测结果超出限制。
+var ErrWebsiteReachabilityTooLarge = errors.New("website reachability report too large")
+
+// SaveWebsiteReachability 批量写入一个节点的代理目标连通性探测结果，探测时间统一由控制中心记录。
+// 结果中已删除或不存在的网站 ID 会被忽略；只更新探测列，网站配置与更新时间不受影响。
+func (s *Store) SaveWebsiteReachability(ctx context.Context, nodeID string, reports []types.WebsiteReachabilityReport) error {
+	if len(reports) == 0 {
+		return nil
+	}
+	if len(reports) > maxWebsiteReachabilityReports {
+		return ErrWebsiteReachabilityTooLarge
+	}
+	now := Timestamp{Time: time.Now().UTC()}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, report := range reports {
+			status := report.Status
+			if status != types.WebsiteReachOK && status != types.WebsiteReachUnreachable && status != types.WebsiteReachUnknown {
+				status = types.WebsiteReachUnknown
+			}
+			latency := report.LatencyMS
+			if status != types.WebsiteReachOK || latency < 0 {
+				latency = 0
+			}
+			updates := map[string]any{
+				"reachability_status":     status,
+				"reachability_error":      truncateReachabilityError(report.Error),
+				"reachability_latency_ms": latency,
+				"reachability_checked_at": &now,
+			}
+			if err := tx.Model(&Website{}).Where("node_id = ? AND id = ?", nodeID, report.ID).Updates(updates).Error; err != nil {
+				return fmt.Errorf("save website reachability: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// truncateReachabilityError 把探测错误裁剪到列宽，避免写入超长底层错误信息。
+func truncateReachabilityError(message string) string {
+	if len(message) > 500 {
+		return message[:500]
 	}
 	return message
 }
