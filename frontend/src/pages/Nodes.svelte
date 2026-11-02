@@ -10,6 +10,7 @@
     revokeEnrollment,
   } from "../lib/api/agents";
   import { deleteNode, listNodes, setNodeStatus } from "../lib/api/nodes";
+  import { formatCount } from "../lib/utils/format";
   import type { Node } from "../lib/types/node";
   import type {
     AgentEnrollment,
@@ -106,15 +107,11 @@
     nodes.filter((node) => node.id === "local").length,
   );
 
-  function padded(value: number): string {
-    return String(value).padStart(2, "0");
-  }
-
   const filterCounts = $derived<Record<Filter, string>>({
-    all: padded(nodes.length),
-    online: padded(onlineCount),
-    offline: padded(nodes.length - onlineCount),
-    local: padded(localCount),
+    all: formatCount(nodes.length),
+    online: formatCount(onlineCount),
+    offline: formatCount(nodes.length - onlineCount),
+    local: formatCount(localCount),
   });
 
   const visibleEnrollments = $derived(
@@ -302,7 +299,8 @@
     <article class="card">
       <span class="stat-icon blue">⌘</span>
       <span class="stat-label"
-        >全部节点<strong>{nodesLoaded ? padded(nodes.length) : "—"}</strong
+        >全部节点<strong class:empty={!nodesLoaded || nodes.length === 0}
+          >{nodesLoaded ? formatCount(nodes.length) : "—"}</strong
         ></span
       >
       <small>当前接入</small>
@@ -310,7 +308,8 @@
     <article class="card">
       <span class="stat-icon green">✓</span>
       <span class="stat-label"
-        >在线节点<strong>{nodesLoaded ? padded(onlineCount) : "—"}</strong
+        >在线节点<strong class:empty={!nodesLoaded || onlineCount === 0}
+          >{nodesLoaded ? formatCount(onlineCount) : "—"}</strong
         ></span
       >
       <small>运行正常</small>
@@ -319,7 +318,8 @@
       <span class="stat-icon orange">!</span>
       <span class="stat-label"
         >需要关注<strong
-          >{nodesLoaded ? padded(nodes.length - onlineCount) : "—"}</strong
+          class:empty={!nodesLoaded || nodes.length === onlineCount}
+          >{nodesLoaded ? formatCount(nodes.length - onlineCount) : "—"}</strong
         ></span
       >
       <small>资源偏高或离线</small>
@@ -701,6 +701,11 @@
   .stats strong {
     font-size: 23px;
     color: #1c302e;
+  }
+
+  .stats strong.empty {
+    font-size: 20px;
+    color: #82928f;
   }
 
   .stats small {
@@ -1262,6 +1267,10 @@
   :global(html[data-theme="dark"]) .section-heading h2,
   :global(html[data-theme="dark"]) .pending-row strong {
     color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .stats strong.empty {
+    color: #9aaba5;
   }
 
   :global(html[data-theme="dark"]) .toolbar input,

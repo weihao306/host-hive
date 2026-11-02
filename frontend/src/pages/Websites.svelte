@@ -10,6 +10,7 @@
   } from "../lib/api/nodes";
   import type { NginxServiceOperation } from "../lib/api/nodes";
   import { listTasks } from "../lib/api/tasks";
+  import { formatCount } from "../lib/utils/format";
   import {
     listWebsites,
     createWebsite,
@@ -73,15 +74,13 @@
   };
 
   // 按任务类型反查服务操作，用于 Agent 任务轮询。
-  const serviceTaskMeta: Record<
-    string,
-    { label: string; success: string }
-  > = Object.fromEntries(
-    Object.values(serviceOpMeta).map((meta) => [
-      meta.taskType,
-      { label: meta.label, success: meta.success },
-    ]),
-  );
+  const serviceTaskMeta: Record<string, { label: string; success: string }> =
+    Object.fromEntries(
+      Object.values(serviceOpMeta).map((meta) => [
+        meta.taskType,
+        { label: meta.label, success: meta.success },
+      ]),
+    );
   // 远程节点的网站配置通过 Agent 任务下发，pending 状态下定期刷新列表。
   const WEBSITE_SYNC_INTERVAL = 3_500;
 
@@ -248,10 +247,6 @@
       ? `网站 · ${node.name || "未命名节点"} · Host Hive`
       : "网站 · Host Hive";
   });
-
-  function pad(value: number): string {
-    return String(value).padStart(2, "0");
-  }
 
   function setInstallerMessage(message: string, isError = false) {
     installerMessage = message;
@@ -431,10 +426,7 @@
     try {
       const list = await listWebsites(pathNodeID);
       websites = Array.isArray(list) ? list : [];
-      if (
-        remoteAgent &&
-        websites.some((item) => item.state === "pending")
-      ) {
+      if (remoteAgent && websites.some((item) => item.state === "pending")) {
         scheduleWebsiteSync();
       } else {
         clearWebsiteSyncTimer();
@@ -765,10 +757,26 @@
   {#if websiteSupported}
     <section class="website-dashboard">
       <div class="website-stats">
-        <article><span>全部网站</span><b>{pad(counts.all)}</b></article>
-        <article><span>已启用</span><b>{pad(counts.enabled)}</b></article>
-        <article><span>已停用</span><b>{pad(counts.disabled)}</b></article>
-        <article><span>配置异常</span><b>{pad(counts.error)}</b></article>
+        <article>
+          <span>全部网站</span><b class:empty={counts.all === 0}
+            >{formatCount(counts.all)}</b
+          >
+        </article>
+        <article>
+          <span>已启用</span><b class:empty={counts.enabled === 0}
+            >{formatCount(counts.enabled)}</b
+          >
+        </article>
+        <article>
+          <span>已停用</span><b class:empty={counts.disabled === 0}
+            >{formatCount(counts.disabled)}</b
+          >
+        </article>
+        <article>
+          <span>配置异常</span><b class:empty={counts.error === 0}
+            >{formatCount(counts.error)}</b
+          >
+        </article>
       </div>
       <div class="website-toolbar">
         <input
@@ -783,7 +791,7 @@
               type="button"
               class:selected={activeFilter === option.key}
               onclick={() => (activeFilter = option.key)}
-              >{option.label} <b>{pad(counts[option.key])}</b></button
+              >{option.label} <b>{formatCount(counts[option.key])}</b></button
             >
           {/each}
         </div>
@@ -1410,6 +1418,11 @@
     font-size: 24px;
   }
 
+  .website-stats b.empty {
+    color: var(--muted);
+    font-size: 20px;
+  }
+
   .website-toolbar {
     display: flex;
     align-items: center;
@@ -1761,6 +1774,10 @@
   :global(html[data-theme="dark"]) .website-stats b,
   :global(html[data-theme="dark"]) .website-row strong {
     color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .website-stats b.empty {
+    color: #9aaba5;
   }
 
   :global(html[data-theme="dark"]) .status-icon {

@@ -40,6 +40,18 @@ export function formatTime(date: Date): string {
   }).format(date);
 }
 
+// 计数展示：0、缺失或非法值返回占位符 “—”，其余按原值显示（不补零）。
+export function formatCount(value: number | undefined | null): string {
+  if (
+    value === undefined ||
+    value === null ||
+    !Number.isFinite(value) ||
+    value <= 0
+  )
+    return "—";
+  return String(value);
+}
+
 // 百分比用量；总量缺失或为 0 时返回 0，避免除零和非法值。
 export function usagePercent(
   used: number | undefined,

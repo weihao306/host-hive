@@ -102,15 +102,15 @@
 
   <!-- Statistics -->
   <g filter="url(#shadow)"><rect x="284" y="278" width="265" height="88" rx="13" class="card"/><rect x="565" y="278" width="265" height="88" rx="13" class="card"/><rect x="846" y="278" width="265" height="88" rx="13" class="card"/><rect x="1127" y="278" width="279" height="88" rx="13" class="card"/></g>
-  <circle cx="314" cy="322" r="18" fill="#EAF0FB"/><path d="M306 322h16m-12-5h8m-8 10h8" stroke="#6975D8" stroke-width="1.6" stroke-linecap="round"/><text x="346" y="315" class="sans muted tiny">全部网站</text><text x="346" y="344" class="sans text" font-size="23" font-weight="700">03</text>
-  <circle cx="595" cy="322" r="18" fill="#E7F7F0"/><path d="m588 322 5 5 9-10" stroke="#27B98F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="627" y="315" class="sans muted tiny">已启用</text><text x="627" y="344" class="sans text" font-size="23" font-weight="700">02</text>
-  <circle cx="876" cy="322" r="18" fill="#F0F2F1"/><path d="M869 322h14M876 315v14" stroke="#879691" stroke-width="1.6" stroke-linecap="round"/><text x="908" y="315" class="sans muted tiny">已停用</text><text x="908" y="344" class="sans text" font-size="23" font-weight="700">01</text>
-  <circle cx="1157" cy="322" r="18" fill="#FFF3E5"/><path d="M1157 315v8m0 5v.2" stroke="#D59444" stroke-width="1.8" stroke-linecap="round"/><text x="1189" y="315" class="sans muted tiny">配置异常</text><text x="1189" y="344" class="sans text" font-size="23" font-weight="700">00</text>
+  <circle cx="314" cy="322" r="18" fill="#EAF0FB"/><path d="M306 322h16m-12-5h8m-8 10h8" stroke="#6975D8" stroke-width="1.6" stroke-linecap="round"/><text x="346" y="315" class="sans muted tiny">全部网站</text><text x="346" y="344" class="sans text" font-size="23" font-weight="700">3</text>
+  <circle cx="595" cy="322" r="18" fill="#E7F7F0"/><path d="m588 322 5 5 9-10" stroke="#27B98F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="627" y="315" class="sans muted tiny">已启用</text><text x="627" y="344" class="sans text" font-size="23" font-weight="700">2</text>
+  <circle cx="876" cy="322" r="18" fill="#F0F2F1"/><path d="M869 322h14M876 315v14" stroke="#879691" stroke-width="1.6" stroke-linecap="round"/><text x="908" y="315" class="sans muted tiny">已停用</text><text x="908" y="344" class="sans text" font-size="23" font-weight="700">1</text>
+  <circle cx="1157" cy="322" r="18" fill="#FFF3E5"/><path d="M1157 315v8m0 5v.2" stroke="#D59444" stroke-width="1.8" stroke-linecap="round"/><text x="1189" y="315" class="sans muted tiny">配置异常</text><text x="1189" y="344" class="sans muted" font-size="20" font-weight="700">—</text>
 
   <!-- Search / filter toolbar -->
   <g filter="url(#shadow)"><rect x="284" y="390" width="1122" height="62" rx="11" class="card"/></g>
   <rect x="308" y="407" width="330" height="28" rx="7" fill="#F5F8F6"/><circle cx="322" cy="420" r="6" stroke="#9AA9A5" stroke-width="1.4"/><path d="m327 425 5 5" stroke="#9AA9A5" stroke-width="1.4" stroke-linecap="round"/><text x="346" y="425" class="sans" fill="#9AA9A5" font-size="11">搜索域名或代理目标</text>
-  <rect x="696" y="405" width="65" height="31" rx="7" fill="#EAF7F1"/><text x="713" y="425" class="sans" fill="#228365" font-size="11" font-weight="600">全部 03</text><text x="786" y="425" class="sans muted" font-size="11">已启用 02</text><text x="882" y="425" class="sans muted" font-size="11">已停用 01</text><text x="978" y="425" class="sans muted" font-size="11">异常 00</text>
+  <rect x="696" y="405" width="58" height="31" rx="7" fill="#EAF7F1"/><text x="713" y="425" class="sans" fill="#228365" font-size="11" font-weight="600">全部 3</text><text x="779" y="425" class="sans muted" font-size="11">已启用 2</text><text x="875" y="425" class="sans muted" font-size="11">已停用 1</text><text x="971" y="425" class="sans muted" font-size="11">异常 —</text>
 
   <!-- Website list -->
   <g filter="url(#shadow)"><rect x="284" y="476" width="1122" height="434" rx="14" class="card"/></g>

@@ -6,6 +6,7 @@
   import type { Node } from "../lib/types/node";
   import type { Task } from "../lib/types/task";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import { formatCount } from "../lib/utils/format";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -119,10 +120,6 @@
       ? `任务日志 · ${node.name || "未命名节点"} · Host Hive`
       : "任务日志 · Host Hive";
   });
-
-  function pad(value: number): string {
-    return String(value).padStart(2, "0");
-  }
 
   function formatDate(value: string | undefined): string {
     if (!value) return "—";
@@ -303,9 +300,7 @@
       const text = all
         .map((task) => `${task.id}\t${task.type}\t${task.status}`)
         .join("\n");
-      const url = URL.createObjectURL(
-        new Blob([text], { type: "text/plain" }),
-      );
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = `host-hive-${pathNodeID}-tasks.txt`;
@@ -357,7 +352,8 @@
       class="export"
       type="button"
       disabled={total === 0 || exporting}
-      onclick={() => void exportLogs()}>{exporting ? "导出中…" : "⇩ 导出日志"}</button
+      onclick={() => void exportLogs()}
+      >{exporting ? "导出中…" : "⇩ 导出日志"}</button
     >
   </div>
 
@@ -367,16 +363,24 @@
 
   <section class="stats">
     <article>
-      <span>全部任务</span><b>{pad(stats.total)}</b><small>近 7 天</small>
+      <span>全部任务</span><b class:empty={stats.total === 0}
+        >{formatCount(stats.total)}</b
+      ><small>近 7 天</small>
     </article>
     <article>
-      <span>执行成功</span><b>{pad(stats.succeeded)}</b><small>成功率 —</small>
+      <span>执行成功</span><b class:empty={stats.succeeded === 0}
+        >{formatCount(stats.succeeded)}</b
+      ><small>成功率 —</small>
     </article>
     <article>
-      <span>执行失败</span><b>{pad(stats.failed)}</b><small>需要查看日志</small>
+      <span>执行失败</span><b class:empty={stats.failed === 0}
+        >{formatCount(stats.failed)}</b
+      ><small>需要查看日志</small>
     </article>
     <article>
-      <span>正在执行</span><b>{pad(stats.running)}</b><small>Agent 任务</small>
+      <span>正在执行</span><b class:empty={stats.running === 0}
+        >{formatCount(stats.running)}</b
+      ><small>Agent 任务</small>
     </article>
   </section>
 
@@ -416,9 +420,12 @@
         </thead>
         <tbody>
           {#if !loaded && errorMessage === ""}
-            <tr><td colspan="6" class="empty">正在读取任务记录…</td></tr>
+            <tr><td colspan="6" class="table-empty">正在读取任务记录…</td></tr>
           {:else if tasks.length === 0}
-            <tr><td colspan="6" class="empty">没有符合条件的任务记录。</td></tr>
+            <tr
+              ><td colspan="6" class="table-empty">没有符合条件的任务记录。</td
+              ></tr
+            >
           {:else}
             {#each tasks as task (task.id)}
               <tr>
@@ -653,6 +660,11 @@
     font-size: 23px;
   }
 
+  .stats b.empty {
+    color: #82928f;
+    font-size: 20px;
+  }
+
   .toolbar {
     margin: 24px 0;
     display: flex;
@@ -790,7 +802,7 @@
     cursor: progress;
   }
 
-  .empty {
+  .table-empty {
     padding: 45px;
     text-align: center;
     color: #82928f;
