@@ -267,19 +267,41 @@ func TestAgentWebsiteCreateValidation(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &first); err != nil {
 		t.Fatal(err)
 	}
-	// 首个任务仍排队时重复提交返回 409（任务冲突）。
+	// 首个任务仍排队时重复提交同一域名返回 409（域名冲突）。
 	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites", body)
 	if response.Code != http.StatusConflict {
 		t.Fatalf("conflicting create status=%d body=%s", response.Code, response.Body)
 	}
-	// 完成首个任务后，重复域名返回 409（域名冲突）。
+	// 首个任务仍排队时可以并行添加不同域名的网站，返回 202。
+	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"parallel.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("parallel create status=%d body=%s", response.Code, response.Body)
+	}
+	var second types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &second); err != nil {
+		t.Fatal(err)
+	}
+	// Agent 按创建顺序领取两个任务，第二个任务载荷包含全部网站。
 	task, err := s.store.ClaimAgentTask(t.Context(), nodeID)
-	if err != nil || task == nil {
+	if err != nil || task == nil || task.ID != first.TaskID {
 		t.Fatalf("claim task = %#v err=%v", task, err)
+	}
+	next, err := s.store.ClaimAgentTask(t.Context(), nodeID)
+	if err != nil || next == nil || next.ID != second.TaskID {
+		t.Fatalf("claim second task = %#v err=%v", next, err)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(next.Payload), &payload); err != nil || len(payload) != 2 {
+		t.Fatalf("second task payload = %q err=%v", next.Payload, err)
 	}
 	if err := s.store.UpdateAgentTask(t.Context(), nodeID, task.ID, "succeeded", ""); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.store.UpdateAgentTask(t.Context(), nodeID, next.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+	// 完成全部任务后，重复域名仍返回 409（域名冲突）。
 	response = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites", body)
 	if response.Code != http.StatusConflict {
 		t.Fatalf("duplicate create status=%d body=%s", response.Code, response.Body)

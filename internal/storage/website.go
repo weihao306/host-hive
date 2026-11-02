@@ -208,8 +208,10 @@ func (s *Store) QueueWebsiteDelete(ctx context.Context, nodeID, websiteID string
 	return task, err
 }
 
-// requireWebsiteApplyTarget 复核节点是可用且已安装 Nginx 的 Agent 节点，
-// 并确认没有排队或执行中的 website.apply 任务，避免并发下发互相覆盖。
+// requireWebsiteApplyTarget 复核节点是可用且已安装 Nginx 的 Agent 节点。
+// website.apply 任务允许并行排队：每个任务的载荷都是排队事务内的完整网站快照，
+// Agent 按创建顺序逐个领取执行，最后一个任务必然携带最新期望状态，
+// 网站状态也只由最新任务的结果回写（见 CompleteWebsiteApply），互不覆盖。
 func requireWebsiteApplyTarget(tx *gorm.DB, nodeID string) error {
 	var node Node
 	if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
@@ -220,13 +222,6 @@ func requireWebsiteApplyTarget(tx *gorm.DB, nodeID string) error {
 	}
 	if !node.NginxInstalled {
 		return ErrNginxNotInstalled
-	}
-	var count int64
-	if err := tx.Model(&AgentTask{}).Where("node_id = ? AND type = ? AND status IN ?", nodeID, types.AgentTaskWebsiteApply, []string{"queued", "running"}).Count(&count).Error; err != nil {
-		return err
-	}
-	if count > 0 {
-		return ErrTaskConflict
 	}
 	return nil
 }

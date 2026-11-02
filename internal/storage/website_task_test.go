@@ -51,11 +51,34 @@ func TestQueueWebsiteCreateQueuesPendingSiteAndPayload(t *testing.T) {
 		t.Fatalf("persisted website = %#v, err = %v", got, err)
 	}
 
-	// 已有未完成的 website.apply 任务时不能重复排队。
+	// 已有未完成的 website.apply 任务时可以并行排队新网站，第二个任务载荷包含完整列表。
 	other := testWebsite()
 	other.ID, other.NodeID, other.Domain = "site_other", website.NodeID, "other.test"
-	if _, _, err := store.QueueWebsiteCreate(ctx, website.NodeID, other); !errors.Is(err, ErrTaskConflict) {
-		t.Fatalf("second queue error = %v, want conflict", err)
+	_, secondTask, err := store.QueueWebsiteCreate(ctx, website.NodeID, other)
+	if err != nil {
+		t.Fatalf("second queue: %v", err)
+	}
+	var secondPayload []types.Website
+	if err := json.Unmarshal([]byte(secondTask.Payload), &secondPayload); err != nil {
+		t.Fatalf("decode second payload: %v", err)
+	}
+	if len(secondPayload) != 2 {
+		t.Fatalf("second payload = %#v, want both websites", secondPayload)
+	}
+	// Agent 按创建顺序领取，先拿到第一个任务，再拿到第二个任务。
+	first, err := store.ClaimAgentTask(ctx, website.NodeID)
+	if err != nil || first == nil || first.ID != task.ID {
+		t.Fatalf("first claim = %#v, err = %v", first, err)
+	}
+	next, err := store.ClaimAgentTask(ctx, website.NodeID)
+	if err != nil || next == nil || next.ID != secondTask.ID {
+		t.Fatalf("second claim = %#v, err = %v", next, err)
+	}
+	if err := store.UpdateAgentTask(ctx, website.NodeID, first.ID, "succeeded", ""); err != nil {
+		t.Fatalf("finish first task: %v", err)
+	}
+	if err := store.UpdateAgentTask(ctx, website.NodeID, secondTask.ID, "succeeded", ""); err != nil {
+		t.Fatalf("finish second task: %v", err)
 	}
 }
 
@@ -114,7 +137,7 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	if _, _, err := store.QueueWebsiteCreate(ctx, website.NodeID, website); err != nil {
 		t.Fatalf("queue create: %v", err)
 	}
-	// 结束首个任务，让后续操作可以排队。
+	// 结束首个任务，模拟 Agent 顺序执行后再排队更新。
 	tasks, err := store.ListAgentTasks(ctx, website.NodeID)
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks = %#v, err = %v", tasks, err)

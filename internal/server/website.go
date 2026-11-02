@@ -171,8 +171,6 @@ func (s *Server) writeWebsiteTaskError(c *gin.Context, err error) bool {
 		c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
 	case errors.Is(err, storage.ErrWebsiteNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
-	case errors.Is(err, storage.ErrTaskConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": "已有网站配置任务在执行，请稍后重试"})
 	case errors.Is(err, storage.ErrWebsitePayloadTooLarge):
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "网站数量或内容超出限制"})
 	default:
