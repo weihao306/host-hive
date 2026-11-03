@@ -64,10 +64,14 @@ type Website struct {
 	ProxyHost  string           `json:"proxy_host"`
 	Rewrites   []WebsiteRewrite `json:"rewrites"`
 	Note       string           `json:"note"`
-	Enabled    bool             `json:"enabled"`
-	State      string           `json:"state"`
-	Error      string           `json:"error,omitempty"`
-	UpdatedAt  time.Time        `json:"updated_at"`
+	// LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，
+	// 留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。
+	LogEnabled bool      `json:"log_enabled"`
+	LogPath    string    `json:"log_path,omitempty"`
+	Enabled    bool      `json:"enabled"`
+	State      string    `json:"state"`
+	Error      string    `json:"error,omitempty"`
+	UpdatedAt  time.Time `json:"updated_at"`
 	// Reachability 是代理目标的最近一次连通性探测结果；
 	// 本机节点由控制中心探测，Agent 节点由 Agent 探测后上报。
 	Reachability WebsiteReachability `json:"reachability"`
@@ -88,5 +92,9 @@ type WebsiteInput struct {
 	ProxyHost  string           `json:"proxy_host"`
 	Rewrites   []WebsiteRewrite `json:"rewrites"`
 	Note       string           `json:"note"`
-	Enabled    *bool            `json:"enabled"`
+	LogEnabled bool             `json:"log_enabled"`
+	// LogPath 是站点访问日志文件的绝对路径；留空表示使用默认位置
+	//（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。
+	LogPath string `json:"log_path,omitempty"`
+	Enabled *bool  `json:"enabled"`
 }

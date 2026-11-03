@@ -289,3 +289,31 @@ func TestCompleteWebsiteApplyWritesStates(t *testing.T) {
 		t.Fatalf("website after retry = %#v, err = %v", got, err)
 	}
 }
+
+// TestQueueWebsiteCreateKeepsLogFields 验证记录日志字段同时写入待生效网站和任务载荷。
+func TestQueueWebsiteCreateKeepsLogFields(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	if err := store.SaveAgentNode(ctx, testAgentNodeWithNginx()); err != nil {
+		t.Fatalf("save agent node: %v", err)
+	}
+	website := testWebsite()
+	website.NodeID = "agent_web"
+	website.LogEnabled = true
+	website.LogPath = "/var/log/nginx/example.test.log"
+
+	stored, task, err := store.QueueWebsiteCreate(ctx, website.NodeID, website)
+	if err != nil {
+		t.Fatalf("queue website create: %v", err)
+	}
+	if !stored.LogEnabled || stored.LogPath != website.LogPath {
+		t.Fatalf("stored log fields = %v %q, want true %q", stored.LogEnabled, stored.LogPath, website.LogPath)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(task.Payload), &payload); err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	if len(payload) != 1 || !payload[0].LogEnabled || payload[0].LogPath != website.LogPath {
+		t.Fatalf("payload = %#v", payload)
+	}
+}

@@ -39,6 +39,7 @@ type Node struct {
 	NginxRunning        bool        `gorm:"column:nginx_running;not null;default:false"`
 	NginxEnabled        bool        `gorm:"column:nginx_enabled;not null;default:false"`
 	NginxVersion        string      `gorm:"column:nginx_version;not null;default:''"`
+	NginxLogDir         string      `gorm:"column:nginx_log_dir;size:512;not null;default:''"`
 	NginxInstallMethods []string    `gorm:"column:nginx_install_methods;serializer:json;type:text;not null;default:'[]'"`
 	CreatedAt           Timestamp   `gorm:"type:text;not null"`
 	UpdatedAt           Timestamp   `gorm:"type:text;not null"`
@@ -81,6 +82,7 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		NginxRunning:        node.Nginx.Running,
 		NginxEnabled:        node.Nginx.Enabled,
 		NginxVersion:        node.Nginx.Version,
+		NginxLogDir:         node.Nginx.LogDir,
 		NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods),
 		CreatedAt:           now,
 		UpdatedAt:           now,
@@ -105,7 +107,7 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 			DoUpdates: clause.AssignmentColumns([]string{
 				"name", "hostname", "ip", "connection_type", "status",
 				"os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled",
-				"nginx_version", "nginx_install_methods", "nginx_running", "nginx_enabled", "updated_at",
+				"nginx_version", "nginx_log_dir", "nginx_install_methods", "nginx_running", "nginx_enabled", "updated_at",
 			}),
 		}).Create(&record).Error
 		if err != nil {
@@ -203,6 +205,7 @@ func (n Node) toTypes() types.Node {
 			Running:        n.NginxRunning,
 			Enabled:        n.NginxEnabled,
 			Version:        n.NginxVersion,
+			LogDir:         n.NginxLogDir,
 			InstallMethods: nonNilStrings(n.NginxInstallMethods),
 		},
 	}
@@ -762,9 +765,9 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxLogDir: node.Nginx.LogDir, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
 	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, CPUModel: node.Metrics.CPUModel, CPUMHz: node.Metrics.CPUMHz, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_log_dir", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
 		return err
 	}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "cpu_model", "cpu_mhz", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error

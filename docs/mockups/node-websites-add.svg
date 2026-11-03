@@ -92,9 +92,18 @@
   <rect x="544" y="550" width="466" height="40" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
   <text x="555" y="575" class="sans" fill="#9AA9A5" font-size="12">请输入备注</text>
 
+  <!-- 记录日志 -->
+  <text x="430" y="618" class="sans" fill="#38534C" font-size="13">记录日志</text>
+  <rect x="544" y="606" width="16" height="16" rx="4" fill="#173E37"/>
+  <path d="m547.8 613.8 2.6 2.6 5.6-6.1" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="568" y="618" class="sans" fill="#38534C" font-size="12">为该站点单独记录访问日志</text>
+  <rect x="544" y="632" width="466" height="40" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="555" y="657" class="sans text mono" font-size="12">/var/log/nginx/example.com.log</text>
+  <text x="544" y="689" class="sans" fill="#71817C" font-size="10">默认写入 nginx -V 日志目录下的「域名.log」，可自定义为其他绝对路径</text>
+
   <!-- Agent 节点提示 -->
-  <text x="430" y="637" class="sans" fill="#71817C" font-size="11">保存后下发配置任务到 Agent，先执行 <tspan class="mono" fill="#4C8878">nginx -t</tspan>，通过后 reload</text>
-  <text x="430" y="656" class="sans" fill="#71817C" font-size="11">应用配置。新网站默认启用，生效前状态显示为「生效中」。</text>
+  <text x="430" y="714" class="sans" fill="#71817C" font-size="11">保存后下发配置任务到 Agent，先执行 <tspan class="mono" fill="#4C8878">nginx -t</tspan>，通过后 reload</text>
+  <text x="430" y="733" class="sans" fill="#71817C" font-size="11">应用配置。新网站默认启用，生效前状态显示为「生效中」。</text>
 
   <line x1="410" y1="766" x2="1030" y2="766" stroke="#E0E9E5"/>
   <rect x="856" y="782" width="74" height="40" rx="8" fill="#FFFFFF" stroke="#D2DED8"/><text x="893" y="807" text-anchor="middle" class="sans" fill="#38534C" font-size="13">取消</text>

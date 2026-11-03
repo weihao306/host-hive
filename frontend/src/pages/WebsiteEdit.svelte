@@ -34,6 +34,10 @@
   let formRewrites = $state<WebsiteRewrite[]>([{ from: "", to: "" }]);
   let formNote = $state("");
   let formEnabled = $state(true);
+  let formLogEnabled = $state(false);
+  let formLogPath = $state("");
+  // 用户手动编辑过日志路径后不再自动回填默认值。
+  let formLogPathCustomized = $state(false);
   let formError = $state("");
   let saving = $state(false);
 
@@ -57,6 +61,23 @@
     formTargetType === "unix" ? "/var/run/app.sock" : "http://127.0.0.1:3000",
   );
 
+  // 站点访问日志的默认位置：节点上报的 nginx 日志目录 + 域名.log。
+  const defaultLogPath = $derived.by(() => {
+    const dir = node?.nginx?.log_dir?.replace(/\/+$/, "");
+    const domain = website?.domain || "";
+    return dir && domain ? `${dir}/${domain}.log` : "";
+  });
+
+  // 节点尚未上报日志目录时，用占位符说明留空的默认行为。
+  const logPathPlaceholder = $derived(
+    defaultLogPath || "留空默认使用 Nginx 日志目录下的「域名.log」",
+  );
+
+  // 勾选记录日志且未自定义路径时自动填入默认日志文件。
+  $effect(() => {
+    if (formLogEnabled && !formLogPathCustomized) formLogPath = defaultLogPath;
+  });
+
   $effect(() => {
     document.title = website
       ? `编辑网站 · ${website.domain} · Host Hive`
@@ -73,6 +94,10 @@
         : [{ from: "", to: "" }];
     formNote = site.note;
     formEnabled = site.enabled;
+    formLogEnabled = site.log_enabled;
+    // 已有自定义路径时视为用户输入，不再自动覆盖为默认值。
+    formLogPath = site.log_path ?? "";
+    formLogPathCustomized = formLogPath !== "";
   }
 
   async function load() {
@@ -124,6 +149,9 @@
           .map((item) => ({ from: item.from.trim(), to: item.to.trim() }))
           .filter((item) => item.from || item.to),
         note: formNote,
+        log_enabled: formLogEnabled,
+        // 路径留空表示由节点在应用配置时解析「nginx 日志目录/域名.log」。
+        log_path: formLogEnabled ? formLogPath.trim() : "",
         enabled: formEnabled,
       });
       window.location.assign(websitesURL);
@@ -292,6 +320,30 @@
             placeholder="请输入备注"
             bind:value={formNote}
           />
+        </div>
+
+        <div class="form-row">
+          <span class="form-label">记录日志</span>
+          <div>
+            <label class="log-toggle">
+              <input type="checkbox" bind:checked={formLogEnabled} />
+              <span>为该站点单独记录访问日志</span>
+            </label>
+            {#if formLogEnabled}
+              <input
+                id="log-path"
+                name="log_path"
+                class="mono log-path"
+                placeholder={logPathPlaceholder}
+                value={formLogPath}
+                oninput={(event) => {
+                  formLogPath = event.currentTarget.value;
+                  formLogPathCustomized = true;
+                }}
+              />
+              <small>默认写入 nginx -V 日志目录下的「域名.log」，可自定义为其他绝对路径。</small>
+            {/if}
+          </div>
         </div>
 
         <div class="form-row">
@@ -533,6 +585,30 @@
 
   .form-row input.mono {
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  .log-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 9px;
+    color: #38534c;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .log-toggle input {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    padding: 0;
+    margin: 0;
+    accent-color: #173e37;
+    cursor: pointer;
+  }
+
+  .form-row input.log-path {
+    margin-top: 10px;
   }
 
   .form-row input:focus,
@@ -804,6 +880,10 @@
 
   :global(html[data-theme="dark"]) .form-row > label,
   :global(html[data-theme="dark"]) .form-row > .form-label {
+    color: #c7d5d0;
+  }
+
+  :global(html[data-theme="dark"]) .log-toggle {
     color: #c7d5d0;
   }
 

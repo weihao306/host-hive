@@ -329,6 +329,7 @@ func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
 		Running:        true,
 		Enabled:        true,
 		Version:        "1.26.2",
+		LogDir:         "/var/log/nginx",
 		InstallMethods: []string{types.NginxInstallMethodPackageManager},
 	}
 	if err := store.SaveNode(context.Background(), node); err != nil {
@@ -341,6 +342,19 @@ func TestSaveNodePersistsNginxStateAndInstallMethods(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Nginx, node.Nginx) {
 		t.Fatalf("Nginx = %#v, want %#v", got.Nginx, node.Nginx)
+	}
+
+	// 再次保存走冲突更新路径（心跳），日志目录应被覆盖。
+	node.Nginx.LogDir = "/srv/nginx/logs"
+	if err := store.SaveNode(context.Background(), node); err != nil {
+		t.Fatalf("save node again: %v", err)
+	}
+	got, err = store.GetNode(context.Background(), node.ID)
+	if err != nil {
+		t.Fatalf("get node: %v", err)
+	}
+	if !reflect.DeepEqual(got.Nginx, node.Nginx) {
+		t.Fatalf("Nginx after update = %#v, want %#v", got.Nginx, node.Nginx)
 	}
 }
 
@@ -398,6 +412,38 @@ func TestWebsiteCreateAndUpdateRoundTrip(t *testing.T) {
 	}
 	if len(websites) != 1 || !reflect.DeepEqual(websites[0], got) {
 		t.Fatalf("list websites = %#v, want %#v", websites, got)
+	}
+}
+
+// TestWebsiteLogFieldsRoundTrip 验证记录日志开关和日志文件路径随网站持久化，更新时可清空。
+func TestWebsiteLogFieldsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	website := testWebsite()
+	website.LogEnabled = true
+	website.LogPath = "/var/log/nginx/example.test.log"
+	if err := store.CreateWebsite(ctx, website); err != nil {
+		t.Fatalf("create website: %v", err)
+	}
+	got, err := store.GetWebsite(ctx, website.NodeID, website.ID)
+	if err != nil {
+		t.Fatalf("get website: %v", err)
+	}
+	if !got.LogEnabled || got.LogPath != website.LogPath {
+		t.Fatalf("stored log fields = %v %q, want true %q", got.LogEnabled, got.LogPath, website.LogPath)
+	}
+
+	website.LogEnabled = false
+	website.LogPath = ""
+	if err := store.UpdateWebsite(ctx, website); err != nil {
+		t.Fatalf("update website: %v", err)
+	}
+	got, err = store.GetWebsite(ctx, website.NodeID, website.ID)
+	if err != nil {
+		t.Fatalf("get website: %v", err)
+	}
+	if got.LogEnabled || got.LogPath != "" {
+		t.Fatalf("updated log fields = %v %q, want false and empty", got.LogEnabled, got.LogPath)
 	}
 }
 

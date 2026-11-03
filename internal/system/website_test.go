@@ -378,3 +378,162 @@ func TestDetectWebsiteConfigDirIgnoresServerContextIncludes(t *testing.T) {
 		t.Fatalf("expected include error, got %v", err)
 	}
 }
+
+func TestRenderWebsiteAccessLog(t *testing.T) {
+	site := testSite("a.test")
+	content, err := RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Contains(string(content), "access_log") {
+		t.Fatalf("disabled site should not render access_log: %q", content)
+	}
+
+	site.LogEnabled = true
+	site.LogPath = "/var/log/nginx/a.test.log"
+	content, err = RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render with log: %v", err)
+	}
+	if !strings.Contains(string(content), "    access_log /var/log/nginx/a.test.log;\n") {
+		t.Fatalf("config = %q", content)
+	}
+
+	// 启用记录日志但未解析路径时渲染报错，避免写出缺失 access_log 的配置。
+	site.LogPath = ""
+	if _, err := RenderWebsite(site); err == nil || !strings.Contains(err.Error(), "日志文件路径") {
+		t.Fatalf("render error = %v", err)
+	}
+
+	// 未启用记录日志时即使带有路径也不输出指令。
+	site.LogEnabled = false
+	site.LogPath = "/var/log/nginx/a.test.log"
+	content, err = RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render disabled: %v", err)
+	}
+	if strings.Contains(string(content), "access_log") {
+		t.Fatalf("config = %q", content)
+	}
+}
+
+func TestValidateWebsiteLogPath(t *testing.T) {
+	valid := []string{"", "/var/log/nginx/a.test.log", "/logs/app+web@1.log", "/a/b/c.log"}
+	for _, path := range valid {
+		site := testSite("a.test")
+		site.LogEnabled = true
+		site.LogPath = path
+		if err := ValidateWebsite(site); err != nil {
+			t.Errorf("ValidateWebsite(log_path=%q) = %v", path, err)
+		}
+	}
+	invalid := []string{
+		"var/log/nginx/a.test.log", // 相对路径
+		"/var/log/../a.test.log",   // 目录穿越
+		"/var/log/a b.log",         // 含空格
+		"/var/log/a;.log",          // 含指令分隔符
+		"/var/log/nginx/",          // 目录而非文件
+		"/var/log/$host.log",       // nginx 变量
+	}
+	for _, path := range invalid {
+		site := testSite("a.test")
+		site.LogEnabled = true
+		site.LogPath = path
+		err := ValidateWebsite(site)
+		if err == nil || err.Error() != "日志文件路径无效" {
+			t.Errorf("ValidateWebsite(log_path=%q) = %v, want 日志文件路径无效", path, err)
+		}
+	}
+
+	// 未启用记录日志时不校验路径（服务端保存前已清空）。
+	site := testSite("a.test")
+	site.LogPath = "relative.log"
+	if err := ValidateWebsite(site); err != nil {
+		t.Errorf("ValidateWebsite(disabled) = %v", err)
+	}
+}
+
+func TestParseNginxLogDir(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{"http-log-path 优先", "configure arguments: --prefix=/usr/share/nginx --http-log-path=/var/log/nginx/access.log --error-log-path=/var/log/nginx/error.log", "/var/log/nginx"},
+		{"回落 error-log-path", "configure arguments: --error-log-path=/var/log/nginx/error.log", "/var/log/nginx"},
+		{"跳过相对 http-log-path", "configure arguments: --http-log-path=logs/access.log --error-log-path=/var/log/nginx/error.log", "/var/log/nginx"},
+		{"回落 prefix/logs", "configure arguments: --prefix=/usr/share/nginx --conf-path=/etc/nginx/nginx.conf", "/usr/share/nginx/logs"},
+		{"无可用参数", "nginx version: nginx/1.26.2", ""},
+	}
+	for _, tt := range tests {
+		if got := parseNginxLogDir(tt.output); got != tt.want {
+			t.Errorf("%s: parseNginxLogDir() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestApplyResolvesDefaultWebsiteLogPath(t *testing.T) {
+	dir := t.TempDir()
+	logRoot := filepath.Join(t.TempDir(), "logs")
+	m := WebsiteManager{ConfigDir: dir, Runner: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) == 1 && args[0] == "-V" {
+			return []byte("nginx version: nginx/1.26.2\nconfigure arguments: --prefix=/usr/share/nginx --http-log-path=" + logRoot + "/access.log"), nil
+		}
+		return nil, nil
+	}}
+	site := testSite("a.test")
+	site.LogEnabled = true
+	if err := m.Apply(context.Background(), []types.Website{site}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "host-hive-a.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "access_log " + filepath.Join(logRoot, "a.test.log") + ";"
+	if !strings.Contains(string(content), want) {
+		t.Fatalf("config = %q, want it to contain %q", content, want)
+	}
+	// nginx -t 前应先创建日志目录，避免校验因目录不存在失败。
+	if info, err := os.Stat(logRoot); err != nil || !info.IsDir() {
+		t.Fatalf("log dir %s not created: %v", logRoot, err)
+	}
+
+	// nginx -V 中没有日志路径参数时应用配置报错，且不写出配置文件。
+	empty := t.TempDir()
+	noLog := WebsiteManager{ConfigDir: empty, Runner: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if len(args) == 1 && args[0] == "-V" {
+			return []byte("nginx version: nginx/1.26.2"), nil
+		}
+		return nil, nil
+	}}
+	err = noLog.Apply(context.Background(), []types.Website{site})
+	if err == nil || !strings.Contains(err.Error(), "无法确定日志目录") {
+		t.Fatalf("apply error = %v", err)
+	}
+	if names := readDirNames(t, empty); len(names) != 0 {
+		t.Fatalf("config files after failure = %v", names)
+	}
+}
+
+func TestApplyCreatesCustomLogDir(t *testing.T) {
+	dir := t.TempDir()
+	logDir := filepath.Join(t.TempDir(), "custom-logs")
+	m := WebsiteManager{ConfigDir: dir, Runner: okRunner}
+	site := testSite("a.test")
+	site.LogEnabled = true
+	site.LogPath = filepath.Join(logDir, "a.test.log")
+	if err := m.Apply(context.Background(), []types.Website{site}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if info, err := os.Stat(logDir); err != nil || !info.IsDir() {
+		t.Fatalf("custom log dir %s not created: %v", logDir, err)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "host-hive-a.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "access_log "+site.LogPath+";") {
+		t.Fatalf("config = %q", content)
+	}
+}

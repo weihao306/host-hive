@@ -89,11 +89,13 @@ func detectNginx() types.Nginx {
 	result.Installed = true
 	result.Running = nginxServiceActive()
 	result.Enabled = nginxServiceEnabled()
-	output, err := exec.Command(path, "-v").CombinedOutput()
+	// -V 输出构建参数，可同时解析版本号和访问日志目录。
+	output, err := exec.Command(path, "-V").CombinedOutput()
 	if err == nil {
 		if match := nginxVersionPattern.FindStringSubmatch(string(output)); len(match) == 2 {
 			result.Version = match[1]
 		}
+		result.LogDir = parseNginxLogDir(string(output))
 	}
 	return result
 }

@@ -22,11 +22,15 @@ import (
 
 var websiteDomainPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 var websitePathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`)
+var websiteLogPathPattern = regexp.MustCompile(`^/([A-Za-z0-9._+@:-]+/?)+$`)
 
 // websiteTemplate 为每个启用站点生成一个 server 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`server {
     listen 80;
     server_name {{.Domain}};
+    {{- if .AccessLog}}
+    access_log {{.AccessLog}};
+    {{- end}}
 
     location / {
         proxy_set_header Host {{.ProxyHost}};
@@ -88,16 +92,40 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 			return err
 		}
 	}
+	// 启用记录日志但未指定路径的站点使用默认位置：nginx -V 解析出的日志目录 + 域名.log。
+	logDir := ""
+	for _, website := range websites {
+		if website.Enabled && website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
+			logDir, err = m.WebsiteLogDir(ctx)
+			if err != nil {
+				return err
+			}
+			break
+		}
+	}
 	desired := map[string][]byte{}
+	logDirs := map[string]bool{}
 	for _, website := range websites {
 		if !website.Enabled {
 			continue
+		}
+		if website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
+			website.LogPath = filepath.Join(logDir, website.Domain+".log")
+		}
+		if website.LogEnabled && website.LogPath != "" {
+			logDirs[filepath.Dir(website.LogPath)] = true
 		}
 		content, err := RenderWebsite(website)
 		if err != nil {
 			return err
 		}
 		desired[WebsiteConfigName(website.Domain)] = content
+	}
+	// 日志目录不存在时 nginx -t 打不开日志文件会失败，先确保目录存在。
+	for logDir := range logDirs {
+		if err := os.MkdirAll(logDir, 0o750); err != nil {
+			return fmt.Errorf("create log directory: %w", err)
+		}
 	}
 	// 快照当前由 Host Hive 管理的文件，失败时整体恢复。
 	snapshot, err := m.snapshotManaged(dir)
@@ -165,6 +193,38 @@ func (m WebsiteManager) detectWebsiteConfigDir(ctx context.Context) (string, err
 		}
 	}
 	return dirs[0], nil
+}
+
+var (
+	nginxHTTPLogPathPattern  = regexp.MustCompile(`--http-log-path=(\S+)`)
+	nginxErrorLogPathPattern = regexp.MustCompile(`--error-log-path=(\S+)`)
+)
+
+// WebsiteLogDir 返回该节点 Nginx 的访问日志目录，从 nginx -V 构建参数解析。
+func (m WebsiteManager) WebsiteLogDir(ctx context.Context) (string, error) {
+	output, err := m.run(ctx, "-V")
+	if err != nil {
+		return "", fmt.Errorf("read nginx build configuration: %w", err)
+	}
+	dir := parseNginxLogDir(string(output))
+	if dir == "" {
+		return "", errors.New("nginx -V 输出中未找到 --http-log-path 或 --error-log-path，无法确定日志目录")
+	}
+	return dir, nil
+}
+
+// parseNginxLogDir 从 nginx -V 输出解析访问日志目录：优先 --http-log-path 所在目录，
+// 其次 --error-log-path 所在目录，最后回落到 --prefix/logs；均不可用时返回空字符串。
+func parseNginxLogDir(output string) string {
+	for _, pattern := range []*regexp.Regexp{nginxHTTPLogPathPattern, nginxErrorLogPathPattern} {
+		if match := pattern.FindStringSubmatch(output); len(match) == 2 && filepath.IsAbs(match[1]) {
+			return filepath.Dir(match[1])
+		}
+	}
+	if match := nginxPrefixPattern.FindStringSubmatch(output); len(match) == 2 && filepath.IsAbs(match[1]) {
+		return filepath.Join(match[1], "logs")
+	}
+	return ""
 }
 
 func parseNginxBuildConfig(output string) (confPath, prefix string) {
@@ -448,22 +508,38 @@ func ValidateWebsite(website types.Website) error {
 			return errors.New("URL Rewrite 路径无效")
 		}
 	}
+	// 启用记录日志时允许留空（应用配置时解析默认位置），自定义路径必须是绝对路径。
+	if website.LogEnabled && website.LogPath != "" {
+		if !filepath.IsAbs(website.LogPath) || len(website.LogPath) > 1024 ||
+			!websiteLogPathPattern.MatchString(website.LogPath) ||
+			strings.Contains(website.LogPath, "..") || strings.HasSuffix(website.LogPath, "/") {
+			return errors.New("日志文件路径无效")
+		}
+	}
 	return nil
 }
 
 // RenderWebsite 渲染单个站点的 server 块；UNIX Socket 目标会转换为 http://unix:... 形式。
+// 启用记录日志且未解析日志路径（LogPath 为空）时返回错误；Apply 会先解析默认位置再调用。
 func RenderWebsite(website types.Website) ([]byte, error) {
 	var output bytes.Buffer
 	proxyPass := website.Target
 	if website.TargetType == types.WebsiteTargetUNIX {
 		proxyPass = "http://unix:" + website.Target + ":"
 	}
+	accessLog := website.LogPath
+	if !website.LogEnabled {
+		accessLog = ""
+	} else if strings.TrimSpace(accessLog) == "" {
+		return nil, errors.New("启用记录日志时必须先解析日志文件路径")
+	}
 	data := struct {
 		Domain    string
 		ProxyHost string
 		ProxyPass string
 		Rewrites  []types.WebsiteRewrite
-	}{website.Domain, website.ProxyHost, proxyPass, website.Rewrites}
+		AccessLog string
+	}{website.Domain, website.ProxyHost, proxyPass, website.Rewrites, accessLog}
 	if err := websiteTemplate.Execute(&output, data); err != nil {
 		return nil, fmt.Errorf("render nginx config: %w", err)
 	}

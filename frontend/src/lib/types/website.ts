@@ -23,6 +23,10 @@ export interface Website {
   proxy_host: string;
   rewrites: WebsiteRewrite[];
   note: string;
+  // 站点访问日志：log_path 为空且 log_enabled 为 true 时，
+  // 由节点在应用配置时解析为「nginx -V 日志目录/域名.log」。
+  log_enabled: boolean;
+  log_path?: string;
   enabled: boolean;
   state: string;
   error?: string;
@@ -40,5 +44,7 @@ export interface WebsiteInput {
   proxy_host: string;
   rewrites: WebsiteRewrite[];
   note: string;
+  log_enabled?: boolean;
+  log_path?: string;
   enabled?: boolean;
 }

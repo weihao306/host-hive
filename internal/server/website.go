@@ -208,9 +208,14 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 	if input.Enabled != nil {
 		enabled = *input.Enabled
 	}
+	logPath := strings.TrimSpace(input.LogPath)
+	if !input.LogEnabled {
+		logPath = ""
+	}
 	return types.Website{ID: "site_" + hex.EncodeToString(randomID[:]), NodeID: nodeID,
 		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
+		LogEnabled: input.LogEnabled, LogPath: logPath,
 		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
 		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
 		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}

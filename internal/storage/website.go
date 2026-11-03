@@ -23,6 +23,8 @@ type Website struct {
 	ProxyHost  string                 `gorm:"column:proxy_host;size:255;not null"`
 	Rewrites   []types.WebsiteRewrite `gorm:"serializer:json;type:text;not null"`
 	Note       string                 `gorm:"size:1000;not null"`
+	LogEnabled bool                   `gorm:"column:log_enabled;not null;default:false"`
+	LogPath    string                 `gorm:"column:log_path;size:1024;not null;default:''"`
 	Enabled    bool                   `gorm:"not null;default:false"`
 	State      string                 `gorm:"size:16;not null"`
 	Error      string                 `gorm:"size:2000;not null"`
@@ -65,6 +67,7 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		State: website.State, Error: website.Error, ReachabilityStatus: types.WebsiteReachUnknown,
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -79,6 +82,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		State: website.State, Error: website.Error,
 		// 代理目标可能已变更，旧的探测结果不再适用，统一重置为未探测。
 		ReachabilityStatus: types.WebsiteReachUnknown,
@@ -88,7 +92,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
 	result := s.db.WithContext(ctx).Model(&Website{}).
 		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
-		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error",
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "state", "error",
 			"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 		Updates(record)
 	if result.Error != nil {
@@ -127,6 +131,7 @@ func (w Website) toType() types.Website {
 	}
 	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, TargetType: w.TargetType,
 		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites), Note: w.Note,
+		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
 		Enabled: w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
 }
 
@@ -191,6 +196,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 			ID: website.ID, NodeID: nodeID, Domain: website.Domain,
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+			LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 			State: types.WebsiteStatePending, Error: "",
 			// 代理目标可能已变更，旧的探测结果不再适用，等 Agent 下一轮探测重新填充。
 			ReachabilityStatus: types.WebsiteReachUnknown,
@@ -198,7 +204,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "enabled", "state", "error",
+			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "state", "error",
 				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
@@ -266,6 +272,7 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 		ID: website.ID, NodeID: nodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		State: types.WebsiteStatePending, Error: "", ReachabilityStatus: types.WebsiteReachUnknown,
 		CreatedAt: now, UpdatedAt: now,
 	}

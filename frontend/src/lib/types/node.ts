@@ -17,6 +17,8 @@ export interface Nginx {
   running: boolean;
   enabled: boolean;
   version?: string;
+  // 从 nginx -V 构建参数解析出的访问日志目录，未安装或无法解析时缺省。
+  log_dir?: string;
   install_methods: string[];
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -397,5 +398,110 @@ func TestLocalWebsiteCreateStillAppliesDirectly(t *testing.T) {
 	if tasks[0].Status != "failed" || !strings.Contains(tasks[0].Error, "nginx -t failed") ||
 		tasks[0].Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "broken.test") {
 		t.Fatalf("local failed task = %#v", tasks[0])
+	}
+}
+
+// TestAgentWebsiteCreateWithLogFields 验证记录日志字段随网站保存并进入 website.apply 载荷。
+func TestAgentWebsiteCreateWithLogFields(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := enrollWebsiteAgent(t, router, true)
+
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","log_enabled":true,"log_path":"/var/log/nginx/edge.test.log"}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if !website.LogEnabled || website.LogPath != "/var/log/nginx/edge.test.log" {
+		t.Fatalf("created website = %#v", website)
+	}
+
+	task, err := s.store.ClaimAgentTask(t.Context(), nodeID)
+	if err != nil || task == nil {
+		t.Fatalf("claim task = %#v err=%v", task, err)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(task.Payload), &payload); err != nil || len(payload) != 1 {
+		t.Fatalf("payload = %q err=%v", task.Payload, err)
+	}
+	if !payload[0].LogEnabled || payload[0].LogPath != "/var/log/nginx/edge.test.log" {
+		t.Fatalf("payload website = %#v", payload[0])
+	}
+	if err := s.store.UpdateAgentTask(t.Context(), nodeID, task.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// 未勾选记录日志时忽略并清空 log_path。
+	create = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"quiet.test","target_type":"url","target":"http://127.0.0.1:3000","log_enabled":false,"log_path":"/var/log/nginx/quiet.test.log"}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	website = types.Website{}
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if website.LogEnabled || website.LogPath != "" {
+		t.Fatalf("created website = %#v", website)
+	}
+
+	// 相对日志路径返回 400。
+	create = consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"bad.test","target_type":"url","target":"http://127.0.0.1:3000","log_enabled":true,"log_path":"logs/bad.test.log"}`)
+	if create.Code != http.StatusBadRequest {
+		t.Fatalf("relative log path status=%d body=%s", create.Code, create.Body)
+	}
+}
+
+// TestLocalWebsiteCreateResolvesDefaultLogPath 验证本机节点留空日志路径时按 nginx -V 解析默认日志文件。
+func TestLocalWebsiteCreateResolvesDefaultLogPath(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	confDir := filepath.Join(t.TempDir(), "conf.d")
+	logRoot := filepath.Join(t.TempDir(), "logs")
+	s.websites = system.WebsiteManager{
+		ConfigDir: confDir,
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if len(args) == 1 && args[0] == "-V" {
+				return []byte("nginx version: nginx/1.26.2\nconfigure arguments: --http-log-path=" + logRoot + "/access.log"), nil
+			}
+			return nil, nil
+		},
+	}
+	node := types.Node{
+		ID: localNodeID, Name: "local", Hostname: "local-host",
+		ConnectionType: "local", Status: "online", OS: "Linux", Arch: "amd64",
+		Capabilities: []string{"metrics"},
+		Nginx:        types.Nginx{Installed: true, Running: true, Enabled: true, InstallMethods: []string{}},
+	}
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+
+	response := consoleRequest(t, router, http.MethodPost, "/api/nodes/local/websites",
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000","log_enabled":true}`)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", response.Code, response.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	// log_path 留空表示使用默认位置，由节点在应用配置时解析，数据库保留空值。
+	if !website.LogEnabled || website.LogPath != "" {
+		t.Fatalf("website = %#v", website)
+	}
+	content, err := os.ReadFile(filepath.Join(confDir, "host-hive-local.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "access_log " + filepath.Join(logRoot, "local.test.log") + ";"
+	if !strings.Contains(string(content), want) {
+		t.Fatalf("config = %q, want it to contain %q", content, want)
 	}
 }

@@ -20,10 +20,13 @@ type Node struct {
 
 // Nginx describes Nginx availability on a node.
 type Nginx struct {
-	Installed      bool     `json:"installed"`
-	Running        bool     `json:"running"`
-	Enabled        bool     `json:"enabled"`
-	Version        string   `json:"version,omitempty"`
+	Installed bool   `json:"installed"`
+	Running   bool   `json:"running"`
+	Enabled   bool   `json:"enabled"`
+	Version   string `json:"version,omitempty"`
+	// LogDir 是从 nginx -V 构建参数解析出的访问日志目录
+	//（--http-log-path/--error-log-path 所在目录），未安装或无法解析时为空。
+	LogDir         string   `json:"log_dir,omitempty"`
 	InstallMethods []string `json:"install_methods"`
 }
 
