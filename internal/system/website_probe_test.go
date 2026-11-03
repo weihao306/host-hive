@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,5 +158,29 @@ func TestProbeWebsiteContextDeadline(t *testing.T) {
 		Target: "http://127.0.0.1:1"})
 	if report.Status != types.WebsiteReachUnreachable || report.Error == "" {
 		t.Fatalf("cancelled report = %#v", report)
+	}
+}
+
+// TestProbeWebsiteUsesCustomConfigTarget 确认使用自定义配置的站点探测配置中的 proxy_pass，
+// 而不是网站记录里已经不再写入 Nginx 的旧地址；地址含 nginx 变量时记为未检测。
+func TestProbeWebsiteUsesCustomConfigTarget(t *testing.T) {
+	listener := startTestListener(t)
+	report := ProbeWebsite(t.Context(), types.Website{ID: "site_h", TargetType: types.WebsiteTargetURL,
+		Target: "http://127.0.0.1:1", CustomConfig: "proxy_pass http://" + listener.Addr().String() + ";\n"})
+	if report.Status != types.WebsiteReachOK || report.Error != "" {
+		t.Fatalf("custom config report = %#v", report)
+	}
+
+	dynamic := ProbeWebsite(t.Context(), types.Website{ID: "site_i", TargetType: types.WebsiteTargetURL,
+		Target: "http://127.0.0.1:1", CustomConfig: "proxy_pass http://$backend;\n"})
+	if dynamic.Status != types.WebsiteReachUnknown || !strings.Contains(dynamic.Error, "nginx 变量") {
+		t.Fatalf("dynamic target report = %#v", dynamic)
+	}
+
+	// 自定义配置中没有 proxy_pass 时仍按网站记录的目标探测。
+	fallback := ProbeWebsite(t.Context(), types.Website{ID: "site_j", TargetType: types.WebsiteTargetURL,
+		Target: "http://" + listener.Addr().String(), CustomConfig: "server {\n    return 404;\n}\n"})
+	if fallback.Status != types.WebsiteReachOK {
+		t.Fatalf("fallback report = %#v", fallback)
 	}
 }

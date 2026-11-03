@@ -130,6 +130,16 @@
     formTargetType === "unix" ? "/var/run/app.sock" : "http://127.0.0.1:3000",
   );
 
+  // 使用自定义配置且配置里的 proxy_pass 与网站记录不同时，在代理目标下提示实际生效的地址，
+  // 避免误以为修改此表单就能改变生效地址。
+  const effectiveTargetNote = $derived.by(() => {
+    const effective = website?.effective_target ?? "";
+    if (!website?.custom_config || !effective || effective === website.target) {
+      return "";
+    }
+    return `当前生效：${effective}（取自「配置文件」分区）`;
+  });
+
   // 站点访问日志的默认位置：节点上报的 nginx 日志目录 + 域名.log。
   const defaultLogPath = $derived.by(() => {
     const dir = node?.nginx?.log_dir?.replace(/\/+$/, "");
@@ -307,6 +317,9 @@
         website.state = view.state;
         website.error = view.error;
         website.custom_config = view.custom ? view.content : "";
+        // 转发地址随配置内容变化，同步基础配置分区提示中的生效地址。
+        website.effective_target_type = view.effective_target_type;
+        website.effective_target = view.effective_target;
       }
     } catch (error) {
       configError =
@@ -575,6 +588,9 @@
               <small
                 >支持 HTTP/HTTPS URL 或 UNIX Socket；切换类型后填写对应目标。</small
               >
+              {#if effectiveTargetNote}
+                <small class="target-effective">{effectiveTargetNote}</small>
+              {/if}
             </div>
           </div>
 
@@ -1064,6 +1080,11 @@
     margin-top: 6px;
     color: #71817c;
     font-size: 10px;
+  }
+
+  /* 实际生效的转发地址来自配置文件，用与信息提示一致的颜色区分于表单说明。 */
+  .form-row small.target-effective {
+    color: #47879a;
   }
 
   .domain-field {
@@ -1593,6 +1614,10 @@
   :global(html[data-theme="dark"]) .form-row small,
   :global(html[data-theme="dark"]) .apply-note .apply-note-sub {
     color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .form-row small.target-effective {
+    color: #86c6da;
   }
 
   :global(html[data-theme="dark"]) .domain-field {

@@ -48,6 +48,13 @@ func ProbeWebsites(ctx context.Context, websites []types.Website) []types.Websit
 // 只建立并立即关闭连接，不发送任何应用层请求，因此不关心具体服务。
 func ProbeWebsite(ctx context.Context, website types.Website) types.WebsiteReachabilityReport {
 	report := types.WebsiteReachabilityReport{ID: website.ID}
+	// 使用自定义配置的站点按配置中实际生效的 proxy_pass 探测，避免探测已经不再使用的旧地址。
+	website.TargetType, website.Target = EffectiveWebsiteTarget(website)
+	if strings.Contains(website.Target, "$") {
+		// 地址含 nginx 变量时无法确定实际目标，记为未检测而不是不可用。
+		report.Status, report.Error = types.WebsiteReachUnknown, "代理目标包含 nginx 变量，无法探测"
+		return report
+	}
 	network, address, err := websiteProbeAddress(website)
 	if err != nil {
 		report.Status, report.Error = types.WebsiteReachUnreachable, err.Error()

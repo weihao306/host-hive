@@ -262,7 +262,7 @@
       return (
         matchesFilter &&
         (!query ||
-          `${item.domain} ${item.target}`.toLowerCase().includes(query))
+          `${item.domain} ${targetOf(item)}`.toLowerCase().includes(query))
       );
     });
   });
@@ -276,6 +276,16 @@
     unreachable: "不可用",
     unknown: "未检测",
   };
+
+  // 列表展示实际生效的转发地址：使用自定义配置的站点取自配置文件中的 proxy_pass，
+  // 与连通性探测的目标保持一致；基础配置表单里的 target 此时不再写入 Nginx。
+  function targetOf(website: Website): string {
+    return website.effective_target || website.target;
+  }
+
+  function targetTypeOf(website: Website): string {
+    return website.effective_target_type || website.target_type;
+  }
 
   function reachStatus(website: Website): ReachStatus {
     const status = website.reachability?.status;
@@ -292,7 +302,7 @@
 
   function reachDetail(website: Website): string {
     const parts = [
-      website.target_type === "unix" ? "UNIX Socket" : "HTTP",
+      targetTypeOf(website) === "unix" ? "UNIX Socket" : "HTTP",
       "上游服务",
     ];
     if (reachStatus(website) === "ok") {
@@ -918,7 +928,14 @@
               </div>
               <div class="website-target">
                 <span class="target-head">
-                  <strong>{website.target}</strong>
+                  <strong>{targetOf(website)}</strong>
+                  {#if website.custom_config}
+                    <span
+                      class="target-source"
+                      title="该站点使用自定义配置文件，转发地址取自配置文件中的 proxy_pass"
+                      >配置文件</span
+                    >
+                  {/if}
                   <span
                     class="reach-badge"
                     class:ok={reachStatus(website) === "ok"}
@@ -1676,6 +1693,16 @@
     flex: none;
     padding: 3px 8px;
     border-radius: 9px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .target-source {
+    flex: none;
+    padding: 3px 8px;
+    border-radius: 9px;
+    background: #eaf4f8;
+    color: #47879a;
     font-size: 10px;
     font-weight: 600;
   }

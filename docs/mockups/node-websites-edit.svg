@@ -70,6 +70,9 @@
   <rect x="650" y="388" width="454" height="42" rx="7" fill="#FAFCFA" stroke="#D2DED8"/>
   <text x="664" y="414" class="sans text" font-size="12">http://127.0.0.1:3000</text>
   <text x="500" y="448" class="sans muted" font-size="10">支持 HTTP/HTTPS URL 或 UNIX Socket；切换类型后填写对应目标。</text>
+  <!-- 站点使用自定义配置且其中的 proxy_pass 与网站记录不同（见 node-websites-edit-config.svg）：
+       提示实际生效的转发地址；此表单的目标在「配置文件」分区恢复自动生成前不写入 Nginx -->
+  <text x="500" y="464" class="sans" fill="#47879A" font-size="10">当前生效：http://127.0.0.1:4000（取自「配置文件」分区）</text>
 
   <text x="316" y="500" class="sans" fill="#38534C" font-size="13" font-weight="600">发送主机</text>
   <rect x="500" y="474" width="604" height="42" rx="7" fill="#FAFCFA" stroke="#D2DED8"/>

@@ -197,3 +197,100 @@ func TestPreviewWebsite(t *testing.T) {
 		t.Fatal("PreviewWebsite without log dir error = nil")
 	}
 }
+
+// TestParseProxyTarget 校验从自定义配置内容中解析实际生效的转发地址。
+func TestParseProxyTarget(t *testing.T) {
+	tests := []struct {
+		name       string
+		content    string
+		targetType string
+		target     string
+		ok         bool
+	}{
+		{
+			name:       "url target",
+			content:    "server {\n    location / {\n        proxy_pass http://127.0.0.1:4000;\n    }\n}\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{
+			name:       "first proxy_pass wins",
+			content:    "location /a { proxy_pass http://127.0.0.1:4000; }\nlocation /b { proxy_pass http://127.0.0.1:5000; }\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{
+			name:       "target keeps path",
+			content:    "proxy_pass https://internal-api:8443/v1/;\n",
+			targetType: types.WebsiteTargetURL, target: "https://internal-api:8443/v1/", ok: true,
+		},
+		{
+			name:       "unix socket",
+			content:    "proxy_pass http://unix:/run/app.sock:;\n",
+			targetType: types.WebsiteTargetUNIX, target: "/run/app.sock", ok: true,
+		},
+		{
+			name:       "unix socket with uri",
+			content:    "proxy_pass http://unix:/run/app.sock:/api;\n",
+			targetType: types.WebsiteTargetUNIX, target: "/run/app.sock", ok: true,
+		},
+		{
+			name:       "commented directive ignored",
+			content:    "# proxy_pass http://127.0.0.1:3000;\n    proxy_pass http://127.0.0.1:4000;\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{
+			name:       "inline comment ignored",
+			content:    "proxy_pass http://127.0.0.1:4000; # 旧地址 proxy_pass http://127.0.0.1:3000;\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{
+			name:       "hash inside quotes is not a comment",
+			content:    "proxy_pass http://127.0.0.1:4000; # add_header X-Tag \"a#b\";\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{
+			name:       "nginx variable kept as-is",
+			content:    "proxy_pass http://$backend;\n",
+			targetType: types.WebsiteTargetURL, target: "http://$backend", ok: true,
+		},
+		{
+			name:       "empty value skipped",
+			content:    "proxy_pass ;\nproxy_pass http://127.0.0.1:4000;\n",
+			targetType: types.WebsiteTargetURL, target: "http://127.0.0.1:4000", ok: true,
+		},
+		{name: "no proxy_pass", content: "server {\n    listen 8080;\n    return 404;\n}\n"},
+		{name: "empty content", content: ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			targetType, target, ok := ParseProxyTarget(test.content)
+			if ok != test.ok || targetType != test.targetType || target != test.target {
+				t.Fatalf("ParseProxyTarget(%q) = %q, %q, %v; want %q, %q, %v",
+					test.content, targetType, target, ok, test.targetType, test.target, test.ok)
+			}
+		})
+	}
+}
+
+// TestEffectiveWebsiteTarget 确认自定义配置中的 proxy_pass 优先于网站记录的目标，
+// 解析不出 proxy_pass 时回落到网站记录。
+func TestEffectiveWebsiteTarget(t *testing.T) {
+	website := testSite("app.test")
+	if targetType, target := EffectiveWebsiteTarget(website); targetType != types.WebsiteTargetURL || target != "http://127.0.0.1:3000" {
+		t.Fatalf("EffectiveWebsiteTarget(record) = %q, %q", targetType, target)
+	}
+
+	website.CustomConfig = "server {\n    location / {\n        proxy_pass http://unix:/run/app.sock:;\n    }\n}\n"
+	decorated := EffectiveWebsite(website)
+	if decorated.EffectiveTargetType != types.WebsiteTargetUNIX || decorated.EffectiveTarget != "/run/app.sock" {
+		t.Fatalf("EffectiveWebsite(custom) = %#v", decorated)
+	}
+	// 网站记录中的目标不被解析结果覆盖，前端仍能展示原始字段。
+	if decorated.TargetType != types.WebsiteTargetURL || decorated.Target != "http://127.0.0.1:3000" {
+		t.Fatalf("EffectiveWebsite overwrote record target = %#v", decorated)
+	}
+
+	website.CustomConfig = "server {\n    listen 8080;\n    return 404;\n}\n"
+	if targetType, target := EffectiveWebsiteTarget(website); targetType != types.WebsiteTargetURL || target != "http://127.0.0.1:3000" {
+		t.Fatalf("EffectiveWebsiteTarget(no proxy_pass) = %q, %q", targetType, target)
+	}
+}

@@ -30,6 +30,10 @@ export interface Website {
   // 站点的自定义 Nginx 配置内容；非空表示该站点由「配置文件」分区直接管理，
   // 基础配置表单的字段不再写入 Nginx。
   custom_config?: string;
+  // 实际生效的转发地址：使用自定义配置时为从配置中解析出的 proxy_pass，
+  // 否则与 target_type/target 相同；由服务端在返回网站时填充，网站列表与连通性探测以此为准。
+  effective_target_type?: string;
+  effective_target?: string;
   enabled: boolean;
   state: string;
   error?: string;
@@ -61,6 +65,9 @@ export interface WebsiteConfig {
   custom: boolean;
   source: string;
   state: string;
+  // 保存后实际生效的转发地址：自定义配置解析出的 proxy_pass，或网站记录中的 target。
+  effective_target_type?: string;
+  effective_target?: string;
   error?: string;
   updated_at: string;
   // 远程节点保存后由服务端返回受理的 Agent 任务 ID。

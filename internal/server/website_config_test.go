@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -430,4 +431,139 @@ func jsonString(value string) string {
 		panic(err)
 	}
 	return string(encoded)
+}
+
+// startWebsiteListener 返回一个接受并立即关闭连接的 TCP 监听器，供连通性探测测试使用。
+func startWebsiteListener(t *testing.T) *net.TCPListener {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	return listener.(*net.TCPListener)
+}
+
+// TestWebsiteListShowsConfigFileTarget 验证修改配置文件里的转发地址后，网站列表展示配置中的
+// 地址并按该地址探测连通性，网站记录中的 target 保持不变。
+func TestWebsiteListShowsConfigFileTarget(t *testing.T) {
+	_, router, _, websiteID := newWebsiteConfigSetup(t, okNginxRunner)
+	// 先把网站记录的目标改成必然连接失败的地址：探测成功即说明用的是配置文件里的地址。
+	update := consoleRequest(t, router, http.MethodPut, "/api/nodes/local/websites/"+websiteID,
+		`{"domain":"app.test","target_type":"url","target":"http://127.0.0.1:1","log_enabled":false,"enabled":true}`)
+	if update.Code != http.StatusOK {
+		t.Fatalf("update status=%d body=%s", update.Code, update.Body)
+	}
+	listener := startWebsiteListener(t)
+	upstream := "http://" + listener.Addr().String()
+	content := "server {\n    listen 8080;\n    location / {\n        proxy_pass " + upstream + ";\n    }\n}\n"
+
+	response := consoleRequest(t, router, http.MethodPut, "/api/nodes/local/websites/"+websiteID+"/config",
+		`{"content":`+jsonString(content)+`}`)
+	if response.Code != http.StatusOK {
+		t.Fatalf("save config status=%d body=%s", response.Code, response.Body)
+	}
+	// 保存响应直接带回实际生效的转发地址，页面无需重新拉取网站详情。
+	if saved := decodeWebsiteConfig(t, response.Body.Bytes()); saved.EffectiveTarget != upstream ||
+		saved.EffectiveTargetType != types.WebsiteTargetURL {
+		t.Fatalf("saved config view = %#v", saved)
+	}
+
+	list := consoleRequest(t, router, http.MethodGet, "/api/nodes/local/websites", "")
+	var websites []types.Website
+	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 1 {
+		t.Fatalf("list = %s err=%v", list.Body, err)
+	}
+	listed := websites[0]
+	if listed.EffectiveTarget != upstream || listed.EffectiveTargetType != types.WebsiteTargetURL {
+		t.Fatalf("listed effective target = %#v", listed)
+	}
+	if listed.Target != "http://127.0.0.1:1" {
+		t.Fatalf("listed record target changed = %#v", listed)
+	}
+	// 保存配置文件后立即探测的是配置中的地址，因此结果为可用。
+	if listed.Reachability.Status != types.WebsiteReachOK {
+		t.Fatalf("listed reachability = %#v", listed.Reachability)
+	}
+
+	detail := consoleRequest(t, router, http.MethodGet, "/api/nodes/local/websites/"+websiteID, "")
+	var website types.Website
+	if err := json.Unmarshal(detail.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if website.EffectiveTarget != upstream || website.Target != "http://127.0.0.1:1" {
+		t.Fatalf("detail = %#v", website)
+	}
+
+	// 恢复自动生成后，生效地址回到网站记录中的目标。
+	if response = consoleRequest(t, router, http.MethodPut, "/api/nodes/local/websites/"+websiteID+"/config", `{"content":""}`); response.Code != http.StatusOK {
+		t.Fatalf("reset config status=%d body=%s", response.Code, response.Body)
+	}
+	list = consoleRequest(t, router, http.MethodGet, "/api/nodes/local/websites", "")
+	websites = nil
+	if err := json.Unmarshal(list.Body.Bytes(), &websites); err != nil || len(websites) != 1 {
+		t.Fatalf("list after reset = %s err=%v", list.Body, err)
+	}
+	if websites[0].EffectiveTarget != "http://127.0.0.1:1" || websites[0].CustomConfig != "" {
+		t.Fatalf("website after reset = %#v", websites[0])
+	}
+}
+
+// TestAgentWebsiteTargetsUseConfigFileTarget 验证 Agent 节点保存配置文件后，下发给 Agent 的
+// 探测目标和控制台列表都使用配置中的转发地址。
+func TestAgentWebsiteTargetsUseConfigFileTarget(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, credential := enrollWebsiteAgent(t, router, true)
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://10.0.0.8:8080"}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+
+	response := consoleRequest(t, router, http.MethodPut, "/api/nodes/"+nodeID+"/websites/"+website.ID+"/config",
+		`{"content":"server {\n    location / {\n        proxy_pass http://unix:/run/edge.sock:;\n    }\n}\n"}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("save config status=%d body=%s", response.Code, response.Body)
+	}
+	agentSaved := decodeWebsiteConfig(t, response.Body.Bytes())
+	if agentSaved.EffectiveTargetType != types.WebsiteTargetUNIX || agentSaved.EffectiveTarget != "/run/edge.sock" {
+		t.Fatalf("saved agent config = %#v", agentSaved)
+	}
+
+	list := agentRequest(t, router, http.MethodGet, "/api/agent/websites", credential, "")
+	var targets struct {
+		Websites []agentWebsiteTarget `json:"websites"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &targets); err != nil || len(targets.Websites) != 1 {
+		t.Fatalf("targets = %s err=%v", list.Body, err)
+	}
+	if targets.Websites[0].TargetType != types.WebsiteTargetUNIX || targets.Websites[0].Target != "/run/edge.sock" {
+		t.Fatalf("agent target = %#v", targets.Websites[0])
+	}
+
+	console := consoleRequest(t, router, http.MethodGet, "/api/nodes/"+nodeID+"/websites", "")
+	var websites []types.Website
+	if err := json.Unmarshal(console.Body.Bytes(), &websites); err != nil || len(websites) != 1 {
+		t.Fatalf("console list = %s err=%v", console.Body, err)
+	}
+	if websites[0].EffectiveTargetType != types.WebsiteTargetUNIX || websites[0].EffectiveTarget != "/run/edge.sock" ||
+		websites[0].Target != "http://10.0.0.8:8080" {
+		t.Fatalf("console website = %#v", websites[0])
+	}
 }

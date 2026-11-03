@@ -26,6 +26,11 @@ func (s *Server) ListWebsites(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
 		return
 	}
+	// 列表展示实际生效的转发地址：使用自定义配置的站点取自配置中的 proxy_pass，
+	// 而不是网站记录里已经不再写入 Nginx 的 target。
+	for index := range websites {
+		websites[index] = system.EffectiveWebsite(websites[index])
+	}
 	c.JSON(http.StatusOK, websites)
 }
 
@@ -43,7 +48,7 @@ func (s *Server) GetWebsite(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
 		return
 	}
-	c.JSON(http.StatusOK, website)
+	c.JSON(http.StatusOK, system.EffectiveWebsite(website))
 }
 
 func (s *Server) CreateWebsite(c *gin.Context) {
@@ -73,14 +78,14 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 			return
 		}
 		stored.TaskID = task.ID
-		c.JSON(http.StatusAccepted, stored)
+		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
 		return
 	}
 	stored, err := s.applyWebsiteChange(c, website, false)
 	if err != nil {
 		return
 	}
-	c.JSON(http.StatusCreated, stored)
+	c.JSON(http.StatusCreated, system.EffectiveWebsite(stored))
 }
 
 func (s *Server) UpdateWebsite(c *gin.Context) {
@@ -125,14 +130,14 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 			return
 		}
 		stored.TaskID = task.ID
-		c.JSON(http.StatusAccepted, stored)
+		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
 		return
 	}
 	stored, err := s.applyWebsiteChange(c, website, true)
 	if err != nil {
 		return
 	}
-	c.JSON(http.StatusOK, stored)
+	c.JSON(http.StatusOK, system.EffectiveWebsite(stored))
 }
 
 func (s *Server) DeleteWebsite(c *gin.Context) {

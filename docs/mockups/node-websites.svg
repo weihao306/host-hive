@@ -122,9 +122,12 @@
   <!-- Website row 1 -->
   <rect x="308" y="598" width="1074" height="72" rx="9" fill="#F8FAF9"/><circle cx="338" cy="634" r="17" fill="#E7F7F0"/><path d="M331 634h14m-10-5h6m-6 10h8" stroke="#299B7D" stroke-width="1.5" stroke-linecap="round"/>
   <text x="370" y="630" class="sans text small" font-weight="700">app.example.com</text><text x="370" y="649" class="sans muted" font-size="10">反向代理 · site_01</text>
-  <text x="650" y="630" class="sans text small">http://127.0.0.1:3000</text><text x="650" y="649" class="sans muted" font-size="10">HTTP · 上游服务 · 3 ms · 15:04:05 检测</text>
+  <text x="650" y="630" class="sans text small">http://127.0.0.1:3000</text>
+  <!-- 使用自定义配置文件的站点：转发地址取自配置中的 proxy_pass，标注来源；网站记录的 target 保持原值 -->
+  <rect x="798" y="620" width="52" height="20" rx="10" fill="#EAF4F8"/><text x="824" y="634" text-anchor="middle" class="sans" fill="#47879A" font-size="10" font-weight="600">配置文件</text>
+  <text x="650" y="649" class="sans muted" font-size="10">HTTP · 上游服务 · 3 ms · 15:04:05 检测</text>
   <!-- 代理目标连通性：只建立传输层连接，可用表示 ip:port 可连接 -->
-  <rect x="812" y="620" width="36" height="20" rx="10" fill="#E7F7F0"/><text x="830" y="634" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">可用</text>
+  <rect x="868" y="620" width="36" height="20" rx="10" fill="#E7F7F0"/><text x="886" y="634" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">可用</text>
   <rect x="935" y="622" width="61" height="20" rx="10" fill="#E7F7F0"/><circle cx="947" cy="632" r="3" fill="#27B98F"/><text x="956" y="636" class="sans" fill="#228365" font-size="9" font-weight="600">已启用</text>
   <rect x="1086" y="620" width="56" height="26" rx="7" fill="#FFF" stroke="#D2DED8"/><text x="1114" y="639" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">编辑</text>
   <rect x="1150" y="620" width="56" height="26" rx="7" fill="#FFF8EC" stroke="#F1E2C7"/><text x="1178" y="639" text-anchor="middle" class="sans" fill="#A9782E" font-size="10">停用</text>

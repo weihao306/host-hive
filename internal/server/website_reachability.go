@@ -61,7 +61,9 @@ func (s *Server) listAgentWebsites(c *gin.Context) {
 	}
 	targets := make([]agentWebsiteTarget, 0, len(websites))
 	for _, website := range websites {
-		targets = append(targets, agentWebsiteTarget{ID: website.ID, TargetType: website.TargetType, Target: website.Target})
+		// 使用自定义配置的站点下发配置中实际生效的 proxy_pass，Agent 才能探测到真正的上游。
+		targetType, target := system.EffectiveWebsiteTarget(website)
+		targets = append(targets, agentWebsiteTarget{ID: website.ID, TargetType: targetType, Target: target})
 	}
 	c.JSON(http.StatusOK, gin.H{"websites": targets})
 }

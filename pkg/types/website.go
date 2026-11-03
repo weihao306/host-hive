@@ -73,10 +73,15 @@ type Website struct {
 	Enabled    bool   `json:"enabled"`
 	// CustomConfig 是站点的自定义 Nginx 配置内容，原样写入该站点的配置文件；
 	// 为空表示由 Host Hive 按网站字段自动生成 server 块。
-	CustomConfig string    `json:"custom_config,omitempty"`
-	State        string    `json:"state"`
-	Error        string    `json:"error,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	CustomConfig string `json:"custom_config,omitempty"`
+	// EffectiveTargetType 与 EffectiveTarget 是站点实际生效的转发地址：使用自定义配置时为
+	// 从配置内容中解析出的第一个 proxy_pass，否则与 target_type/target 相同。两者只用于展示
+	// 与连通性探测，不持久化，由服务端在返回网站时填充。
+	EffectiveTargetType string    `json:"effective_target_type,omitempty"`
+	EffectiveTarget     string    `json:"effective_target,omitempty"`
+	State               string    `json:"state"`
+	Error               string    `json:"error,omitempty"`
+	UpdatedAt           time.Time `json:"updated_at"`
 	// Reachability 是代理目标的最近一次连通性探测结果；
 	// 本机节点由控制中心探测，Agent 节点由 Agent 探测后上报。
 	Reachability WebsiteReachability `json:"reachability"`
@@ -125,6 +130,10 @@ type WebsiteConfig struct {
 	Custom bool   `json:"custom"`
 	Source string `json:"source"`
 	State  string `json:"state"`
+	// EffectiveTargetType 与 EffectiveTarget 是保存后实际生效的转发地址，
+	// 前端据此同步页面提示与网站列表，无需重新拉取网站详情。
+	EffectiveTargetType string `json:"effective_target_type,omitempty"`
+	EffectiveTarget     string `json:"effective_target,omitempty"`
 	// Error 是站点最近一次应用配置失败的错误信息，随网站记录返回。
 	Error     string    `json:"error,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`

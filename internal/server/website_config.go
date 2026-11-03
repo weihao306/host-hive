@@ -93,9 +93,12 @@ func (s *Server) SaveWebsiteConfig(c *gin.Context) {
 		if !s.writeWebsiteTaskError(c, err) {
 			return
 		}
+		// 自定义配置可能改写了转发地址，返回实际生效的目标供页面同步展示。
+		effectiveType, effectiveTarget := system.EffectiveWebsiteTarget(stored)
 		c.JSON(http.StatusAccepted, types.WebsiteConfig{
 			Path: system.WebsiteConfigName(stored.Domain), Content: content, Custom: content != "",
 			Source: types.WebsiteConfigSourceSaved, State: stored.State, UpdatedAt: stored.UpdatedAt, TaskID: task.ID,
+			EffectiveTargetType: effectiveType, EffectiveTarget: effectiveTarget,
 		})
 		return
 	}
@@ -173,6 +176,8 @@ func (s *Server) websiteConfigView(c *gin.Context, node types.Node, website type
 		Custom: system.HasCustomConfig(website), Source: types.WebsiteConfigSourceSaved,
 		State: website.State, Error: website.Error, UpdatedAt: website.UpdatedAt,
 	}
+	// 自定义配置可能改写了转发地址，一并返回实际生效的目标供页面同步展示。
+	view.EffectiveTargetType, view.EffectiveTarget = system.EffectiveWebsiteTarget(website)
 	ctx := c.Request.Context()
 	if node.ConnectionType != "agent" {
 		path, content, err := s.websites.ReadWebsiteConfig(ctx, website.Domain)

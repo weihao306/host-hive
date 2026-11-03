@@ -299,6 +299,76 @@ func NormalizeWebsiteConfig(content string) (string, error) {
 	return normalized + "\n", nil
 }
 
+// proxyPassPattern 匹配一条 proxy_pass 指令，捕获其目标值（可能带结尾分号）。
+var proxyPassPattern = regexp.MustCompile(`\bproxy_pass\s+(\S+)`)
+
+// ParseProxyTarget 从站点配置内容中解析实际生效的转发地址，返回文档顺序中的第一个
+// proxy_pass 指令的目标：http://unix:/path 形式转换为 UNIX Socket 目标，其余按 URL 处理，
+// 注释掉的指令会被忽略。配置中没有 proxy_pass 或目标为空时返回 ok=false，调用方回落到
+// 网站记录中的 target。值中的 nginx 变量（如 http://$backend）原样返回，由探测方标记为无法探测。
+func ParseProxyTarget(content string) (targetType, target string, ok bool) {
+	for _, line := range strings.Split(content, "\n") {
+		match := proxyPassPattern.FindStringSubmatch(stripNginxComment(line))
+		if match == nil {
+			continue
+		}
+		value := strings.TrimSuffix(strings.TrimSpace(match[1]), ";")
+		if value == "" {
+			continue
+		}
+		if rest, found := strings.CutPrefix(value, "http://unix:"); found {
+			// nginx 的 UNIX Socket 目标写作 http://unix:/path[:uri]，自动生成的配置以 ":" 结尾。
+			path, _, _ := strings.Cut(rest, ":")
+			if path == "" {
+				continue
+			}
+			return types.WebsiteTargetUNIX, path, true
+		}
+		return types.WebsiteTargetURL, value, true
+	}
+	return "", "", false
+}
+
+// stripNginxComment 去掉一行中位于引号外的注释内容，避免把注释里的指令当作配置。
+func stripNginxComment(line string) string {
+	inSingle, inDouble := false, false
+	for index, char := range line {
+		switch char {
+		case '\'':
+			if !inDouble {
+				inSingle = !inSingle
+			}
+		case '"':
+			if !inSingle {
+				inDouble = !inDouble
+			}
+		case '#':
+			if !inSingle && !inDouble {
+				return line[:index]
+			}
+		}
+	}
+	return line
+}
+
+// EffectiveWebsiteTarget 返回站点实际生效的转发地址（类型与值）：站点使用自定义配置且能从中
+// 解析出 proxy_pass 时为解析结果，否则为网站记录中的 target_type 与 target。
+func EffectiveWebsiteTarget(website types.Website) (targetType, target string) {
+	if HasCustomConfig(website) {
+		if parsedType, parsed, ok := ParseProxyTarget(website.CustomConfig); ok {
+			return parsedType, parsed
+		}
+	}
+	return website.TargetType, website.Target
+}
+
+// EffectiveWebsite 返回填充了 effective_target_type 与 effective_target 的网站副本，供 API
+// 响应使用；网站记录中的 target 保持不变，前端据此展示实际生效的转发地址及其来源。
+func EffectiveWebsite(website types.Website) types.Website {
+	website.EffectiveTargetType, website.EffectiveTarget = EffectiveWebsiteTarget(website)
+	return website
+}
+
 // detectWebsiteConfigDir 解析 nginx -V 找到主配置，再从 include 指令中确认网站配置目录；
 // 优先选择名为 conf.d 的目录，没有任何被 include 的目录时返回错误而不是写入无效位置。
 func (m WebsiteManager) detectWebsiteConfigDir(ctx context.Context) (string, error) {

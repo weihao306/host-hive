@@ -65,7 +65,9 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 站点也可以改用自定义配置：在编辑页「配置文件」分区提交的内容原样写入该站点的 `host-hive-<域名>.conf`，不再按网站字段生成 server 块，也不再解析默认日志目录（需要日志时自行书写 `access_log`）。基础配置的代理目标、Rewrite、日志等字段仍会保存到网站记录，但在恢复自动生成之前不会写入 Nginx，页面会给出提示；提交空内容即恢复自动生成。内容保存时统一换行符为 LF、去掉首尾空白并保证以换行结尾，单站点上限 64 KiB，包含 NUL 字节时返回 `400`，超出上限返回 `413`。本机节点保存时先执行 `nginx -t`：校验失败返回 `422`，响应中的 `line` 是从 nginx 输出解析出的该文件出错行号（无法确定时为 `0`），数据库与配置文件都回滚为原状；校验通过后 reload、写入数据库并立即重新探测代理目标。停用的站点保存后不会生成配置文件，内容在重新启用时随下一次应用写入。Agent 节点保存时排队 `website.apply` 并返回 `202`，由 Agent 在自己的主机上校验和应用，失败时站点标记异常。编辑配置文件同样写入任务日志，任务名为「编辑配置文件 <域名>」（`Method` 为 `config:<域名>`）。
 
-代理目标连通性由后台探测填充，不产生任务日志：本机节点在控制中心启动时、每个 30 秒采样周期以及每次网站变更成功应用后立即探测；Agent 节点在每轮上报（约 30 秒）后读取控制中心下发的目标列表，在自己主机上探测并回报结果，探测时间统一由控制中心记录，避免 Agent 时钟偏差。单个目标探测超时 3 秒，同一节点最多 8 个并发探测；URL 目标未写端口时按 scheme 使用 80/443。连接被拒绝、超时或地址无法解析记为「不可用」并保留底层错误信息（最长 500 字符）；无权限访问 UNIX Socket 等无法判断的情况记为「未检测」；网站配置更新后旧结果作废并重置为「未检测」，等待下一轮探测。探测失败只记录日志，不影响指标采样、心跳与网站变更。
+使用自定义配置的站点按「实际生效的转发地址」展示和探测：控制中心从配置内容中解析文档顺序里的第一个 `proxy_pass`（`http://unix:/path` 形式转换为 UNIX Socket 目标，注释里的指令忽略），随网站响应和配置文件读写响应返回 `effective_target_type` 与 `effective_target`；网站列表与连通性探测都以此为准，并在转发地址旁标注「配置文件」来源，网站记录中的 `target` 保持原值。编辑页基础配置在「代理目标」下提示当前生效地址（与网站记录不同时才显示），说明该地址取自「配置文件」分区。配置中没有 `proxy_pass` 时回落到网站记录的目标；地址包含 nginx 变量（如 `http://$backend`）时无法探测，显示「未检测」。
+
+代理目标连通性由后台探测填充，不产生任务日志：本机节点在控制中心启动时、每个 30 秒采样周期以及每次网站变更成功应用后立即探测；Agent 节点在每轮上报（约 30 秒）后读取控制中心下发的目标列表（自定义配置站点下发的也是解析出的实际生效地址），在自己主机上探测并回报结果，探测时间统一由控制中心记录，避免 Agent 时钟偏差。单个目标探测超时 3 秒，同一节点最多 8 个并发探测；URL 目标未写端口时按 scheme 使用 80/443。连接被拒绝、超时或地址无法解析记为「不可用」并保留底层错误信息（最长 500 字符）；无权限访问 UNIX Socket 等无法判断的情况记为「未检测」；网站配置更新后旧结果作废并重置为「未检测」，等待下一轮探测。探测失败只记录日志，不影响指标采样、心跳与网站变更。
 
 ## 构建与 RPM 打包
 
@@ -130,15 +132,15 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/nodes/:id/nginx/uninstall` | 请求 `{"confirmed":true}`；在 RedHat 系系统通过 dnf/yum 卸载 Nginx 软件包（软件包脚本同时停止服务并取消开机自启）；本机仅回环请求，Agent 节点通过固定任务执行 |
 | `POST` | `/api/nodes/:id/nginx/install` | 请求 `{"method":"package_manager","confirmed":true}`，对已接纳 Agent 节点创建异步固定 Nginx 安装任务，返回 `202` 和任务状态 |
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
-| `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `log_enabled`、`log_path`（为空表示应用配置时由节点解析默认日志位置）和 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
+| `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `log_enabled`、`log_path`（为空表示应用配置时由节点解析默认日志位置）、`custom_config` 和 `effective_target_type`/`effective_target`（实际生效的转发地址，使用自定义配置时取自配置中的 `proxy_pass`）以及 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
 | `GET` | `/api/nodes/:id/websites/:websiteID` | 获取单个网站详情；网站或节点不存在时返回 `404` |
-| `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error` 和 `updated_at`。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
+| `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
 | `POST` | `/api/nodes/:id/websites` | 创建网站；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites`、`note`、`log_enabled` 和 `log_path`（`log_path` 非绝对路径时返回 `400`）。本机节点同步应用并返回 `201`；Agent 节点返回 `202` 和带 `task_id` 的待生效网站 |
 | `PUT` | `/api/nodes/:id/websites/:websiteID` | 更新网站或启用/停用网站；Agent 节点同样返回 `202` 和 `task_id` |
-| `PUT` | `/api/nodes/:id/websites/:websiteID/config` | 保存站点自定义 Nginx 配置，请求 `{"content":"..."}`，空内容表示恢复自动生成。本机节点先执行 `nginx -t`，通过后 reload 并返回 `200` 与最新配置；校验失败返回 `422` 和 `{"error","line"}`，reload 等非校验失败返回 `500`，两种情况都保持原有配置和数据库记录；Agent 节点排队 `website.apply` 并返回 `202` 和 `task_id`。内容超过 64 KiB 返回 `413`，请求体格式错误或内容包含 NUL 字节返回 `400`，节点未安装 Nginx 返回 `422` |
+| `PUT` | `/api/nodes/:id/websites/:websiteID/config` | 保存站点自定义 Nginx 配置，请求 `{"content":"..."}`，空内容表示恢复自动生成。本机节点先执行 `nginx -t`，通过后 reload 并返回 `200` 与最新配置（含新的 `effective_target`）；校验失败返回 `422` 和 `{"error","line"}`，reload 等非校验失败返回 `500`，两种情况都保持原有配置和数据库记录；Agent 节点排队 `website.apply` 并返回 `202`、`task_id` 和 `effective_target`。内容超过 64 KiB 返回 `413`，请求体格式错误或内容包含 NUL 字节返回 `400`，节点未安装 Nginx 返回 `422` |
 | `DELETE` | `/api/nodes/:id/websites/:websiteID` | 删除网站并重新应用配置；Agent 节点在任务排队后返回 `204` |
 | `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"mode":"single","ttl_seconds":3600}`；`single` 仅注册一次，`batch` 可重复注册，token 只在创建响应明文返回 |
 | `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |
