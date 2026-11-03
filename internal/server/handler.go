@@ -219,6 +219,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.POST("/nodes/:id/nginx/uninstall", s.UninstallNginx)
 	r.GET("/nodes/:id/websites", s.ListWebsites)
 	r.GET("/nodes/:id/websites/:websiteID", s.GetWebsite)
+	r.GET("/nodes/:id/websites/:websiteID/config", s.GetWebsiteConfig)
+	r.PUT("/nodes/:id/websites/:websiteID/config", s.SaveWebsiteConfig)
 	r.GET("/nodes/:id/tasks", s.ListTasks)
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
 	r.GET("/nodes/:id/terminal/sessions", s.ListTerminalSessions)

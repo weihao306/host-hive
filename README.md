@@ -7,6 +7,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 本机总览：显示主机名、操作系统、架构、处理器型号与主频、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
 - 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持创建和编辑 URL/UNIX Socket 反向代理、Rewrite、每站点访问日志、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；HTTPS、编译安装和 Docker 安装尚未支持。
+- 网站编辑器分「基础配置」和「配置文件」两个分区：配置文件分区直接编辑该站点的 Nginx 配置原文（带行号和语法着色），保存前由节点执行 `nginx -t`，校验失败时显示 nginx 报出的出错行号且现有配置保持不变，也可一键恢复为按基础配置自动生成的 server 块。
 - 网站页展示代理目标连通性：本机节点由控制中心探测、Agent 节点由 Agent 在自己主机上探测后上报，网站列表在代理目标旁显示「可用 / 不可用 / 未检测」，并附连接时延与检测时间。探测只建立传输层连接（TCP 或 UNIX Socket），不发送应用层请求，因此结果只表示 `ip:port` 可连接，不代表上游服务本身正常。
 - 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
 - 外观：页面支持跟随系统、白天和黑夜主题。
@@ -62,6 +63,8 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 网站可单独启用访问日志：勾选「记录日志」后，该站点的 server 块会生成 `access_log <路径>;`。默认路径为「`nginx -V` 解析出的日志目录 + 域名.log」（优先 `--http-log-path` 所在目录，其次 `--error-log-path`，均缺失时回落 `--prefix/logs`），由应用配置的节点（本机或 Agent）在应用时解析，数据库中保留空值表示默认；也可以自定义为其他绝对路径（最长 1024 字符，不允许相对路径、空格、`..` 和 nginx 变量）。日志目录不存在时会在 `nginx -t` 前自动创建（权限 `0750`）；节点 API 返回 `nginx.log_dir` 供表单预填默认日志文件，无法解析日志目录时应用配置失败并报错，不会写出不完整的配置。
 
+站点也可以改用自定义配置：在编辑页「配置文件」分区提交的内容原样写入该站点的 `host-hive-<域名>.conf`，不再按网站字段生成 server 块，也不再解析默认日志目录（需要日志时自行书写 `access_log`）。基础配置的代理目标、Rewrite、日志等字段仍会保存到网站记录，但在恢复自动生成之前不会写入 Nginx，页面会给出提示；提交空内容即恢复自动生成。内容保存时统一换行符为 LF、去掉首尾空白并保证以换行结尾，单站点上限 64 KiB，包含 NUL 字节时返回 `400`，超出上限返回 `413`。本机节点保存时先执行 `nginx -t`：校验失败返回 `422`，响应中的 `line` 是从 nginx 输出解析出的该文件出错行号（无法确定时为 `0`），数据库与配置文件都回滚为原状；校验通过后 reload、写入数据库并立即重新探测代理目标。停用的站点保存后不会生成配置文件，内容在重新启用时随下一次应用写入。Agent 节点保存时排队 `website.apply` 并返回 `202`，由 Agent 在自己的主机上校验和应用，失败时站点标记异常。编辑配置文件同样写入任务日志，任务名为「编辑配置文件 <域名>」（`Method` 为 `config:<域名>`）。
+
 代理目标连通性由后台探测填充，不产生任务日志：本机节点在控制中心启动时、每个 30 秒采样周期以及每次网站变更成功应用后立即探测；Agent 节点在每轮上报（约 30 秒）后读取控制中心下发的目标列表，在自己主机上探测并回报结果，探测时间统一由控制中心记录，避免 Agent 时钟偏差。单个目标探测超时 3 秒，同一节点最多 8 个并发探测；URL 目标未写端口时按 scheme 使用 80/443。连接被拒绝、超时或地址无法解析记为「不可用」并保留底层错误信息（最长 500 字符）；无权限访问 UNIX Socket 等无法判断的情况记为「未检测」；网站配置更新后旧结果作废并重置为「未检测」，等待下一轮探测。探测失败只记录日志，不影响指标采样、心跳与网站变更。
 
 ## 构建与 RPM 打包
@@ -94,7 +97,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes` | 已登记节点列表、搜索及筛选 |
 | `/nodes/:id` | 节点详情和最近的资源快照 |
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
-| `/nodes/:id/websites/:websiteID/edit` | 编辑网站基础配置：代理目标、发送主机、URL Rewrite、备注、记录日志和启用状态；域名创建后不可更改 |
+| `/nodes/:id/websites/:websiteID/edit` | 编辑网站，分「基础配置」（代理目标、发送主机、URL Rewrite、备注、记录日志和启用状态；域名创建后不可更改）和「配置文件」（直接编辑站点 Nginx 配置原文，保存前执行 `nginx -t`）两个分区；当前分区同步到地址栏 `?tab=config` |
 | `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志；任务记录由服务端分页，支持搜索、状态筛选和跳页 |
 | `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择，并展示可搜索、筛选和分页的会话记录 |
 | `/login` | 管理员登录 |
@@ -129,11 +132,13 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `log_enabled`、`log_path`（为空表示应用配置时由节点解析默认日志位置）和 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
 | `GET` | `/api/nodes/:id/websites/:websiteID` | 获取单个网站详情；网站或节点不存在时返回 `404` |
+| `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error` 和 `updated_at`。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计 |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
 | `POST` | `/api/nodes/:id/websites` | 创建网站；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites`、`note`、`log_enabled` 和 `log_path`（`log_path` 非绝对路径时返回 `400`）。本机节点同步应用并返回 `201`；Agent 节点返回 `202` 和带 `task_id` 的待生效网站 |
 | `PUT` | `/api/nodes/:id/websites/:websiteID` | 更新网站或启用/停用网站；Agent 节点同样返回 `202` 和 `task_id` |
+| `PUT` | `/api/nodes/:id/websites/:websiteID/config` | 保存站点自定义 Nginx 配置，请求 `{"content":"..."}`，空内容表示恢复自动生成。本机节点先执行 `nginx -t`，通过后 reload 并返回 `200` 与最新配置；校验失败返回 `422` 和 `{"error","line"}`，reload 等非校验失败返回 `500`，两种情况都保持原有配置和数据库记录；Agent 节点排队 `website.apply` 并返回 `202` 和 `task_id`。内容超过 64 KiB 返回 `413`，请求体格式错误或内容包含 NUL 字节返回 `400`，节点未安装 Nginx 返回 `422` |
 | `DELETE` | `/api/nodes/:id/websites/:websiteID` | 删除网站并重新应用配置；Agent 节点在任务排队后返回 `204` |
 | `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"mode":"single","ttl_seconds":3600}`；`single` 仅注册一次，`batch` 可重复注册，token 只在创建响应明文返回 |
 | `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |

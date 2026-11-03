@@ -27,6 +27,9 @@ export interface Website {
   // 由节点在应用配置时解析为「nginx -V 日志目录/域名.log」。
   log_enabled: boolean;
   log_path?: string;
+  // 站点的自定义 Nginx 配置内容；非空表示该站点由「配置文件」分区直接管理，
+  // 基础配置表单的字段不再写入 Nginx。
+  custom_config?: string;
   enabled: boolean;
   state: string;
   error?: string;
@@ -47,4 +50,19 @@ export interface WebsiteInput {
   log_enabled?: boolean;
   log_path?: string;
   enabled?: boolean;
+}
+
+// 站点 Nginx 配置文件的读取与保存结果，与 pkg/types/website.go 的 WebsiteConfig 保持一致。
+// source：file=读取自节点上的配置文件；saved=控制中心保存的期望配置（Agent 节点）；
+// preview=节点上还没有配置文件（站点停用或尚未应用）时按当前配置渲染的预览。
+export interface WebsiteConfig {
+  path: string;
+  content: string;
+  custom: boolean;
+  source: string;
+  state: string;
+  error?: string;
+  updated_at: string;
+  // 远程节点保存后由服务端返回受理的 Agent 任务 ID。
+  task_id?: string;
 }

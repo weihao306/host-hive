@@ -26,8 +26,10 @@ type Website struct {
 	LogEnabled bool                   `gorm:"column:log_enabled;not null;default:false"`
 	LogPath    string                 `gorm:"column:log_path;size:1024;not null;default:''"`
 	Enabled    bool                   `gorm:"not null;default:false"`
-	State      string                 `gorm:"size:16;not null"`
-	Error      string                 `gorm:"size:2000;not null"`
+	// CustomConfig 是站点的自定义 Nginx 配置内容，为空表示按网站字段自动生成 server 块。
+	CustomConfig string `gorm:"column:custom_config;type:text;not null;default:''"`
+	State        string `gorm:"size:16;not null"`
+	Error        string `gorm:"size:2000;not null"`
 	// 代理目标的最近一次连通性探测结果；与网站配置分开更新，配置变更时重置为 unknown。
 	ReachabilityStatus    string     `gorm:"column:reachability_status;size:16;not null;default:'unknown'"`
 	ReachabilityError     string     `gorm:"column:reachability_error;size:500;not null;default:''"`
@@ -68,7 +70,8 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
-		State: website.State, Error: website.Error, ReachabilityStatus: types.WebsiteReachUnknown,
+		CustomConfig: website.CustomConfig,
+		State:        website.State, Error: website.Error, ReachabilityStatus: types.WebsiteReachUnknown,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.db.WithContext(ctx).Create(&record).Error; err != nil {
@@ -83,7 +86,8 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
-		State: website.State, Error: website.Error,
+		CustomConfig: website.CustomConfig,
+		State:        website.State, Error: website.Error,
 		// 代理目标可能已变更，旧的探测结果不再适用，统一重置为未探测。
 		ReachabilityStatus: types.WebsiteReachUnknown,
 		UpdatedAt:          Timestamp{Time: time.Now().UTC()},
@@ -92,7 +96,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
 	result := s.db.WithContext(ctx).Model(&Website{}).
 		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
-		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "state", "error",
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 			"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 		Updates(record)
 	if result.Error != nil {
@@ -132,7 +136,8 @@ func (w Website) toType() types.Website {
 	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, TargetType: w.TargetType,
 		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites), Note: w.Note,
 		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
-		Enabled: w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
+		CustomConfig: w.CustomConfig,
+		Enabled:      w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
 }
 
 func nonNilRewrites(values []types.WebsiteRewrite) []types.WebsiteRewrite {
@@ -172,7 +177,12 @@ func (s *Store) QueueWebsiteCreate(ctx context.Context, nodeID string, website t
 }
 
 // QueueWebsiteUpdate 替换网站记录并重新排队 website.apply 任务。
-func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website types.Website) (types.Website, AgentTask, error) {
+// op 记录触发本次变更的操作来源（create/update/delete/config），写入任务 Method 供任务日志展示；
+// 留空时按 update 处理。
+func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website types.Website, op string) (types.Website, AgentTask, error) {
+	if op == "" {
+		op = types.WebsiteOpUpdate
+	}
 	var task AgentTask
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
@@ -197,20 +207,21 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 			LogEnabled: website.LogEnabled, LogPath: website.LogPath,
-			State: types.WebsiteStatePending, Error: "",
+			CustomConfig: website.CustomConfig,
+			State:        types.WebsiteStatePending, Error: "",
 			// 代理目标可能已变更，旧的探测结果不再适用，等 Agent 下一轮探测重新填充。
 			ReachabilityStatus: types.WebsiteReachUnknown,
 			UpdatedAt:          Timestamp{Time: time.Now().UTC()},
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "state", "error",
+			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
 			return fmt.Errorf("update website: %w", result.Error)
 		}
-		return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(types.WebsiteOpUpdate, website.Domain), &task)
+		return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(op, website.Domain), &task)
 	})
 	if err != nil {
 		return types.Website{}, AgentTask{}, err
@@ -273,7 +284,8 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
-		State: types.WebsiteStatePending, Error: "", ReachabilityStatus: types.WebsiteReachUnknown,
+		CustomConfig: website.CustomConfig,
+		State:        types.WebsiteStatePending, Error: "", ReachabilityStatus: types.WebsiteReachUnknown,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := tx.Create(&record).Error; err != nil {

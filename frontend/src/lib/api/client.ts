@@ -1,11 +1,14 @@
 // 统一 API Client：处理 JSON 请求头、同源校验所需的 Origin、错误消息和 401 跳转。
 export class ApiError extends Error {
   readonly status: number;
+  // 部分接口（如配置文件校验失败）会附带定位信息，例如 nginx 报出的出错行号。
+  readonly line?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, line?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.line = line;
   }
 }
 
@@ -52,18 +55,23 @@ export async function apiFetch<T = unknown>(
 
   if (!response.ok) {
     let message = `请求失败（${response.status}）`;
+    let line: number | undefined;
     try {
       const data: unknown = await response.json();
-      if (data && typeof data === "object" && "error" in data) {
-        const serverMessage = (data as { error: unknown }).error;
+      if (data && typeof data === "object") {
+        const record = data as { error?: unknown; line?: unknown };
+        const serverMessage = record.error;
         if (typeof serverMessage === "string" && serverMessage !== "") {
           message = serverMessage;
+        }
+        if (typeof record.line === "number" && record.line > 0) {
+          line = record.line;
         }
       }
     } catch {
       // 响应不是 JSON 时使用默认错误消息。
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, line);
   }
 
   if (response.status === 204) {

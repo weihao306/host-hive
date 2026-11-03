@@ -45,6 +45,7 @@
     create: "添加网站",
     update: "更新网站",
     delete: "删除网站",
+    config: "编辑配置文件",
   };
 
   const filters: Array<{ status: string; label: string }> = [

@@ -47,6 +47,8 @@ const (
 	WebsiteOpCreate = "create"
 	WebsiteOpUpdate = "update"
 	WebsiteOpDelete = "delete"
+	// WebsiteOpConfig 表示直接编辑站点的 Nginx 配置文件。
+	WebsiteOpConfig = "config"
 )
 
 // WebsiteTaskMethod 生成 website.apply 任务的 Method 值，格式为 "<操作>:<域名>"。
@@ -66,12 +68,15 @@ type Website struct {
 	Note       string           `json:"note"`
 	// LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，
 	// 留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。
-	LogEnabled bool      `json:"log_enabled"`
-	LogPath    string    `json:"log_path,omitempty"`
-	Enabled    bool      `json:"enabled"`
-	State      string    `json:"state"`
-	Error      string    `json:"error,omitempty"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LogEnabled bool   `json:"log_enabled"`
+	LogPath    string `json:"log_path,omitempty"`
+	Enabled    bool   `json:"enabled"`
+	// CustomConfig 是站点的自定义 Nginx 配置内容，原样写入该站点的配置文件；
+	// 为空表示由 Host Hive 按网站字段自动生成 server 块。
+	CustomConfig string    `json:"custom_config,omitempty"`
+	State        string    `json:"state"`
+	Error        string    `json:"error,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
 	// Reachability 是代理目标的最近一次连通性探测结果；
 	// 本机节点由控制中心探测，Agent 节点由 Agent 探测后上报。
 	Reachability WebsiteReachability `json:"reachability"`
@@ -97,4 +102,37 @@ type WebsiteInput struct {
 	//（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。
 	LogPath string `json:"log_path,omitempty"`
 	Enabled *bool  `json:"enabled"`
+}
+
+// 配置文件内容的来源，说明返回给前端的 content 是节点上的实际配置还是控制中心保存的期望配置。
+const (
+	// WebsiteConfigSourceFile 表示内容读取自节点上的配置文件（本机节点）。
+	WebsiteConfigSourceFile = "file"
+	// WebsiteConfigSourceSaved 表示内容来自控制中心保存的期望配置；
+	// Agent 节点的配置文件在远端主机上，控制中心无法直接读取。
+	WebsiteConfigSourceSaved = "saved"
+	// WebsiteConfigSourcePreview 表示节点上还没有该站点的配置文件（站点停用或尚未应用），
+	// 内容是按当前网站配置渲染出的预览。
+	WebsiteConfigSourcePreview = "preview"
+)
+
+// WebsiteConfig 是站点 Nginx 配置文件的读取与保存响应。
+// Path 为配置文件路径：本机节点是绝对路径，Agent 节点只有文件名（目录由 Agent 在本机解析）。
+type WebsiteConfig struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	// Custom 表示当前保存的是用户自定义配置，而不是按网站字段自动生成的内容。
+	Custom bool   `json:"custom"`
+	Source string `json:"source"`
+	State  string `json:"state"`
+	// Error 是站点最近一次应用配置失败的错误信息，随网站记录返回。
+	Error     string    `json:"error,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// TaskID 只在 Agent 节点保存后返回：控制中心受理的 website.apply 任务。
+	TaskID string `json:"task_id,omitempty"`
+}
+
+// WebsiteConfigInput 是保存站点配置文件的请求体；Content 为空表示恢复自动生成。
+type WebsiteConfigInput struct {
+	Content string `json:"content"`
 }

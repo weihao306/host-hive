@@ -151,7 +151,7 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	}
 
 	website.Target = "http://127.0.0.1:4000"
-	stored, updateTask, err := store.QueueWebsiteUpdate(ctx, website.NodeID, website)
+	stored, updateTask, err := store.QueueWebsiteUpdate(ctx, website.NodeID, website, "")
 	if err != nil {
 		t.Fatalf("queue update: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 
 	missing := testWebsite()
 	missing.ID, missing.NodeID, missing.Domain = "site_missing", website.NodeID, "missing.test"
-	if _, _, err := store.QueueWebsiteUpdate(ctx, website.NodeID, missing); !errors.Is(err, ErrWebsiteNotFound) {
+	if _, _, err := store.QueueWebsiteUpdate(ctx, website.NodeID, missing, ""); !errors.Is(err, ErrWebsiteNotFound) {
 		t.Fatalf("update missing error = %v, want ErrWebsiteNotFound", err)
 	}
 
@@ -268,7 +268,7 @@ func TestCompleteWebsiteApplyWritesStates(t *testing.T) {
 	}
 
 	// 新一轮任务成功后恢复 applied，旧的失败任务不再是最新任务，重复上报不会覆盖。
-	_, retry, err := store.QueueWebsiteUpdate(ctx, website.NodeID, website)
+	_, retry, err := store.QueueWebsiteUpdate(ctx, website.NodeID, website, "")
 	if err != nil {
 		t.Fatalf("queue retry: %v", err)
 	}

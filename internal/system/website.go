@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -93,9 +94,10 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 		}
 	}
 	// 启用记录日志但未指定路径的站点使用默认位置：nginx -V 解析出的日志目录 + 域名.log。
+	// 使用自定义配置的站点自行书写 access_log，不需要解析默认日志目录。
 	logDir := ""
 	for _, website := range websites {
-		if website.Enabled && website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
+		if website.Enabled && website.LogEnabled && strings.TrimSpace(website.LogPath) == "" && !HasCustomConfig(website) {
 			logDir, err = m.WebsiteLogDir(ctx)
 			if err != nil {
 				return err
@@ -109,11 +111,13 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 		if !website.Enabled {
 			continue
 		}
-		if website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
-			website.LogPath = filepath.Join(logDir, website.Domain+".log")
-		}
-		if website.LogEnabled && website.LogPath != "" {
-			logDirs[filepath.Dir(website.LogPath)] = true
+		if !HasCustomConfig(website) {
+			if website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
+				website.LogPath = filepath.Join(logDir, website.Domain+".log")
+			}
+			if website.LogEnabled && website.LogPath != "" {
+				logDirs[filepath.Dir(website.LogPath)] = true
+			}
 		}
 		content, err := RenderWebsite(website)
 		if err != nil {
@@ -138,15 +142,70 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 	rollback := func() {
 		_ = m.restoreManaged(dir, snapshot)
 	}
-	if _, err := m.run(ctx, "-t"); err != nil {
+	if output, err := m.run(ctx, "-t"); err != nil {
 		rollback()
-		return fmt.Errorf("nginx -t failed: %w", err)
+		// 保留 nginx 输出：其中包含出错文件与行号，编辑配置文件的页面据此定位错误。
+		return &ConfigTestError{Output: string(output), Err: err}
 	}
-	if _, err := m.run(ctx, "-s", "reload"); err != nil {
+	if output, err := m.run(ctx, "-s", "reload"); err != nil {
 		rollback()
-		return fmt.Errorf("nginx reload failed: %w", err)
+		return commandError("nginx reload failed", err, output)
 	}
 	return nil
+}
+
+// commandError 把命令错误与输出拼成一条错误信息，输出为空时不追加多余分隔符。
+func commandError(prefix string, err error, output []byte) error {
+	message := strings.TrimSpace(string(output))
+	if message == "" {
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
+	return fmt.Errorf("%s: %w: %s", prefix, err, message)
+}
+
+// ConfigTestError 表示 nginx -t 校验失败；配置未生效，原有配置已恢复。
+// Output 是 nginx 的原始输出，Err 是命令本身的错误。
+type ConfigTestError struct {
+	Output string
+	Err    error
+}
+
+func (e *ConfigTestError) Error() string {
+	message := strings.TrimSpace(e.Output)
+	switch {
+	case e.Err != nil && message == "":
+		return "nginx -t failed: " + e.Err.Error()
+	case e.Err != nil:
+		return "nginx -t failed: " + e.Err.Error() + ": " + message
+	case message == "":
+		return "nginx -t failed"
+	default:
+		return "nginx -t failed: " + message
+	}
+}
+
+func (e *ConfigTestError) Unwrap() error { return e.Err }
+
+// nginxConfigErrorPattern 匹配 nginx -t 输出中的「in <文件>:<行号>」。
+var nginxConfigErrorPattern = regexp.MustCompile(`(\S+):(\d+)`)
+
+// ParseNginxErrorLine 从 nginx -t 输出中提取指定配置文件的出错行号；
+// 输出中没有指向该文件的行号时返回 0，表示错误位置未知（例如错误来自其它配置文件）。
+func ParseNginxErrorLine(output, path string) int {
+	if strings.TrimSpace(output) == "" || path == "" {
+		return 0
+	}
+	base := filepath.Base(path)
+	for _, match := range nginxConfigErrorPattern.FindAllStringSubmatch(output, -1) {
+		if match[1] != path && filepath.Base(match[1]) != base {
+			continue
+		}
+		line, err := strconv.Atoi(match[2])
+		if err == nil && line > 0 {
+			return line
+		}
+	}
+	return 0
 }
 
 var (
@@ -161,6 +220,83 @@ func (m WebsiteManager) websiteConfigDir(ctx context.Context) (string, error) {
 		return m.ConfigDir, nil
 	}
 	return m.detectWebsiteConfigDir(ctx)
+}
+
+// WebsiteConfigDir 返回该节点实际使用的网站配置目录，供接口展示配置文件路径。
+func (m WebsiteManager) WebsiteConfigDir(ctx context.Context) (string, error) {
+	return m.websiteConfigDir(ctx)
+}
+
+// WebsiteConfigPath 返回站点配置文件的绝对路径；目录解析失败时返回错误。
+func (m WebsiteManager) WebsiteConfigPath(ctx context.Context, domain string) (string, error) {
+	dir, err := m.websiteConfigDir(ctx)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, WebsiteConfigName(domain)), nil
+}
+
+// ReadWebsiteConfig 读取节点上站点配置文件的路径与内容；文件不存在时返回的路径仍然有效，
+// 调用方用 errors.Is(err, fs.ErrNotExist) 区分「站点尚未生成配置文件」与读取失败。
+func (m WebsiteManager) ReadWebsiteConfig(ctx context.Context, domain string) (string, string, error) {
+	path, err := m.WebsiteConfigPath(ctx, domain)
+	if err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return path, "", err
+	}
+	return path, string(data), nil
+}
+
+// PreviewWebsite 渲染站点将要写入配置文件的内容：自定义配置原样返回，
+// 否则按网站字段生成 server 块。logDir 是站点的 Nginx 日志目录，站点启用记录日志
+// 且使用默认位置时必须提供，否则返回错误（调用方负责按节点解析日志目录）。
+func PreviewWebsite(website types.Website, logDir string) (string, error) {
+	if HasCustomConfig(website) {
+		return NormalizeWebsiteConfig(website.CustomConfig)
+	}
+	if website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
+		if strings.TrimSpace(logDir) == "" {
+			return "", errors.New("节点未提供 Nginx 日志目录，无法解析默认日志位置")
+		}
+		website.LogPath = filepath.Join(strings.TrimRight(logDir, "/"), website.Domain+".log")
+	}
+	content, err := RenderWebsite(website)
+	if err != nil {
+		return "", err
+	}
+	return string(content), nil
+}
+
+// maxWebsiteCustomConfigBytes 限制单个站点自定义配置的大小，避免超长内容占满数据库和任务载荷。
+const maxWebsiteCustomConfigBytes = 64 << 10
+
+// ErrWebsiteConfigTooLarge 表示自定义配置内容超出大小限制。
+var ErrWebsiteConfigTooLarge = errors.New("website config too large")
+
+// HasCustomConfig 判断站点是否使用自定义配置文件内容。
+func HasCustomConfig(website types.Website) bool {
+	return strings.TrimSpace(website.CustomConfig) != ""
+}
+
+// NormalizeWebsiteConfig 规范化用户提交的配置内容：统一换行符为 LF、去掉首尾空白并保证以换行结尾，
+// 超出大小限制或包含 NUL 字节时返回错误。返回空字符串表示恢复自动生成。
+func NormalizeWebsiteConfig(content string) (string, error) {
+	if len(content) > maxWebsiteCustomConfigBytes {
+		return "", ErrWebsiteConfigTooLarge
+	}
+	if strings.ContainsRune(content, 0) {
+		return "", errors.New("配置内容包含非法字符")
+	}
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	normalized = strings.TrimSpace(normalized)
+	if normalized == "" {
+		return "", nil
+	}
+	return normalized + "\n", nil
 }
 
 // detectWebsiteConfigDir 解析 nginx -V 找到主配置，再从 include 指令中确认网站配置目录；
@@ -521,7 +657,18 @@ func ValidateWebsite(website types.Website) error {
 
 // RenderWebsite 渲染单个站点的 server 块；UNIX Socket 目标会转换为 http://unix:... 形式。
 // 启用记录日志且未解析日志路径（LogPath 为空）时返回错误；Apply 会先解析默认位置再调用。
+// 站点设置了自定义配置时原样返回该内容，忽略自动生成的 server 块。
 func RenderWebsite(website types.Website) ([]byte, error) {
+	if HasCustomConfig(website) {
+		content, err := NormalizeWebsiteConfig(website.CustomConfig)
+		if err != nil {
+			return nil, fmt.Errorf("normalize website config: %w", err)
+		}
+		if content == "" {
+			return nil, errors.New("自定义配置内容为空")
+		}
+		return []byte(content), nil
+	}
 	var output bytes.Buffer
 	proxyPass := website.Target
 	if website.TargetType == types.WebsiteTargetUNIX {

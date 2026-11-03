@@ -112,12 +112,15 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 	if input.Enabled == nil {
 		website.Enabled = current.Enabled
 	}
+	// 基础配置表单不编辑配置文件内容，保留已保存的自定义配置，
+	// 只有配置文件接口能修改或清除它。
+	website.CustomConfig = current.CustomConfig
 	if err := validateWebsiteInput(website); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if node.ConnectionType == "agent" {
-		stored, task, err := s.store.QueueWebsiteUpdate(c.Request.Context(), nodeID, website)
+		stored, task, err := s.store.QueueWebsiteUpdate(c.Request.Context(), nodeID, website, types.WebsiteOpUpdate)
 		if !s.writeWebsiteTaskError(c, err) {
 			return
 		}

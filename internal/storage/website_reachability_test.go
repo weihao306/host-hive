@@ -140,7 +140,7 @@ func TestSaveWebsiteReachabilityScopedToNode(t *testing.T) {
 	}
 	updated := got
 	updated.Target = "http://127.0.0.1:9000"
-	if _, _, err := store.QueueWebsiteUpdate(ctx, "agent_web", updated); err != nil {
+	if _, _, err := store.QueueWebsiteUpdate(ctx, "agent_web", updated, ""); err != nil {
 		t.Fatalf("queue website update: %v", err)
 	}
 	got, err = store.GetWebsite(ctx, "agent_web", "site_agent")
