@@ -254,6 +254,10 @@ type AgentTask struct {
 	Type       string     `gorm:"not null" json:"type"`
 	Method     string     `gorm:"not null" json:"method"`
 	Status     string     `gorm:"index;not null" json:"status"`
+	// Dispatch 是任务下发方式（immediate/background/scheduled），决定唤醒与排队优先级。
+	Dispatch string `gorm:"not null;default:'immediate'" json:"dispatch"`
+	// RunAt 是定时任务的最早可领取时间；即时和后台任务为 NULL，表示随时可领取。
+	RunAt      *time.Time `gorm:"index" json:"run_at,omitempty"`
 	Payload    string     `gorm:"type:text;not null;default:''" json:"payload,omitempty"`
 	Error      string     `gorm:"not null;default:''" json:"error,omitempty"`
 	Log        string     `gorm:"type:text;not null;default:''" json:"log"`
@@ -262,10 +266,98 @@ type AgentTask struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
-// maxWebsiteApplyPayloadBytes 限制 website.apply 任务载荷大小，防止无限增长占满数据库。
-const maxWebsiteApplyPayloadBytes = 256 << 10
+// maxAgentTaskPayloadBytes 限制任务载荷大小，防止无限增长占满数据库；
+// website.apply 的完整网站列表快照也受该上限约束。
+const maxAgentTaskPayloadBytes = 256 << 10
 
 var ErrTaskConflict = errors.New("agent task conflict")
+
+// ErrTaskDispatchInvalid 表示任务下发方式非法，或定时任务缺少计划时间。
+var ErrTaskDispatchInvalid = errors.New("invalid task dispatch")
+
+// ErrTaskPayloadTooLarge 表示任务载荷超出上限。
+var ErrTaskPayloadTooLarge = errors.New("task payload too large")
+
+// AgentTaskParams 描述一个待入队任务的内容与下发方式。Type 必须是 Agent 已注册的
+// 固定任务类型；Method 和 Payload 由 Agent 在执行前重新校验。
+type AgentTaskParams struct {
+	NodeID   string
+	Type     string
+	Method   string
+	Payload  string
+	Dispatch string     // 留空按即时任务处理
+	RunAt    *time.Time // 仅定时任务需要，表示最早可领取时间
+}
+
+// newAgentTask 校验下发参数并构造 queued 状态的任务记录；
+// 通用创建入口与 Nginx、网站等专用创建路径共用该通道，保证落库形态一致。
+func newAgentTask(params AgentTaskParams) (AgentTask, error) {
+	dispatch := params.Dispatch
+	if dispatch == "" {
+		dispatch = types.AgentTaskDispatchImmediate
+	}
+	var runAt *time.Time
+	switch dispatch {
+	case types.AgentTaskDispatchImmediate, types.AgentTaskDispatchBackground:
+	case types.AgentTaskDispatchScheduled:
+		// 定时任务必须有计划时间，否则永远无法判断是否到期。
+		if params.RunAt == nil {
+			return AgentTask{}, ErrTaskDispatchInvalid
+		}
+		when := params.RunAt.UTC()
+		runAt = &when
+	default:
+		return AgentTask{}, ErrTaskDispatchInvalid
+	}
+	if params.NodeID == "" || params.Type == "" {
+		return AgentTask{}, ErrTaskDispatchInvalid
+	}
+	if len(params.Payload) > maxAgentTaskPayloadBytes {
+		return AgentTask{}, ErrTaskPayloadTooLarge
+	}
+	id, err := randomCredential(32)
+	if err != nil {
+		return AgentTask{}, err
+	}
+	return AgentTask{
+		ID: id, NodeID: params.NodeID, Type: params.Type, Method: params.Method,
+		Status: "queued", Dispatch: dispatch, RunAt: runAt, Payload: params.Payload,
+		CreatedAt: time.Now().UTC(),
+	}, nil
+}
+
+// CreateAgentTask 是通用任务创建入口：复核目标是可用的 Agent 节点后按下发方式入队。
+// 专用任务（Nginx 固定任务、website.apply）在各自事务内附加业务前置条件复核，
+// 不经过该入口，但共用 newAgentTask 的构造与校验。
+func (s *Store) CreateAgentTask(ctx context.Context, params AgentTaskParams) (AgentTask, error) {
+	task, err := newAgentTask(params)
+	if err != nil {
+		return AgentTask{}, err
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireAgentTaskTarget(tx, params.NodeID); err != nil {
+			return err
+		}
+		return tx.Create(&task).Error
+	})
+	if err != nil {
+		return AgentTask{}, err
+	}
+	return task, nil
+}
+
+// requireAgentTaskTarget 复核节点是未待审批、未禁用的 Agent 节点。
+func requireAgentTaskTarget(tx *gorm.DB, nodeID string) error {
+	var count int64
+	err := tx.Model(&Node{}).Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNodeNotFound
+	}
+	return nil
+}
 
 // nginxTaskTypes 是互斥排队的 Nginx 固定任务类型，同一节点同时只允许一个未完成任务。
 var nginxTaskTypes = []string{"nginx.install", "nginx.start", "nginx.stop", "nginx.restart", "nginx.reload", "nginx.uninstall"}
@@ -290,12 +382,11 @@ func (s *Store) CreateNginxServiceTask(ctx context.Context, nodeID, taskType str
 }
 
 func (s *Store) createNginxTask(ctx context.Context, nodeID, taskType, method string, requireMissing bool) (AgentTask, error) {
-	var task AgentTask
-	id, idErr := randomCredential(32)
-	if idErr != nil {
-		return task, idErr
+	task, err := newAgentTask(AgentTaskParams{NodeID: nodeID, Type: taskType, Method: method})
+	if err != nil {
+		return AgentTask{}, err
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var node Node
 		if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -321,9 +412,11 @@ func (s *Store) createNginxTask(ctx context.Context, nodeID, taskType, method st
 		if count > 0 {
 			return ErrTaskConflict
 		}
-		task = AgentTask{ID: id, NodeID: nodeID, Type: taskType, Method: method, Status: "queued", CreatedAt: time.Now().UTC()}
 		return tx.Create(&task).Error
 	})
+	if err != nil {
+		return AgentTask{}, err
+	}
 	return task, err
 }
 
@@ -451,16 +544,22 @@ func (s *Store) GetAgentTask(ctx context.Context, nodeID, taskID string) (AgentT
 }
 
 // ClaimAgentTask 以 queued -> running 的条件更新抢占任务，防止同一任务被并发领取。
+// 未到 run_at 的定时任务不可见；即时任务优先于后台和定时任务，同级按创建顺序领取。
 func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, error) {
 	var task AgentTask
+	now := time.Now().UTC()
+	// dispatch 取值来自固定常量集合，直接拼入排序表达式是安全的。
+	dispatchOrder := "CASE WHEN dispatch = '" + types.AgentTaskDispatchImmediate + "' THEN 0 ELSE 1 END"
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("node_id = ? AND status = ?", nodeID, "queued").Order("created_at ASC").Take(&task).Error; err != nil {
+		if err := tx.Where("node_id = ? AND status = ? AND (run_at IS NULL OR run_at <= ?)", nodeID, "queued", now).
+			Order(dispatchOrder).
+			Order("created_at ASC").
+			Take(&task).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
 			return err
 		}
-		now := time.Now().UTC()
 		result := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", task.ID, "queued").Updates(map[string]any{"status": "running", "started_at": now})
 		if result.Error != nil {
 			return result.Error

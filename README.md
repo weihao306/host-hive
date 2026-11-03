@@ -12,7 +12,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
-- Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。固定任务通过长轮询即时下发，Agent 领取后立即执行，网站变更等操作通常在 1 秒内得到结果，不必等待心跳周期。Agent 还会主动建立独立 WSS 终端连接，终端初始只提供 Agent 声明并本地验证的 `root` 用户。终端会话输入输出不持久化，仅记录会话元数据；这是高权限远程 shell，必须保护 Agent 凭证和管理员账户。
+- Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。固定类型任务支持即时与后台下发：即时任务优先领取并唤醒长轮询，后台任务不主动唤醒、等待 Agent 自然轮询并自动回报结果。定时任务目前仅预留调度字段和到期领取判断，尚无创建入口或调度器。Agent 还会主动建立独立 WSS 终端连接，终端初始只提供 Agent 声明并本地验证的 `root` 用户。终端会话输入输出不持久化，仅记录会话元数据；这是高权限远程 shell，必须保护 Agent 凭证和管理员账户。
 
 ## 环境要求
 
@@ -135,7 +135,7 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `log_enabled`、`log_path`（为空表示应用配置时由节点解析默认日志位置）、`custom_config` 和 `effective_target_type`/`effective_target`（实际生效的转发地址，使用自定义配置时取自配置中的 `proxy_pass`）以及 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
 | `GET` | `/api/nodes/:id/websites/:websiteID` | 获取单个网站详情；网站或节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
-| `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计 |
+| `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计。任务响应含 `dispatch`（`immediate`、`background` 或预留的 `scheduled`）及 `run_at`（定时任务计划时间，可为空） |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
 | `POST` | `/api/nodes/:id/tasks/:taskID/fail-stale` | 管理员确认结束开始超过 10 分钟的运行中任务，使其可重新下发 |
 | `POST` | `/api/nodes/:id/websites` | 创建网站；请求包含 `domain`、`target_type`、`target`、`proxy_host`、`rewrites`、`note`、`log_enabled` 和 `log_path`（`log_path` 非绝对路径时返回 `400`）。本机节点同步应用并返回 `201`；Agent 节点返回 `202` 和带 `task_id` 的待生效网站 |
@@ -151,7 +151,7 @@ make rpm SAVE_IMAGE=1
 | `DELETE` | `/api/agents/pending/:id` | 管理员会话拒绝待审批节点并撤销其凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
-| `GET` | `/api/agent/tasks/next` | Agent 领取本节点下一个待执行任务，响应 `{"task":{...}}`，没有任务时为 `{"task":null}`。带 `?wait=<秒>` 时长轮询：没有任务则挂起，直到该节点有新任务入队或等待超时（上限 55 秒，缺省和非法值按不等待处理），反向代理的读超时必须大于该等待时间（Nginx 默认 60 秒）；不带 `wait` 时保持一次性查询语义 |
+| `GET` | `/api/agent/tasks/next` | Agent 领取本节点下一个待执行任务，响应 `{"task":{...}}`，没有任务时为 `{"task":null}`。任务响应含 `dispatch` 和 `run_at`。即时任务优先且会唤醒挂起请求；后台任务不主动唤醒，待自然轮询领取；到期的定时任务可被领取，但目前没有创建入口或调度器。带 `?wait=<秒>` 时长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时（上限 55 秒，缺省和非法值按不等待处理），反向代理的读超时必须大于该等待时间（Nginx 默认 60 秒）；不带 `wait` 时保持一次性查询语义 |
 | `GET` | `/api/agent/websites` | Agent 使用节点凭证获取本节点待探测连通性的网站目标，响应 `{"websites":[{"id","target_type","target"}]}` |
 | `PUT` | `/api/agent/websites/reachability` | Agent 上报在自己主机上的探测结果，请求 `{"results":[{"id":"site_x","status":"ok","latency_ms":3}]}`；只能写入凭证所属节点自己的网站，未知网站 ID 被忽略，单次超过 500 条返回 `413`，请求体格式错误返回 `400` |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |

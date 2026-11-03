@@ -5,6 +5,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"host-hive/internal/storage"
+	"host-hive/pkg/types"
 )
 
 // maxAgentTaskWait 是任务长轮询允许的最长等待时间；留出余量避免被常见反向代理的 60 秒读超时截断。
@@ -73,6 +76,16 @@ func (s *Server) wakeAgentTasks(nodeID string) {
 		return
 	}
 	s.taskWake.notify(nodeID)
+}
+
+// notifyAgentTask 按任务的下发方式唤醒长轮询中的 Agent：
+// 即时任务入队后立即领取；后台任务不唤醒，随 Agent 的长轮询周期自然领取，
+// 结果由 Agent 自动上报到任务记录；定时任务在调度能力实现前不会入队，
+// 到期唤醒由未来的调度器负责。
+func (s *Server) notifyAgentTask(task storage.AgentTask) {
+	if task.Dispatch == "" || task.Dispatch == types.AgentTaskDispatchImmediate {
+		s.wakeAgentTasks(task.NodeID)
+	}
 }
 
 // agentTaskWait 解析长轮询等待时长 ?wait=<秒>；缺省、非法或负值按不等待处理，超过上限时收敛到上限。

@@ -46,8 +46,9 @@ func TestListTasksPaginatesAndFilters(t *testing.T) {
 
 	type taskListResponse struct {
 		Tasks []struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
+			ID       string `json:"id"`
+			Status   string `json:"status"`
+			Dispatch string `json:"dispatch"`
 		} `json:"tasks"`
 		Total    int `json:"total"`
 		Page     int `json:"page"`
@@ -75,6 +76,12 @@ func TestListTasksPaginatesAndFilters(t *testing.T) {
 	code, result := get(base)
 	if code != http.StatusOK || result.Total != 12 || len(result.Tasks) != 10 || result.Page != 1 || result.PageSize != 10 {
 		t.Fatalf("default page = %d %#v", code, result)
+	}
+	// 现有固定任务创建路径默认即时下发，列表响应携带 dispatch 字段。
+	for _, task := range result.Tasks {
+		if task.Dispatch != types.AgentTaskDispatchImmediate {
+			t.Fatalf("task %s dispatch = %q, want immediate", task.ID, task.Dispatch)
+		}
 	}
 	if result.Stats.Total != 12 || result.Stats.Succeeded != 10 || result.Stats.Failed != 1 || result.Stats.Running != 1 {
 		t.Fatalf("stats = %#v", result.Stats)

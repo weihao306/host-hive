@@ -309,14 +309,14 @@ func queueWebsiteApply(tx *gorm.DB, nodeID, method string, task *AgentTask) erro
 	if err != nil {
 		return err
 	}
-	if len(payload) > maxWebsiteApplyPayloadBytes {
+	if len(payload) > maxAgentTaskPayloadBytes {
 		return ErrWebsitePayloadTooLarge
 	}
-	id, err := randomCredential(32)
+	record, err := newAgentTask(AgentTaskParams{NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method, Payload: string(payload)})
 	if err != nil {
 		return err
 	}
-	*task = AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method, Status: "queued", Payload: string(payload), CreatedAt: time.Now().UTC()}
+	*task = record
 	return tx.Create(task).Error
 }
 
@@ -328,7 +328,7 @@ func (s *Store) RecordLocalWebsiteTask(ctx context.Context, nodeID, method strin
 		return err
 	}
 	now := time.Now().UTC()
-	task := AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method,
+	task := AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method, Dispatch: types.AgentTaskDispatchImmediate,
 		Status: "succeeded", CreatedAt: now, StartedAt: &now, FinishedAt: &now}
 	if applyErr != nil {
 		message := applyErr.Error()

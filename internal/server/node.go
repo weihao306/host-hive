@@ -227,7 +227,7 @@ func (s *Server) QueueAgentNginxInstall(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建安装任务"})
 		return
 	}
-	s.wakeAgentTasks(c.Param("id"))
+	s.notifyAgentTask(task)
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
 }
 
@@ -391,7 +391,7 @@ func (s *Server) operateNginxService(c *gin.Context, op nginxServiceOp) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建服务操作任务"})
 		return
 	}
-	s.wakeAgentTasks(c.Param("id"))
+	s.notifyAgentTask(task)
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
 }
 
@@ -409,6 +409,8 @@ type taskSummary struct {
 	Type       string     `json:"type"`
 	Method     string     `json:"method"`
 	Status     string     `json:"status"`
+	Dispatch   string     `json:"dispatch"`
+	RunAt      *time.Time `json:"run_at,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
@@ -435,7 +437,7 @@ func (s *Server) failStaleTask(c *gin.Context) {
 }
 
 func summarizeTask(task storage.AgentTask) taskSummary {
-	return taskSummary{ID: task.ID, NodeID: task.NodeID, Type: task.Type, Method: task.Method, Status: task.Status, Error: task.Error, CreatedAt: task.CreatedAt, StartedAt: task.StartedAt, FinishedAt: task.FinishedAt}
+	return taskSummary{ID: task.ID, NodeID: task.NodeID, Type: task.Type, Method: task.Method, Status: task.Status, Dispatch: task.Dispatch, RunAt: task.RunAt, Error: task.Error, CreatedAt: task.CreatedAt, StartedAt: task.StartedAt, FinishedAt: task.FinishedAt}
 }
 
 // taskListStatuses 是任务列表接口接受的筛选状态，未知状态按不筛选处理。
@@ -520,7 +522,8 @@ func (s *Server) GetTask(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"id": task.ID, "node_id": task.NodeID, "type": task.Type, "method": task.Method,
-		"status": task.Status, "error": task.Error, "created_at": task.CreatedAt,
+		"status": task.Status, "dispatch": task.Dispatch, "run_at": task.RunAt,
+		"error": task.Error, "created_at": task.CreatedAt,
 		"started_at": task.StartedAt, "finished_at": task.FinishedAt,
 		"log": task.Log[offset:], "log_offset": len(task.Log),
 	})

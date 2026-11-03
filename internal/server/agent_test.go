@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
 
@@ -204,6 +205,41 @@ func TestAgentTaskClaimLongPoll(t *testing.T) {
 	}
 	if len(s.taskWake.waiters) != 0 {
 		t.Fatalf("waiter registry leaked after woken poll: %#v", s.taskWake.waiters)
+	}
+}
+
+// TestNotifyAgentTaskOnlyWakesImmediate 验证按任务下发方式决定是否唤醒长轮询：
+// 即时任务入队后立即唤醒该节点的等待者；后台任务不唤醒，等 Agent 的轮询周期自然领取。
+func TestNotifyAgentTaskOnlyWakesImmediate(t *testing.T) {
+	s := newTestServer(t)
+	node := types.Node{ID: "agent_dispatch", Name: "edge", Hostname: "edge", ConnectionType: "agent", Status: "online", Capabilities: []string{}, Nginx: types.Nginx{Installed: true, InstallMethods: []string{"package_manager"}}}
+	if err := s.store.SaveAgentNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+	wakes := s.agentTaskWakes()
+	wake := wakes.subscribe(node.ID)
+	defer wakes.unsubscribe(node.ID, wake)
+
+	background, err := s.store.CreateAgentTask(t.Context(), storage.AgentTaskParams{NodeID: node.ID, Type: "nginx.reload", Dispatch: types.AgentTaskDispatchBackground})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.notifyAgentTask(background)
+	select {
+	case <-wake:
+		t.Fatal("background task woke the long poll")
+	default:
+	}
+
+	immediate, err := s.store.CreateAgentTask(t.Context(), storage.AgentTaskParams{NodeID: node.ID, Type: "nginx.stop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.notifyAgentTask(immediate)
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("immediate task did not wake the long poll")
 	}
 }
 

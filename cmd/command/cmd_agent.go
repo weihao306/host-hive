@@ -539,63 +539,123 @@ var nginxServiceTaskOps = map[string]func(context.Context) error{
 	"nginx.uninstall": system.UninstallNginx,
 }
 
-// runAgentTask 处理 nginx.install / nginx.start / nginx.stop / nginx.restart / nginx.reload / nginx.uninstall / website.apply 任务，
-// 执行前先把状态改为 running，结束后上报终态；
-// 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态。
+// agentTaskEnv 携带执行任务和回报结果所需的依赖；所有任务处理函数共用。
+type agentTaskEnv struct {
+	client     *http.Client
+	base       string
+	credential string
+	nodeID     string
+	collect    func() (types.Node, error)
+}
+
+// agentTaskHandler 执行一种固定任务类型并返回执行错误；
+// 终态上报和成功后的心跳刷新由 runAgentTask 统一完成。
+type agentTaskHandler func(ctx context.Context, env *agentTaskEnv, task agentTask) error
+
+// agentTaskHandlers 是任务类型到执行函数的注册表；新增固定任务类型时在这里注册。
+// 任务类型永远是控制中心预定义的固定操作，不接受用户命令。
+var agentTaskHandlers = map[string]agentTaskHandler{
+	"nginx.install":             runNginxInstallAgentTask,
+	"nginx.start":               runNginxServiceAgentTask,
+	"nginx.stop":                runNginxServiceAgentTask,
+	"nginx.restart":             runNginxServiceAgentTask,
+	"nginx.reload":              runNginxServiceAgentTask,
+	"nginx.uninstall":           runNginxServiceAgentTask,
+	types.AgentTaskWebsiteApply: runWebsiteApplyAgentTask,
+}
+
+// runAgentTask 按注册表分发执行任务：未注册的类型直接上报失败；
+// 任务成功时立即用重新采集的节点状态上报心跳，避免控制面等到下一个心跳周期才刷新 Nginx 运行状态；
+// 最后统一上报 succeeded/failed 终态。
 func runAgentTask(ctx context.Context, client *http.Client, base, credential, nodeID string, task agentTask, collect func() (types.Node, error)) error {
-	status, message := "failed", "unsupported task"
-	// website.apply 的 Method 只记录操作来源（如 create:example.com）供任务日志展示，
-	// 执行内容始终以重新校验过的 Payload 为准，因此不限制 Method 取值。
-	_, isServiceTask := nginxServiceTaskOps[task.Type]
-	valid := task.ID != "" && ((task.Type == "nginx.install" && task.Method == types.NginxInstallMethodPackageManager) ||
-		(isServiceTask && task.Method == "") ||
-		(task.Type == types.AgentTaskWebsiteApply))
-	if !valid {
-		return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
+	env := &agentTaskEnv{client: client, base: base, credential: credential, nodeID: nodeID, collect: collect}
+	handler, ok := agentTaskHandlers[task.Type]
+	if task.ID == "" || !ok {
+		return env.reportTaskResult(ctx, task.ID, "failed", "unsupported task")
 	}
-	local, err := collect()
-	if err == nil && task.Type == "nginx.install" && !local.Nginx.Installed {
-		err = system.InstallNginxWithOutput(ctx, task.Method, func(chunk string) {
-			logCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if logErr := postTaskLog(logCtx, client, base, credential, task.ID, chunk); logErr != nil {
-				fmt.Fprintf(os.Stderr, "report Nginx install log failed for task %s: %v\n", task.ID, logErr)
-			}
-		})
-	}
-	if err == nil {
-		if op, ok := nginxServiceTaskOps[task.Type]; ok {
-			if !local.Nginx.Installed {
-				err = errors.New("nginx is not installed")
-			} else {
-				err = op(ctx)
-			}
-		}
-	}
-	if err == nil && task.Type == types.AgentTaskWebsiteApply {
-		if !local.Nginx.Installed {
-			err = errors.New("nginx is not installed")
-		} else {
-			err = applyAgentWebsites(ctx, task.Payload)
-		}
-	}
-	if err == nil {
-		local, err = collect()
-	}
-	// 卸载成功后不再检测到 nginx 属于预期结果，只有安装任务需要复核可执行文件。
-	if err == nil && task.Type == "nginx.install" && !local.Nginx.Installed {
-		err = errors.New("nginx executable was not detected after installation")
-	}
-	if err != nil {
-		message = err.Error()
+	status, message := "succeeded", ""
+	if err := handler(ctx, env, task); err != nil {
+		status, message = "failed", err.Error()
+	} else if local, err := env.collect(); err != nil {
+		status, message = "failed", err.Error()
 	} else {
-		status, message = "succeeded", ""
-		local.ID = nodeID
-		if reportErr := postAgentJSON(ctx, client, base+"/api/agent/heartbeat", credential, local, nil); reportErr != nil {
+		local.ID = env.nodeID
+		if reportErr := postAgentJSON(ctx, env.client, env.base+"/api/agent/heartbeat", env.credential, local, nil); reportErr != nil {
 			fmt.Fprintf(os.Stderr, "report refreshed node state after task %s failed: %v\n", task.ID, reportErr)
 		}
 	}
-	return postAgentJSON(ctx, client, base+"/api/agent/tasks/"+url.PathEscape(task.ID), credential, map[string]string{"status": status, "error": message}, nil)
+	return env.reportTaskResult(ctx, task.ID, status, message)
+}
+
+// reportTaskResult 上报任务终态（succeeded/failed）和错误信息。
+func (env *agentTaskEnv) reportTaskResult(ctx context.Context, taskID, status, message string) error {
+	return postAgentJSON(ctx, env.client, env.base+"/api/agent/tasks/"+url.PathEscape(taskID), env.credential, map[string]string{"status": status, "error": message}, nil)
+}
+
+// taskLogWriter 返回把任务输出分块转发给控制中心的回调；转发失败只记录本地日志，不中断任务。
+func (env *agentTaskEnv) taskLogWriter(taskID string) func(string) {
+	return func(chunk string) {
+		logCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := postTaskLog(logCtx, env.client, env.base, env.credential, taskID, chunk); err != nil {
+			fmt.Fprintf(os.Stderr, "report task log failed for task %s: %v\n", taskID, err)
+		}
+	}
+}
+
+// runNginxInstallAgentTask 通过包管理器安装 Nginx，安装输出分块转发到任务日志；
+// 已安装时跳过安装，结束后复核可执行文件确实存在（卸载成功后不再检测到 nginx 属于预期结果，
+// 只有安装任务需要复核）。
+func runNginxInstallAgentTask(ctx context.Context, env *agentTaskEnv, task agentTask) error {
+	if task.Method != types.NginxInstallMethodPackageManager {
+		return errors.New("unsupported task")
+	}
+	local, err := env.collect()
+	if err != nil {
+		return err
+	}
+	if !local.Nginx.Installed {
+		if err := system.InstallNginxWithOutput(ctx, task.Method, env.taskLogWriter(task.ID)); err != nil {
+			return err
+		}
+	}
+	if local, err = env.collect(); err != nil {
+		return err
+	}
+	if !local.Nginx.Installed {
+		return errors.New("nginx executable was not detected after installation")
+	}
+	return nil
+}
+
+// runNginxServiceAgentTask 执行 Nginx 启动/停止/重启/重载/卸载固定任务；Method 只允许为空。
+func runNginxServiceAgentTask(ctx context.Context, env *agentTaskEnv, task agentTask) error {
+	op, ok := nginxServiceTaskOps[task.Type]
+	if !ok || task.Method != "" {
+		return errors.New("unsupported task")
+	}
+	local, err := env.collect()
+	if err != nil {
+		return err
+	}
+	if !local.Nginx.Installed {
+		return errors.New("nginx is not installed")
+	}
+	return op(ctx)
+}
+
+// runWebsiteApplyAgentTask 在 Agent 主机上校验并整体应用控制中心下发的网站配置。
+// Method 只记录操作来源（如 create:example.com）供任务日志展示，
+// 执行内容始终以重新校验过的 Payload 为准，因此不限制 Method 取值。
+func runWebsiteApplyAgentTask(ctx context.Context, env *agentTaskEnv, task agentTask) error {
+	local, err := env.collect()
+	if err != nil {
+		return err
+	}
+	if !local.Nginx.Installed {
+		return errors.New("nginx is not installed")
+	}
+	return applyAgentWebsites(ctx, task.Payload)
 }
 
 // probeAgentWebsites 读取控制中心下发的网站代理目标，在 Agent 本机探测连通性后上报结果。

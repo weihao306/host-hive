@@ -93,7 +93,7 @@ func (s *Server) SaveWebsiteConfig(c *gin.Context) {
 		if !s.writeWebsiteTaskError(c, err) {
 			return
 		}
-		s.wakeAgentTasks(nodeID)
+		s.notifyAgentTask(task)
 		// 自定义配置可能改写了转发地址，返回实际生效的目标供页面同步展示。
 		effectiveType, effectiveTarget := system.EffectiveWebsiteTarget(stored)
 		c.JSON(http.StatusAccepted, types.WebsiteConfig{
