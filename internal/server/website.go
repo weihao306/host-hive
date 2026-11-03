@@ -78,6 +78,8 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 			return
 		}
 		stored.TaskID = task.ID
+		// 任务已落库，唤醒长轮询中的 Agent 立即执行，页面不必等待下一个心跳周期。
+		s.wakeAgentTasks(nodeID)
 		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
 		return
 	}
@@ -130,6 +132,7 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 			return
 		}
 		stored.TaskID = task.ID
+		s.wakeAgentTasks(nodeID)
 		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
 		return
 	}
@@ -159,6 +162,7 @@ func (s *Server) DeleteWebsite(c *gin.Context) {
 		if _, taskErr := s.store.QueueWebsiteDelete(c.Request.Context(), nodeID, website.ID); !s.writeWebsiteTaskError(c, taskErr) {
 			return
 		}
+		s.wakeAgentTasks(nodeID)
 		c.Status(http.StatusNoContent)
 		return
 	}

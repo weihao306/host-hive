@@ -17,6 +17,9 @@ import (
 const agentOfflineAfter = 90 * time.Second
 
 func registerAgentRoutes(r *gin.Engine, s *Server) {
+	if s.taskWake == nil {
+		s.taskWake = newAgentTaskWake()
+	}
 	r.POST("/api/agent/enroll", s.enrollAgent)
 	r.PUT("/api/agent/heartbeat", s.agentHeartbeat)
 	r.PUT("/api/agent/tasks/:taskID", s.updateAgentTask)
@@ -204,18 +207,52 @@ func (s *Server) updateAgentTask(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+// claimAgentTask 让 Agent 领取下一个待执行任务。
+// 带 ?wait=<秒> 时为长轮询：没有任务就挂起，直到该节点有新任务入队或等待超时才返回 {"task": null}，
+// 使网站编辑等操作的等待时间取决于 Agent 的执行耗时，而不是心跳周期。
+// 不带 wait 参数时保持原有一次性查询行为。
 func (s *Server) claimAgentTask(c *gin.Context) {
-	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
+	ctx := c.Request.Context()
+	nodeID, err := s.store.AgentNode(ctx, bearer(c))
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
 		return
 	}
-	task, err := s.store.ClaimAgentTask(c.Request.Context(), nodeID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not claim agent task"})
-		return
+	wakes := s.agentTaskWakes()
+	deadline := time.Now().Add(agentTaskWait(c.Query("wait")))
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		// 先登记等待再查询：任务恰好在查询与登记之间入队时，唤醒信号不会丢失。
+		wake := wakes.subscribe(nodeID)
+		task, err := s.store.ClaimAgentTask(ctx, nodeID)
+		if err != nil {
+			wakes.unsubscribe(nodeID, wake)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not claim agent task"})
+			return
+		}
+		if task != nil {
+			wakes.unsubscribe(nodeID, wake)
+			c.JSON(http.StatusOK, gin.H{"task": task})
+			return
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			wakes.unsubscribe(nodeID, wake)
+			c.JSON(http.StatusOK, gin.H{"task": nil})
+			return
+		}
+		select {
+		case <-ctx.Done():
+			// Agent 断开或请求被取消：不写响应，只清理登记。
+			wakes.unsubscribe(nodeID, wake)
+			return
+		case <-wake:
+		case <-time.After(remaining):
+		}
+		wakes.unsubscribe(nodeID, wake)
 	}
-	c.JSON(http.StatusOK, gin.H{"task": task})
 }
 
 // 单次日志块上限 64 KiB，数据库侧还会限制任务日志总量。

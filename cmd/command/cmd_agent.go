@@ -31,7 +31,15 @@ import (
 	"github.com/titanous/json5"
 )
 
-const agentReportInterval = 30 * time.Second
+const (
+	// agentReportInterval 是心跳与网站连通性探测的周期。
+	agentReportInterval = 30 * time.Second
+	// agentTaskWait 是任务长轮询请求的服务端等待时长，任务入队后由控制中心立即唤醒。
+	agentTaskWait = 25 * time.Second
+	// agentTaskFallbackPoll 在服务端不支持长轮询（立即返回空结果）时补齐轮询间隔，
+	// 避免与旧版控制中心形成紧密循环。
+	agentTaskFallbackPoll = 5 * time.Second
+)
 
 type agentConfig struct {
 	Server     string `json:"server"`
@@ -79,8 +87,9 @@ func agentCommand() *cobra.Command {
 	return cmd
 }
 
-// runAgent 首次运行时用注册令牌换取凭据并写入配置文件，之后循环上报心跳、领取任务；
-// 上报失败按指数退避重试，最长 30 秒。
+// runAgent 首次运行时用注册令牌换取凭据并写入配置文件，之后并行运行两个循环：
+// 心跳与连通性探测按 30 秒周期上报，任务通过长轮询即时领取；
+// 任一请求失败都按指数退避重试，最长 30 秒。
 func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
 	if logger == nil {
 		logger = slog.Default()
@@ -134,58 +143,125 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 	}
 	go runAgentTerminal(ctx, base, config.Credential, config.NodeID, logger)
 
+	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
+	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
+	var loops sync.WaitGroup
+	loops.Add(2)
+	go func() {
+		defer loops.Done()
+		runAgentReportLoop(ctx, client, base, config.Credential, config.NodeID, name, collect, logger)
+	}()
+	go func() {
+		defer loops.Done()
+		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, logger)
+	}()
+	loops.Wait()
+	return nil
+}
+
+// runAgentReportLoop 每 30 秒采集并上报一次本机状态，成功后重新探测网站代理目标的连通性；
+// 采集或上报失败按指数退避重试，最长 30 秒。
+func runAgentReportLoop(ctx context.Context, client *http.Client, base, credential, nodeID, name string, collect func() (types.Node, error), logger *slog.Logger) {
 	backoff := time.Second
 	for {
-		node, collectErr := collect()
-		if collectErr == nil {
-			node.ID = config.NodeID
+		node, err := collect()
+		if err == nil {
+			node.ID = nodeID
 			if strings.TrimSpace(name) != "" {
 				node.Name = strings.TrimSpace(name)
 			}
-			collectErr = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", config.Credential, node, nil)
-			if collectErr == nil {
-				var taskResponse struct {
-					Task *agentTask `json:"task"`
-				}
-				collectErr = getAgentJSON(ctx, client, base+"/api/agent/tasks/next", config.Credential, &taskResponse)
-				if collectErr == nil && taskResponse.Task != nil {
-					if err := runAgentTask(ctx, client, base, config.Credential, config.NodeID, *taskResponse.Task, collect); err != nil {
-						logger.Warn("agent task failed", "task_id", taskResponse.Task.ID, "error", err)
-					}
-				}
-				if collectErr == nil {
-					// 网站配置任务可能刚刚改变代理目标，因此每轮上报后都在本机重新探测连通性。
-					// 探测失败只记录日志，不影响心跳与任务的重试节奏。
-					if err := probeAgentWebsites(ctx, client, base, config.Credential); err != nil {
-						logger.Warn("website reachability probe failed", "error", err)
-					}
+			err = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", credential, node, nil)
+			if err == nil {
+				// 探测失败只记录日志，不影响心跳的重试节奏。
+				if probeErr := probeAgentWebsites(ctx, client, base, credential); probeErr != nil {
+					logger.Warn("website reachability probe failed", "error", probeErr)
 				}
 			}
 		}
-		if collectErr == nil {
+		if err == nil {
 			backoff = time.Second
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(agentReportInterval):
+			if !agentSleep(ctx, agentReportInterval) {
+				return
 			}
 			continue
 		}
 		if ctx.Err() != nil {
-			return nil
+			return
 		}
-		logger.Warn("agent report failed; retrying", "error", collectErr, "retry_in", backoff)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(backoff):
+		logger.Warn("agent report failed; retrying", "error", err, "retry_in", backoff)
+		if !agentSleep(ctx, backoff) {
+			return
 		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-			if backoff > 30*time.Second {
-				backoff = 30 * time.Second
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+// runAgentTaskLoop 长轮询领取任务并串行执行：控制中心在任务入队后立即唤醒请求，
+// 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
+func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), logger *slog.Logger) {
+	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
+	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
+	backoff := time.Second
+	for ctx.Err() == nil {
+		task, waited, err := claimAgentTask(ctx, taskClient, base, credential, agentTaskWait)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
 			}
+			logger.Warn("claim agent task failed; retrying", "error", err, "retry_in", backoff)
+			if !agentSleep(ctx, backoff) {
+				return
+			}
+			backoff = min(backoff*2, 30*time.Second)
+			continue
 		}
+		backoff = time.Second
+		if task == nil {
+			if waited < agentTaskWait/2 {
+				agentSleep(ctx, agentTaskFallbackPoll)
+			}
+			continue
+		}
+		if err := runAgentTask(ctx, client, base, credential, nodeID, *task, collect); err != nil {
+			logger.Warn("agent task failed", "task_id", task.ID, "error", err)
+		}
+		// 任务可能改变了 Nginx 状态或网站代理目标，立即重新探测连通性，
+		// 页面不必等到下一轮心跳才刷新结果。
+		if err := probeAgentWebsites(ctx, client, base, credential); err != nil {
+			logger.Warn("website reachability probe failed", "error", err)
+		}
+	}
+}
+
+// claimAgentTask 领取下一个待执行任务，同时返回本次请求实际等待的时长，
+// 供调用方判断服务端是否支持长轮询；没有任务时返回 nil。
+func claimAgentTask(ctx context.Context, client *http.Client, base, credential string, wait time.Duration) (*agentTask, time.Duration, error) {
+	endpoint := base + "/api/agent/tasks/next"
+	if wait > 0 {
+		endpoint += "?wait=" + strconv.Itoa(int(wait/time.Second))
+	}
+	started := time.Now()
+	var response struct {
+		Task *agentTask `json:"task"`
+	}
+	if err := getAgentJSON(ctx, client, endpoint, credential, &response); err != nil {
+		return nil, time.Since(started), err
+	}
+	return response.Task, time.Since(started), nil
+}
+
+// agentSleep 等待 d 或 ctx 取消；返回 false 表示已取消，调用方应退出循环。
+func agentSleep(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 

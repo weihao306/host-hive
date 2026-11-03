@@ -126,6 +126,87 @@ func TestAgentEnrollmentHeartbeatAndRevocation(t *testing.T) {
 	}
 }
 
+// TestAgentTaskWaitParsing 验证长轮询等待参数：缺省、非法和负值按不等待处理，超过上限时收敛。
+func TestAgentTaskWaitParsing(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want time.Duration
+	}{
+		{"", 0}, {"abc", 0}, {"-5", 0}, {"0", 0}, {"25", 25 * time.Second}, {" 30 ", 30 * time.Second}, {"999", maxAgentTaskWait},
+	} {
+		if got := agentTaskWait(tc.raw); got != tc.want {
+			t.Errorf("agentTaskWait(%q) = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}
+
+// TestAgentTaskClaimLongPoll 验证长轮询领取任务：没有任务时挂起并按超时返回空结果，
+// 管理员排队任务后挂起的请求被立即唤醒并领取到该任务；登记簿在请求结束后不残留等待者。
+func TestAgentTaskClaimLongPoll(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, credential := enrollWebsiteAgent(t, router, true)
+
+	// 没有任务时长轮询挂起至超时，再返回与旧 Agent 兼容的空结果。
+	started := time.Now()
+	idle := agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next?wait=1", credential, "")
+	if idle.Code != http.StatusOK || !strings.Contains(idle.Body.String(), `"task":null`) {
+		t.Fatalf("idle long poll status=%d body=%s", idle.Code, idle.Body)
+	}
+	if elapsed := time.Since(started); elapsed < 900*time.Millisecond {
+		t.Fatalf("idle long poll returned after %v, want it to hold until the timeout", elapsed)
+	}
+	if s.taskWake == nil || len(s.taskWake.waiters) != 0 {
+		t.Fatalf("waiter registry leaked after idle poll: %#v", s.taskWake.waiters)
+	}
+
+	// 长轮询挂起期间排队 Nginx 重载任务：请求应被唤醒并领取到该任务，而不是等到 wait 超时。
+	results := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		results <- agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next?wait=10", credential, "")
+	}()
+	// 轮询等待者登记，确认请求已挂起后才排队任务，覆盖唤醒路径而不是入队前的首次查询。
+	registered := false
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		s.taskWake.mu.Lock()
+		registered = len(s.taskWake.waiters[nodeID]) == 1
+		s.taskWake.mu.Unlock()
+		if registered {
+			break
+		}
+	}
+	if !registered {
+		t.Fatal("long poll did not register a waiter")
+	}
+	reload := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/nginx/reload", `{"confirmed":true}`)
+	if reload.Code != http.StatusAccepted {
+		t.Fatalf("queue reload status=%d body=%s", reload.Code, reload.Body)
+	}
+	var response *httptest.ResponseRecorder
+	select {
+	case response = <-results:
+	case <-time.After(8 * time.Second):
+		t.Fatal("long poll was not woken by the queued task")
+	}
+	if response.Code != http.StatusOK {
+		t.Fatalf("woken claim status=%d body=%s", response.Code, response.Body)
+	}
+	var claimed struct {
+		Task *struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		} `json:"task"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &claimed); err != nil || claimed.Task == nil || claimed.Task.Type != "nginx.reload" {
+		t.Fatalf("woken claim task=%#v err=%v body=%s", claimed, err, response.Body)
+	}
+	if len(s.taskWake.waiters) != 0 {
+		t.Fatalf("waiter registry leaked after woken poll: %#v", s.taskWake.waiters)
+	}
+}
+
 func TestAdminCanFailStaleAgentTask(t *testing.T) {
 	s := newTestServer(t)
 	node := types.Node{ID: "agent_stale", Name: "edge", Hostname: "edge", ConnectionType: "agent", Status: "online", Capabilities: []string{}, Nginx: types.Nginx{InstallMethods: []string{"package_manager"}}}

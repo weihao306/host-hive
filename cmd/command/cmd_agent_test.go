@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +54,9 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 				cancel()
 			}
 			w.WriteHeader(http.StatusOK)
+		case "/api/agent/tasks/next":
+			// 任务循环独立长轮询领取任务；本次测试不下发任务。
+			_, _ = w.Write([]byte(`{"task":null}`))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -176,6 +180,100 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 		reported.Results[1].Status != types.WebsiteReachUnreachable ||
 		reported.Results[1].Error == "" {
 		t.Fatalf("unreachable result = %#v", reported.Results[1])
+	}
+}
+
+// TestRunAgentClaimsTaskByLongPoll 确认任务循环用长轮询即时领取任务：
+// 控制中心在请求挂起期间才下发任务，Agent 不必等待 30 秒心跳周期就能执行并回报结果。
+func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
+	payload := `[{"id":"site_1","node_id":"agent_web","domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}]`
+	var (
+		mu        sync.Mutex
+		served    bool
+		result    map[string]string
+		appliedAt time.Time
+	)
+	var cancel context.CancelFunc
+	started := time.Now()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/agent/tasks/next":
+			if r.URL.Query().Get("wait") == "" {
+				t.Errorf("task claim did not request a long poll: %q", r.URL.RawQuery)
+			}
+			mu.Lock()
+			first := !served
+			served = true
+			mu.Unlock()
+			if !first {
+				_, _ = w.Write([]byte(`{"task":null}`))
+				return
+			}
+			// 模拟任务在长轮询挂起期间入队：控制中心唤醒请求并返回任务。
+			time.Sleep(300 * time.Millisecond)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": map[string]string{
+				"id": "task-1", "type": types.AgentTaskWebsiteApply, "method": "config:edge.test", "payload": payload,
+			}})
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/websites":
+			_, _ = w.Write([]byte(`{"websites":[]}`))
+		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
+			mu.Lock()
+			_ = json.NewDecoder(r.Body).Decode(&result)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+			if cancel != nil {
+				time.AfterFunc(200*time.Millisecond, cancel)
+			}
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent.json")
+	if err := writeAgentConfig(configPath, agentConfig{
+		Server:     strings.TrimRight(server.URL, "/"),
+		NodeID:     "agent_web",
+		Credential: "secret-credential",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	original := applyAgentWebsites
+	t.Cleanup(func() { applyAgentWebsites = original })
+	var gotPayload string
+	applyAgentWebsites = func(_ context.Context, body string) error {
+		mu.Lock()
+		gotPayload, appliedAt = body, time.Now()
+		mu.Unlock()
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	collect := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
+			Nginx: types.Nginx{Installed: true, Running: true}}, nil
+	}
+	if err := runAgent(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if gotPayload != payload {
+		t.Fatalf("applied payload = %q, want %q", gotPayload, payload)
+	}
+	if result["status"] != "succeeded" {
+		t.Fatalf("reported result = %#v", result)
+	}
+	// 任务在长轮询挂起后立即执行，远快于 30 秒心跳周期。
+	if elapsed := appliedAt.Sub(started); elapsed > 10*time.Second {
+		t.Fatalf("task ran %v after agent start, want immediate pickup by long poll", elapsed)
 	}
 }
 

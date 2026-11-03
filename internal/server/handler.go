@@ -35,6 +35,8 @@ type Server struct {
 	probeWebsites                 func(context.Context, []types.Website) []types.WebsiteReachabilityReport
 	allowInsecureAgentConnections bool
 	terminal                      *terminalRegistry
+	// taskWake 登记长轮询等待任务的 Agent，任务入队后立即唤醒，见 agent_task_wake.go。
+	taskWake *agentTaskWake
 }
 
 type HandlerOptions struct{ AllowInsecureAgentConnections bool }
@@ -72,7 +74,7 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 			return err
 		}
 	}
-	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}, allowInsecureAgentConnections: options.AllowInsecureAgentConnections, terminal: newTerminalRegistry()}
+	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}, allowInsecureAgentConnections: options.AllowInsecureAgentConnections, terminal: newTerminalRegistry(), taskWake: newAgentTaskWake()}
 	if options.AllowInsecureAgentConnections {
 		logger.Warn("insecure agent WebSocket connections enabled; use only for development")
 	}

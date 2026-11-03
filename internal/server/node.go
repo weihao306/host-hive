@@ -227,6 +227,7 @@ func (s *Server) QueueAgentNginxInstall(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建安装任务"})
 		return
 	}
+	s.wakeAgentTasks(c.Param("id"))
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
 }
 
@@ -390,6 +391,7 @@ func (s *Server) operateNginxService(c *gin.Context, op nginxServiceOp) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建服务操作任务"})
 		return
 	}
+	s.wakeAgentTasks(c.Param("id"))
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
 }
 
