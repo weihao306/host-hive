@@ -18,6 +18,7 @@ export interface Website {
   id: string;
   node_id: string;
   domain: string;
+  aliases?: string[];
   target_type: string;
   target: string;
   proxy_host: string;
@@ -46,6 +47,7 @@ export interface Website {
 
 export interface WebsiteInput {
   domain: string;
+  aliases?: string[];
   target_type: string;
   target: string;
   proxy_host: string;

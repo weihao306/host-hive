@@ -61,6 +61,7 @@ type Website struct {
 	ID         string           `json:"id"`
 	NodeID     string           `json:"node_id"`
 	Domain     string           `json:"domain"`
+	Aliases    []string         `json:"aliases"`
 	TargetType string           `json:"target_type"`
 	Target     string           `json:"target"`
 	ProxyHost  string           `json:"proxy_host"`
@@ -97,6 +98,7 @@ type WebsiteRewrite struct {
 
 type WebsiteInput struct {
 	Domain     string           `json:"domain"`
+	Aliases    []string         `json:"aliases"`
 	TargetType string           `json:"target_type"`
 	Target     string           `json:"target"`
 	ProxyHost  string           `json:"proxy_host"`

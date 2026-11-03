@@ -109,6 +109,25 @@ func TestApplyWritesOneConfigPerWebsite(t *testing.T) {
 	}
 }
 
+func TestRenderWebsiteIncludesAliasServerNames(t *testing.T) {
+	site := testSite("app.example.com")
+	site.Aliases = []string{"www.example.com:88", "*.example.com"}
+	content, err := RenderWebsite(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "server_name app.example.com www.example.com:88 *.example.com;") {
+		t.Fatalf("config = %s", content)
+	}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatal(err)
+	}
+	site.Aliases = []string{"app.example.com"}
+	if err := ValidateWebsite(site); err == nil {
+		t.Fatal("expected duplicate domain error")
+	}
+}
+
 func TestApplyRemovesLegacySharedConfig(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, legacyWebsiteConfig)

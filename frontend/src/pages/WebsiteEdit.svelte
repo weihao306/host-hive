@@ -31,13 +31,12 @@
     { key: "config", label: "配置文件", available: true },
     { key: "redirect", label: "重定向", available: false },
   ];
-  type SectionKey = "basic" | "config";
+  type SectionKey = "basic" | "domains" | "config";
   // 分区选择同步到地址栏 ?tab=，刷新或分享链接后仍停留在当前分区。
   function initialSection(): SectionKey {
     if (typeof window === "undefined") return "basic";
-    return new URLSearchParams(window.location.search).get("tab") === "config"
-      ? "config"
-      : "basic";
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return tab === "config" || tab === "domains" ? tab : "basic";
   }
   let activeSection = $state<SectionKey>(initialSection());
 
@@ -47,6 +46,9 @@
 
   // 表单字段从网站数据初始化；保存失败时保留已填写内容。
   let formTargetType = $state("url");
+  let formAliases = $state<string[]>([]);
+  let selectedAliases = $state<string[]>([]);
+  let aliasInput = $state("");
   let formTarget = $state("");
   let formProxyHost = $state("$host");
   let formRewrites = $state<WebsiteRewrite[]>([{ from: "", to: "" }]);
@@ -105,12 +107,12 @@
     }
   });
   const pageTitle = $derived(
-    activeSection === "config" ? "编辑配置文件" : "编辑网站",
+    activeSection === "config" ? "编辑配置文件" : activeSection === "domains" ? "域名管理" : "编辑网站",
   );
   const pageEyebrow = $derived(
     activeSection === "config"
       ? "NODE PANEL / WEBSITES / EDIT / CONFIG FILE"
-      : "NODE PANEL / WEBSITES / EDIT",
+      : activeSection === "domains" ? "NODE PANEL / WEBSITES / EDIT / DOMAINS" : "NODE PANEL / WEBSITES / EDIT",
   );
   const pageSubtitle = $derived(
     activeSection === "config"
@@ -176,6 +178,8 @@
 
   function fillForm(site: Website) {
     formTargetType = site.target_type || "url";
+    formAliases = [...(site.aliases || [])];
+    selectedAliases = [];
     formTarget = site.target;
     formProxyHost = site.proxy_host || "$host";
     formRewrites =
@@ -220,6 +224,20 @@
     formRewrites = [...formRewrites, { from: "", to: "" }];
   }
 
+  function addAlias() {
+    const value = aliasInput.trim().toLowerCase();
+    if (!value) return;
+    if (value === website?.domain || formAliases.includes(value)) { formError = "域名已存在"; return; }
+    formAliases = [...formAliases, value];
+    aliasInput = "";
+    formError = "";
+  }
+
+  function removeAlias(alias: string) {
+    formAliases = formAliases.filter((item) => item !== alias);
+    selectedAliases = selectedAliases.filter((item) => item !== alias);
+  }
+
   function removeRewrite(index: number) {
     if (formRewrites.length <= 1) return;
     formRewrites = formRewrites.filter((_, item) => item !== index);
@@ -233,6 +251,7 @@
     try {
       await updateWebsite(pathNodeID, website.id, {
         domain: website.domain,
+        aliases: formAliases,
         target_type: formTargetType,
         target: formTarget,
         proxy_host: formProxyHost,
@@ -254,13 +273,13 @@
   }
 
   function switchSection(key: string) {
-    if (key !== "basic" && key !== "config") return;
+    if (key !== "basic" && key !== "domains" && key !== "config") return;
     if (activeSection === key) return;
     activeSection = key;
     // 同步到地址栏，刷新后停留在当前分区；不产生新的历史记录。
     const url = new URL(window.location.href);
-    if (key === "config") url.searchParams.set("tab", "config");
-    else url.searchParams.delete("tab");
+    if (key === "basic") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", key);
     window.history.replaceState({}, "", url);
   }
 
@@ -501,7 +520,7 @@
 
   <nav class="editor-sections" aria-label="网站编辑器分区">
     {#each sections as section (section.key)}
-      {#if section.available}
+      {#if section.available || section.key === "domains"}
         <button
           type="button"
           class="section-tab"
@@ -745,6 +764,22 @@
           >
         </div>
       </form>
+    {:else if activeSection === "domains"}
+      <section class="editor-card domains-card" aria-label="域名管理">
+        <header class="card-heading"><h2>站点域名</h2><p>{website.domain} · 共 {formAliases.length + 1} 个绑定域名</p></header>
+        <div class="domain-info"><strong>域名填写规则</strong><p>每行一个域名，默认端口为 80；支持通配符，例如 *.example.com。</p><p>需要添加其他端口时直接填写域名:端口，例如 www.example.com:88。</p></div>
+        <div class="alias-add"><input aria-label="添加域名" placeholder="例如 www.example.com:88" bind:value={aliasInput} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); addAlias(); } }} /><button type="button" class="save-button" onclick={addAlias}>＋ 添加域名</button></div>
+        <div class="alias-list"><div class="alias-row alias-head"><input type="checkbox" aria-label="选择全部别名" checked={selectedAliases.length === formAliases.length && formAliases.length > 0} onchange={(event) => selectedAliases = event.currentTarget.checked ? [...formAliases] : []} /><span>域名</span><span>端口</span><span>类型</span><span>操作</span></div>
+          <div class="alias-row"><input type="checkbox" checked disabled aria-label="主域名" /><strong>{website.domain}</strong><span>80</span><span class="domain-badge">主域名</span><span>不可操作</span></div>
+          {#each formAliases as alias (alias)}
+            {@const port = alias.match(/:(\d+)$/)?.[1] || "80"}
+            <div class="alias-row"><input type="checkbox" checked={selectedAliases.includes(alias)} onchange={(event) => selectedAliases = event.currentTarget.checked ? [...selectedAliases, alias] : selectedAliases.filter((item) => item !== alias)} /><strong>{alias}</strong><span>{port}</span><span class="domain-badge">{alias.startsWith("*.") ? "通配符" : "别名"}</span><span><button type="button" class="link-button" onclick={() => { aliasInput = alias; removeAlias(alias); }}>编辑</button> <button type="button" class="danger-link" onclick={() => removeAlias(alias)}>删除</button></span></div>
+          {/each}
+        </div>
+        <button type="button" class="cancel-button" disabled={!selectedAliases.length} onclick={() => { formAliases = formAliases.filter((item) => !selectedAliases.includes(item)); selectedAliases = []; }}>请选择删除</button>
+        <p class="domains-footnote">主域名是站点标识，不能删除；删除其他域名后会重新校验 server_name 配置。</p>
+        <div class="form-actions"><a class="cancel-button" href={websitesURL}>取消</a><button type="button" class="save-button" disabled={saving} onclick={() => void submit(new Event("submit") as SubmitEvent)}>{saving ? "正在保存…" : "保存更改"}</button></div>
+      </section>
     {:else}
       <form onsubmit={submitConfig}>
         <section class="editor-card config-card" aria-label="站点配置文件">
@@ -931,6 +966,20 @@
     border-radius: 7px;
     background: #eaf3ef;
   }
+
+  .domains-card { padding: 26px 32px; }
+  .domain-info { margin: 20px 0; padding: 16px 20px; border: 1px solid #dceee6; border-radius: 8px; background: #f1f8f5; color: #527168; font-size: 12px; }
+  .domain-info p { margin: 7px 0 0; color: #82928f; }
+  .alias-add { display: flex; gap: 10px; margin: 22px 0 14px; }
+  .alias-add input { flex: 1; }
+  .alias-list { margin-bottom: 20px; }
+  .alias-row { display: grid; grid-template-columns: 34px minmax(180px, 1fr) 110px 150px 140px; align-items: center; gap: 14px; min-height: 60px; border-bottom: 1px solid #ecf1ef; color: #526963; font-size: 12px; }
+  .alias-row strong { color: #228365; font-weight: 500; overflow-wrap: anywhere; }
+  .alias-head { min-height: 44px; background: #f4f8f6; color: #82928f; }
+  .domain-badge { display: inline-block; width: fit-content; padding: 5px 10px; border-radius: 20px; background: #e8f5ef; color: #228365; font-size: 10px; }
+  .danger-link { border: 0; background: none; color: #b36d64; cursor: pointer; font-size: 11px; }
+  .domains-footnote { margin: 18px 0 0; color: #82928f; font-size: 12px; }
+  @media (max-width: 760px) { .domains-card { padding: 18px; } .alias-row { grid-template-columns: 24px minmax(120px, 1fr) 44px 70px; gap: 6px; } .alias-row > :last-child { grid-column: 2 / -1; } }
 
   .section-tab {
     padding: 5px 14px;

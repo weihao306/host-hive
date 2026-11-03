@@ -226,12 +226,23 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 		logPath = ""
 	}
 	return types.Website{ID: "site_" + hex.EncodeToString(randomID[:]), NodeID: nodeID,
-		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
+		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), Aliases: normalizeAliases(input.Aliases), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
 		LogEnabled: input.LogEnabled, LogPath: logPath,
 		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
 		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
 		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}
+}
+
+func normalizeAliases(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value != "" {
+			result = append(result, value)
+		}
+	}
+	return result
 }
 
 func validateWebsiteInput(website types.Website) error {

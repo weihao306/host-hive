@@ -28,7 +28,7 @@ var websiteLogPathPattern = regexp.MustCompile(`^/([A-Za-z0-9._+@:-]+/?)+$`)
 // websiteTemplate 为每个启用站点生成一个 server 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`server {
     listen 80;
-    server_name {{.Domain}};
+    server_name {{.ServerNames}};
     {{- if .AccessLog}}
     access_log {{.AccessLog}};
     {{- end}}
@@ -695,6 +695,14 @@ func ValidateWebsite(website types.Website) error {
 	if !websiteDomainPattern.MatchString(strings.TrimSpace(website.Domain)) || strings.Contains(website.Domain, "..") {
 		return errors.New("域名格式无效")
 	}
+	seen := map[string]bool{strings.ToLower(website.Domain): true}
+	for _, alias := range website.Aliases {
+		alias = strings.TrimSpace(alias)
+		if !validWebsiteServerName(alias) || seen[strings.ToLower(alias)] {
+			return errors.New("别名域名格式无效或重复")
+		}
+		seen[strings.ToLower(alias)] = true
+	}
 	if website.TargetType != types.WebsiteTargetURL && website.TargetType != types.WebsiteTargetUNIX {
 		return errors.New("目标类型不受支持")
 	}
@@ -725,6 +733,23 @@ func ValidateWebsite(website types.Website) error {
 	return nil
 }
 
+func validWebsiteServerName(domain string) bool {
+	if host, port, found := strings.Cut(domain, ":"); found {
+		if port == "" {
+			return false
+		}
+		value, err := strconv.Atoi(port)
+		if err != nil || value < 1 || value > 65535 {
+			return false
+		}
+		domain = host
+	}
+	if strings.HasPrefix(domain, "*.") {
+		domain = "wildcard." + strings.TrimPrefix(domain, "*.")
+	}
+	return websiteDomainPattern.MatchString(domain) && !strings.Contains(domain, "..")
+}
+
 // RenderWebsite 渲染单个站点的 server 块；UNIX Socket 目标会转换为 http://unix:... 形式。
 // 启用记录日志且未解析日志路径（LogPath 为空）时返回错误；Apply 会先解析默认位置再调用。
 // 站点设置了自定义配置时原样返回该内容，忽略自动生成的 server 块。
@@ -750,13 +775,14 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 	} else if strings.TrimSpace(accessLog) == "" {
 		return nil, errors.New("启用记录日志时必须先解析日志文件路径")
 	}
+	names := append([]string{website.Domain}, website.Aliases...)
 	data := struct {
-		Domain    string
-		ProxyHost string
-		ProxyPass string
-		Rewrites  []types.WebsiteRewrite
-		AccessLog string
-	}{website.Domain, website.ProxyHost, proxyPass, website.Rewrites, accessLog}
+		ServerNames string
+		ProxyHost   string
+		ProxyPass   string
+		Rewrites    []types.WebsiteRewrite
+		AccessLog   string
+	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog}
 	if err := websiteTemplate.Execute(&output, data); err != nil {
 		return nil, fmt.Errorf("render nginx config: %w", err)
 	}

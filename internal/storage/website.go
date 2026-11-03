@@ -18,6 +18,7 @@ type Website struct {
 	ID         string                 `gorm:"primaryKey;size:64"`
 	NodeID     string                 `gorm:"column:node_id;size:64;not null;index;uniqueIndex:idx_website_node_domain"`
 	Domain     string                 `gorm:"size:253;not null;uniqueIndex:idx_website_node_domain"`
+	Aliases    []string               `gorm:"serializer:json;type:text;not null;default:'[]'"`
 	TargetType string                 `gorm:"column:target_type;size:16;not null"`
 	Target     string                 `gorm:"size:1024;not null"`
 	ProxyHost  string                 `gorm:"column:proxy_host;size:255;not null"`
@@ -66,7 +67,7 @@ func (s *Store) GetWebsite(ctx context.Context, nodeID, id string) (types.Websit
 func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error {
 	now := Timestamp{Time: time.Now().UTC()}
 	record := Website{
-		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
+		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain, Aliases: nonNilStrings(website.Aliases),
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
@@ -133,7 +134,7 @@ func (w Website) toType() types.Website {
 		checked := w.ReachabilityCheckedAt.Time
 		reachability.CheckedAt = &checked
 	}
-	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, TargetType: w.TargetType,
+	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, Aliases: nonNilStrings(w.Aliases), TargetType: w.TargetType,
 		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites), Note: w.Note,
 		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
 		CustomConfig: w.CustomConfig,
@@ -203,7 +204,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 			return ErrWebsiteNotFound
 		}
 		record := Website{
-			ID: website.ID, NodeID: nodeID, Domain: website.Domain,
+			ID: website.ID, NodeID: nodeID, Domain: website.Domain, Aliases: nonNilStrings(website.Aliases),
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
 			LogEnabled: website.LogEnabled, LogPath: website.LogPath,
@@ -215,7 +216,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
+			Select("domain", "aliases", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
