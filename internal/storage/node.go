@@ -249,11 +249,11 @@ type AgentCredential struct {
 // Payload carries a type-specific body, currently only the full desired website list
 // for website.apply tasks, and is always re-validated before execution.
 type AgentTask struct {
-	ID         string     `gorm:"primaryKey;size:64" json:"id"`
-	NodeID     string     `gorm:"index;not null;size:64" json:"node_id"`
-	Type       string     `gorm:"not null" json:"type"`
-	Method     string     `gorm:"not null" json:"method"`
-	Status     string     `gorm:"index;not null" json:"status"`
+	ID     string `gorm:"primaryKey;size:64" json:"id"`
+	NodeID string `gorm:"index;not null;size:64" json:"node_id"`
+	Type   string `gorm:"not null" json:"type"`
+	Method string `gorm:"not null" json:"method"`
+	Status string `gorm:"index;not null" json:"status"`
 	// Dispatch 是任务下发方式（immediate/background/scheduled），决定唤醒与排队优先级。
 	Dispatch string `gorm:"not null;default:'immediate'" json:"dispatch"`
 	// RunAt 是定时任务的最早可领取时间；即时和后台任务为 NULL，表示随时可领取。
