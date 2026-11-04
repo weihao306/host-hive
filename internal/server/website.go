@@ -53,7 +53,7 @@ func (s *Server) ListWebsites(c *gin.Context) {
 //
 // @Summary 获取网站详情
 // @Description 返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、
-// @Description 日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。
+// @Description 路径级重定向规则、日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。
 // @Tags 网站
 // @Produce json
 // @Param id path string true "节点 ID"
@@ -85,8 +85,8 @@ func (s *Server) GetWebsite(c *gin.Context) {
 // @Summary 创建网站
 // @Description 创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；
 // @Description Agent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。
-// @Description 节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复或 log_path
-// @Description 非绝对路径返回 400。需要管理员会话。
+// @Description 节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复，redirects
+// @Description 中源路径或目标非法、状态码不是 301/302，或 log_path 非绝对路径返回 400。需要管理员会话。
 // @Tags 网站
 // @Accept json
 // @Produce json
@@ -144,8 +144,9 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 // UpdateWebsite 更新网站或启停网站。
 //
 // @Summary 更新网站
-// @Description 更新站点配置并重新应用。更新请求中省略 proxies 字段表示保留现有路径级代理规则，
-// @Description 提交空数组表示清空；基础配置表单不修改自定义配置，配置文件接口是唯一的修改入口。
+// @Description 更新站点配置并重新应用。更新请求中省略 proxies 或 redirects 字段表示保留现有的
+// @Description 路径级代理规则和重定向规则，提交空数组表示清空；基础配置表单不修改自定义配置，
+// @Description 配置文件接口是唯一的修改入口。
 // @Description 本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。
 // @Description 需要管理员会话。
 // @Tags 网站
@@ -200,6 +201,10 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 	// 提交空数组才表示清空全部规则。
 	if input.Proxies == nil {
 		website.Proxies = current.Proxies
+	}
+	// redirects 字段与 proxies 语义一致：省略表示保留现有重定向规则，空数组表示清空。
+	if input.Redirects == nil {
+		website.Redirects = current.Redirects
 	}
 	if err := validateWebsiteInput(website); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -323,6 +328,7 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), Aliases: normalizeAliases(input.Aliases), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
 		Proxies:    normalizeWebsiteProxies(input.Proxies),
+		Redirects:  normalizeWebsiteRedirects(input.Redirects),
 		LogEnabled: input.LogEnabled, LogPath: logPath,
 		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
 		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
@@ -351,6 +357,33 @@ func normalizeWebsiteProxies(values []types.WebsiteProxy) []types.WebsiteProxy {
 			continue
 		}
 		result = append(result, proxy)
+	}
+	return result
+}
+
+// normalizeWebsiteRedirects 清理路径级重定向规则：逐字段去掉首尾空白，未指定状态码时按 301
+// 处理，完全空白的规则直接丢弃；其余非法内容由 system.ValidateWebsite 报错。
+// 入参为 nil 时返回 nil，保留「不修改重定向规则」的语义。
+func normalizeWebsiteRedirects(values []types.WebsiteRedirect) []types.WebsiteRedirect {
+	if values == nil {
+		return nil
+	}
+	result := make([]types.WebsiteRedirect, 0, len(values))
+	for _, value := range values {
+		redirect := types.WebsiteRedirect{
+			Path:          strings.TrimSpace(value.Path),
+			Target:        strings.TrimSpace(value.Target),
+			Code:          value.Code,
+			PreserveQuery: value.PreserveQuery,
+			Enabled:       value.Enabled,
+		}
+		if redirect.Code == 0 {
+			redirect.Code = types.WebsiteRedirectPermanent
+		}
+		if redirect.Path == "" && redirect.Target == "" {
+			continue
+		}
+		result = append(result, redirect)
 	}
 	return result
 }

@@ -687,3 +687,109 @@ func TestValidateWebsiteProxies(t *testing.T) {
 		t.Fatalf("max proxies: %v", err)
 	}
 }
+
+// TestRenderWebsiteRedirectLocations 确认每条启用的重定向规则生成一个精确匹配的 location，
+// 停用的规则不写入配置；站内路径目标补全为 $scheme://$host 前缀，保留参数时追加 $is_args$args。
+func TestRenderWebsiteRedirectLocations(t *testing.T) {
+	site := testSite("app.example.com")
+	site.Proxies = []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}
+	site.Redirects = []types.WebsiteRedirect{
+		{Path: "/old", Target: "https://app.example.com/new", Code: types.WebsiteRedirectPermanent, PreserveQuery: true, Enabled: true},
+		{Path: "/promo", Target: "/index.html", Code: types.WebsiteRedirectTemporary, Enabled: true},
+		{Path: "/paused", Target: "https://example.com/paused", Code: types.WebsiteRedirectPermanent, Enabled: false},
+	}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	content, err := RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	want := `        proxy_pass http://127.0.0.1:8081;
+    }
+
+    location = /old {
+        return 301 https://app.example.com/new$is_args$args;
+    }
+
+    location = /promo {
+        return 302 $scheme://$host/index.html;
+    }
+}
+`
+	if !strings.HasSuffix(string(content), want) {
+		t.Fatalf("config = %q", content)
+	}
+	// 停用规则不写入 Nginx。
+	if strings.Contains(string(content), "/paused") {
+		t.Fatalf("disabled rule rendered: %q", content)
+	}
+	// 重定向不改变根路径的实际生效地址：第一个 proxy_pass 仍是站点代理目标。
+	targetType, target, ok := ParseProxyTarget(string(content))
+	if !ok || targetType != types.WebsiteTargetURL || target != "http://127.0.0.1:3000" {
+		t.Fatalf("effective target = %q %q %v", targetType, target, ok)
+	}
+}
+
+// TestValidateWebsiteRedirects 覆盖重定向规则的校验：源路径、重复与代理冲突、状态码和目标地址。
+func TestValidateWebsiteRedirects(t *testing.T) {
+	site := testSite("a.test")
+	site.Redirects = []types.WebsiteRedirect{{Path: "/old", Target: "https://app.example.com/new", Code: types.WebsiteRedirectPermanent, PreserveQuery: true, Enabled: true}}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("valid redirect: %v", err)
+	}
+	site.Redirects = []types.WebsiteRedirect{{Path: "/promo", Target: "/index.html", Code: types.WebsiteRedirectTemporary, Enabled: false}}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("valid disabled redirect: %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		redirects []types.WebsiteRedirect
+		proxies   []types.WebsiteProxy
+		want      string
+	}{
+		{"根路径", []types.WebsiteRedirect{{Path: "/", Target: "https://example.com", Code: 301, Enabled: true}}, nil, "不能为 /"},
+		{"相对源路径", []types.WebsiteRedirect{{Path: "old", Target: "https://example.com", Code: 301, Enabled: true}}, nil, "源路径"},
+		{"源路径注入字符", []types.WebsiteRedirect{{Path: "/old; rm -rf /", Target: "https://example.com", Code: 301, Enabled: true}}, nil, "源路径"},
+		{"源路径变量", []types.WebsiteRedirect{{Path: "/$host", Target: "https://example.com", Code: 301, Enabled: true}}, nil, "源路径"},
+		{"重复源路径", []types.WebsiteRedirect{
+			{Path: "/old", Target: "https://example.com/a", Code: 301, Enabled: true},
+			{Path: "/old", Target: "https://example.com/b", Code: 302, Enabled: true},
+		}, nil, "重复"},
+		{"与代理规则冲突", []types.WebsiteRedirect{{Path: "/api/", Target: "https://example.com", Code: 301, Enabled: true}},
+			[]types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}, "冲突"},
+		{"状态码无效", []types.WebsiteRedirect{{Path: "/old", Target: "https://example.com", Code: 200, Enabled: true}}, nil, "状态码"},
+		{"状态码缺失", []types.WebsiteRedirect{{Path: "/old", Target: "https://example.com", Enabled: true}}, nil, "状态码"},
+		{"目标为空", []types.WebsiteRedirect{{Path: "/old", Code: 301, Enabled: true}}, nil, "目标地址不能为空"},
+		{"目标带查询", []types.WebsiteRedirect{{Path: "/old", Target: "https://example.com/new?a=1", Code: 301, Enabled: true}}, nil, "查询字符串"},
+		{"目标带变量", []types.WebsiteRedirect{{Path: "/old", Target: "https://example.com/$host", Code: 301, Enabled: true}}, nil, "非法字符"},
+		{"目标含分号", []types.WebsiteRedirect{{Path: "/old", Target: "https://example.com/new;x", Code: 301, Enabled: true}}, nil, "非法字符"},
+		{"目标协议无效", []types.WebsiteRedirect{{Path: "/old", Target: "ftp://example.com", Code: 301, Enabled: true}}, nil, "URL 目标地址无效"},
+		{"站内目标无效", []types.WebsiteRedirect{{Path: "/old", Target: "/a'b", Code: 301, Enabled: true}}, nil, "目标地址"},
+	}
+	for _, tt := range tests {
+		site := testSite("a.test")
+		site.Redirects = tt.redirects
+		site.Proxies = tt.proxies
+		err := ValidateWebsite(site)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: ValidateWebsite = %v, want error containing %q", tt.name, err, tt.want)
+		}
+	}
+
+	// 规则数量上限。
+	many := make([]types.WebsiteRedirect, 0, maxWebsiteRedirects+1)
+	for index := 0; index <= maxWebsiteRedirects; index++ {
+		many = append(many, types.WebsiteRedirect{Path: fmt.Sprintf("/r%d", index), Target: "https://example.com", Code: 301, Enabled: true})
+	}
+	site = testSite("a.test")
+	site.Redirects = many
+	if err := ValidateWebsite(site); err == nil || !strings.Contains(err.Error(), "数量超出限制") {
+		t.Fatalf("too many redirects: %v", err)
+	}
+	site.Redirects = many[:maxWebsiteRedirects]
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("max redirects: %v", err)
+	}
+}

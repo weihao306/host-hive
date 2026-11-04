@@ -25,8 +25,14 @@ var websiteDomainPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,25
 var websitePathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`)
 var websiteLogPathPattern = regexp.MustCompile(`^/([A-Za-z0-9._+@:-]+/?)+$`)
 
+// websiteRedirectPathPattern 限制重定向源路径和站内目标路径的字符集：在通用 URI 路径字符
+// 基础上排除对 Nginx 配置有语法含义的字符（$ 变量、; 分隔符和引号），
+// 生成的 location 与 return 指令因此不需要任何转义。
+var websiteRedirectPathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!&()*+,=:@/%-]*$`)
+
 // websiteTemplate 为每个启用站点生成一个 server 块：根路径 location 来自代理目标，
-// 每条路径级代理规则追加一个 location 块；Apply 在渲染前统一校验字段。
+// 每条路径级代理规则追加一个 location 块，每条启用的重定向规则追加一个精确匹配的
+// location 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`server {
     listen 80;
     server_name {{.ServerNames}};
@@ -52,6 +58,12 @@ var websiteTemplate = template.Must(template.New("website").Parse(`server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass {{.ProxyPass}};
+    }
+    {{- end}}
+    {{- range .Redirects}}
+
+    location = {{.Path}} {
+        return {{.Code}} {{.Target}};
     }
     {{- end}}
 }
@@ -728,6 +740,9 @@ func ValidateWebsite(website types.Website) error {
 	if err := validateWebsiteProxies(website.Proxies); err != nil {
 		return err
 	}
+	if err := validateWebsiteRedirects(website.Redirects, website.Proxies); err != nil {
+		return err
+	}
 	// 启用记录日志时允许留空（应用配置时解析默认位置），自定义路径必须是绝对路径。
 	if website.LogEnabled && website.LogPath != "" {
 		if !filepath.IsAbs(website.LogPath) || len(website.LogPath) > 1024 ||
@@ -792,6 +807,73 @@ func validateWebsiteTarget(targetType, target string) error {
 	return nil
 }
 
+// maxWebsiteRedirects 限制单站点的路径级重定向规则数量，与代理规则保持同一量级。
+const maxWebsiteRedirects = 32
+
+// validateWebsiteRedirects 校验路径级重定向规则：源路径必须以 / 开头、不能为根路径 /、
+// 互不重复，也不能与代理规则路径冲突（精确匹配的 location 会让同路径代理规则失效）；
+// 状态码仅支持 301 和 302；目标必须是 http/https 绝对地址或以 / 开头的站内路径。
+func validateWebsiteRedirects(redirects []types.WebsiteRedirect, proxies []types.WebsiteProxy) error {
+	if len(redirects) > maxWebsiteRedirects {
+		return fmt.Errorf("重定向规则数量超出限制（最多 %d 条）", maxWebsiteRedirects)
+	}
+	proxied := map[string]bool{}
+	for _, proxy := range proxies {
+		proxied[proxy.Path] = true
+	}
+	seen := map[string]bool{}
+	for _, redirect := range redirects {
+		if redirect.Path == "/" {
+			return errors.New("重定向源路径不能为 /，根路径由代理目标决定")
+		}
+		if !websiteRedirectPathPattern.MatchString(redirect.Path) {
+			return fmt.Errorf("重定向源路径 %q 无效", redirect.Path)
+		}
+		if seen[redirect.Path] {
+			return fmt.Errorf("重定向源路径 %q 重复", redirect.Path)
+		}
+		seen[redirect.Path] = true
+		if proxied[redirect.Path] {
+			return fmt.Errorf("重定向源路径 %q 与代理规则冲突，同一路径只能生效一种", redirect.Path)
+		}
+		if redirect.Code != types.WebsiteRedirectPermanent && redirect.Code != types.WebsiteRedirectTemporary {
+			return fmt.Errorf("重定向 %s：状态码仅支持 301 和 302", redirect.Path)
+		}
+		if err := validateWebsiteRedirectTarget(redirect.Target); err != nil {
+			return fmt.Errorf("重定向 %s：%w", redirect.Path, err)
+		}
+	}
+	return nil
+}
+
+// validateWebsiteRedirectTarget 校验重定向目标：站内路径以 / 开头，跨站目标必须是
+// http/https 绝对地址。两者都不允许携带查询字符串和锚点（原始参数由「保留 URI 参数」
+// 选项统一追加），也不允许空白和 Nginx 配置语法字符，生成的 return 指令因此无需转义。
+func validateWebsiteRedirectTarget(target string) error {
+	if target == "" {
+		return errors.New("目标地址不能为空")
+	}
+	if strings.ContainsAny(target, "?#") {
+		return errors.New("目标地址不能携带查询字符串或锚点，需要时勾选「保留 URI 参数」")
+	}
+	if strings.IndexFunc(target, func(r rune) bool {
+		return r <= ' ' || r == 0x7f || strings.ContainsRune(";\"'{}\\$", r)
+	}) >= 0 {
+		return errors.New("目标地址包含空白或 Nginx 配置非法字符")
+	}
+	if strings.HasPrefix(target, "/") {
+		if !websiteRedirectPathPattern.MatchString(target) {
+			return errors.New("站内目标路径无效")
+		}
+		return nil
+	}
+	u, err := url.ParseRequestURI(target)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("URL 目标地址无效")
+	}
+	return nil
+}
+
 func validWebsiteServerName(domain string) bool {
 	if host, port, found := strings.Cut(domain, ":"); found {
 		if port == "" {
@@ -838,6 +920,19 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 	for _, proxy := range website.Proxies {
 		locations = append(locations, websiteLocation{Path: proxy.Path, ProxyPass: websiteProxyPass(proxy.TargetType, proxy.Target)})
 	}
+	// 每条启用的重定向规则生成一个精确匹配的 location（= 前缀），排在代理规则之后；
+	// 精确匹配优先于所有前缀 location，停用的规则只保留在网站记录中、不写入配置。
+	redirects := make([]websiteRedirect, 0, len(website.Redirects))
+	for _, redirect := range website.Redirects {
+		if !redirect.Enabled {
+			continue
+		}
+		redirects = append(redirects, websiteRedirect{
+			Path:   redirect.Path,
+			Code:   redirect.Code,
+			Target: websiteRedirectTarget(redirect.Target, redirect.PreserveQuery),
+		})
+	}
 	data := struct {
 		ServerNames string
 		ProxyHost   string
@@ -845,7 +940,8 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		Rewrites    []types.WebsiteRewrite
 		AccessLog   string
 		Locations   []websiteLocation
-	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog, locations}
+		Redirects   []websiteRedirect
+	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog, locations, redirects}
 	if err := websiteTemplate.Execute(&output, data); err != nil {
 		return nil, fmt.Errorf("render nginx config: %w", err)
 	}
@@ -856,6 +952,26 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 type websiteLocation struct {
 	Path      string
 	ProxyPass string
+}
+
+// websiteRedirect 是模板中一条重定向 location 块的数据。
+type websiteRedirect struct {
+	Path   string
+	Code   int
+	Target string
+}
+
+// websiteRedirectTarget 把重定向目标转换为 return 指令使用的地址：站内路径补全为
+// $scheme://$host 前缀的绝对地址（跟随请求协议与访问域名）；保留参数时追加
+// $is_args$args，把原始查询字符串原样带到目标地址。
+func websiteRedirectTarget(target string, preserveQuery bool) string {
+	if strings.HasPrefix(target, "/") {
+		target = "$scheme://$host" + target
+	}
+	if preserveQuery {
+		target += "$is_args$args"
+	}
+	return target
 }
 
 // websiteProxyPass 把代理目标转换为 nginx proxy_pass 的写法：

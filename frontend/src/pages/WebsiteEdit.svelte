@@ -14,6 +14,7 @@
     WebsiteConfig,
     WebsiteInput,
     WebsiteProxy,
+    WebsiteRedirect,
     WebsiteRewrite,
   } from "../lib/types/website";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
@@ -24,21 +25,24 @@
   const pathNodeID = $derived(decodeURIComponent(nodeId || "local"));
   const pathWebsiteID = $derived(decodeURIComponent(websiteId || ""));
 
-  // 编辑器分区：当前实现基础配置、域名管理、URL 代理和配置文件，其余分区即将支持。
+  // 编辑器分区：当前实现基础配置、域名管理、URL 代理、配置文件和重定向，其余分区即将支持。
   const sections = [
     { key: "basic", label: "基础配置", available: true },
     { key: "domains", label: "域名管理", available: true },
     { key: "url-proxy", label: "URL 代理", available: true },
     { key: "proxy", label: "代理配置", available: false },
     { key: "config", label: "配置文件", available: true },
-    { key: "redirect", label: "重定向", available: false },
+    { key: "redirect", label: "重定向", available: true },
   ];
-  type SectionKey = "basic" | "domains" | "url-proxy" | "config";
+  type SectionKey = "basic" | "domains" | "url-proxy" | "config" | "redirect";
   // 分区选择同步到地址栏 ?tab=，刷新或分享链接后仍停留在当前分区。
   function initialSection(): SectionKey {
     if (typeof window === "undefined") return "basic";
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "config" || tab === "domains" || tab === "url-proxy"
+    return tab === "config" ||
+      tab === "domains" ||
+      tab === "url-proxy" ||
+      tab === "redirect"
       ? tab
       : "basic";
   }
@@ -77,6 +81,20 @@
   let proxyError = $state("");
   let proxyNotice = $state("");
   let proxySaving = $state(false);
+
+  // 重定向分区：站点的路径级重定向规则，编辑中的规则先放入草稿字段，保存后立即应用。
+  let formRedirects = $state<WebsiteRedirect[]>([]);
+  let redirectEditorOpen = $state(false);
+  // 编辑中的规则在原列表中的下标，-1 表示新增。
+  let redirectEditorIndex = $state(-1);
+  let redirectPath = $state("");
+  let redirectTarget = $state("");
+  let redirectCode = $state(301);
+  let redirectPreserveQuery = $state(true);
+  let redirectEnabled = $state(true);
+  let redirectError = $state("");
+  let redirectNotice = $state("");
+  let redirectSaving = $state(false);
 
   // 配置文件分区：编辑站点配置文件原文，保存前由节点执行 nginx -t 校验。
   let configView = $state<WebsiteConfig | null>(null);
@@ -131,6 +149,8 @@
         return "域名管理";
       case "url-proxy":
         return "URL 代理";
+      case "redirect":
+        return "重定向";
       default:
         return "编辑网站";
     }
@@ -143,6 +163,8 @@
         return "NODE PANEL / WEBSITES / EDIT / DOMAINS";
       case "url-proxy":
         return "NODE PANEL / WEBSITES / EDIT / URL PROXY";
+      case "redirect":
+        return "NODE PANEL / WEBSITES / EDIT / REDIRECT";
       default:
         return "NODE PANEL / WEBSITES / EDIT";
     }
@@ -156,6 +178,10 @@
       case "url-proxy":
         return website
           ? `为 ${website.domain} 管理多个路径级反向代理规则`
+          : "正在读取网站配置…";
+      case "redirect":
+        return website
+          ? `管理 ${website.domain} 的域名和路径跳转规则`
           : "正在读取网站配置…";
       default:
         return "修改反向代理配置 · 保存后应用到当前节点";
@@ -178,6 +204,9 @@
   const rootProxyTarget = $derived(website?.effective_target || website?.target || "");
   const proxyEditorTitle = $derived(
     proxyEditorIndex >= 0 ? "编辑代理规则" : "添加代理规则",
+  );
+  const redirectEditorTitle = $derived(
+    redirectEditorIndex >= 0 ? "编辑重定向规则" : "添加重定向规则",
   );
 
   // 使用自定义配置且配置里的 proxy_pass 与网站记录不同时，在代理目标下提示实际生效的地址，
@@ -237,6 +266,7 @@
     formNote = site.note;
     formEnabled = site.enabled;
     formProxies = (site.proxies ?? []).map((rule) => ({ ...rule }));
+    formRedirects = (site.redirects ?? []).map((rule) => ({ ...rule }));
     formLogEnabled = site.log_enabled;
     // 已有自定义路径时视为用户输入，不再自动覆盖为默认值。
     formLogPath = site.log_path ?? "";
@@ -349,8 +379,80 @@
     await saveProxies(formProxies.filter((_, item) => item !== index));
   }
 
-  // 代理规则单独保存：其余字段沿用已保存的网站记录，避免把其他分区未保存的编辑一起提交。
-  function websiteInputFrom(site: Website, proxies: WebsiteProxy[]): WebsiteInput {
+  // 打开重定向规则编辑器；index 为 -1 表示新增规则。
+  function openRedirectEditor(index: number) {
+    const rule = index >= 0 ? formRedirects[index] : undefined;
+    redirectEditorIndex = index;
+    redirectPath = rule?.path ?? "";
+    redirectTarget = rule?.target ?? "";
+    redirectCode = rule?.code ?? 301;
+    redirectPreserveQuery = rule?.preserve_query ?? true;
+    redirectEnabled = rule?.enabled ?? true;
+    redirectError = "";
+    redirectEditorOpen = true;
+  }
+
+  function closeRedirectEditor() {
+    redirectEditorOpen = false;
+    redirectEditorIndex = -1;
+    redirectError = "";
+  }
+
+  // 提交前做一次本地校验，减少无效请求；服务端仍会完整校验。
+  function validateRedirectDraft(): string {
+    const path = redirectPath.trim();
+    if (!path.startsWith("/")) return "源路径必须以 / 开头。";
+    if (path === "/")
+      return "根路径 / 由「基础配置」的代理目标决定，不能作为重定向源。";
+    const target = redirectTarget.trim();
+    if (target === "") return "请填写目标地址。";
+    if (/[?#\s]/.test(target))
+      return "目标地址不能携带查询字符串、锚点或空白；需要参数时勾选「保留 URI 参数」。";
+    if (!target.startsWith("/") && !/^https?:\/\//i.test(target))
+      return "目标地址应为 http/https 完整地址，或以 / 开头的站内路径。";
+    if (formProxies.some((rule) => rule.path === path))
+      return `源路径 ${path} 已配置代理规则，同一路径只能生效一种。`;
+    const duplicated = formRedirects.some(
+      (rule, index) => index !== redirectEditorIndex && rule.path === path,
+    );
+    if (duplicated) return `源路径 ${path} 已存在。`;
+    return "";
+  }
+
+  async function submitRedirectEditor() {
+    if (!website || redirectSaving) return;
+    const message = validateRedirectDraft();
+    if (message !== "") {
+      redirectError = message;
+      return;
+    }
+    const rule: WebsiteRedirect = {
+      path: redirectPath.trim(),
+      target: redirectTarget.trim(),
+      code: redirectCode,
+      preserve_query: redirectPreserveQuery,
+      enabled: redirectEnabled,
+    };
+    const next = [...formRedirects];
+    if (redirectEditorIndex >= 0) next[redirectEditorIndex] = rule;
+    else next.push(rule);
+    if (await saveRedirects(next)) closeRedirectEditor();
+  }
+
+  async function removeRedirect(index: number) {
+    const rule = formRedirects[index];
+    if (!rule || redirectSaving) return;
+    if (!window.confirm(`删除 ${rule.path} 的重定向规则并重新应用配置？`)) return;
+    await saveRedirects(formRedirects.filter((_, item) => item !== index));
+  }
+
+  // 规则单独保存：其余字段沿用已保存的网站记录，避免把其他分区未保存的编辑一起提交；
+  // proxies 与 redirects 传 undefined 表示保留该字段的现有规则。
+  function websiteInputFrom(
+    site: Website,
+    proxies?: WebsiteProxy[],
+    redirects?: WebsiteRedirect[],
+  ): WebsiteInput {
     return {
       domain: site.domain,
       aliases: [...(site.aliases ?? [])],
@@ -362,6 +464,7 @@
         to: item.to,
       })),
       proxies,
+      redirects,
       note: site.note,
       log_enabled: site.log_enabled,
       log_path: site.log_path ?? "",
@@ -400,6 +503,37 @@
     }
   }
 
+  // 保存重定向规则列表：本机节点执行 nginx -t 并 reload，Agent 节点排队 website.apply。
+  // 返回是否保存成功，失败时保留编辑器内容供修改。
+  async function saveRedirects(redirects: WebsiteRedirect[]): Promise<boolean> {
+    if (!website || redirectSaving) return false;
+    redirectError = "";
+    redirectNotice = "";
+    redirectSaving = true;
+    try {
+      const updated = await updateWebsite(
+        pathNodeID,
+        website.id,
+        websiteInputFrom(website, undefined, redirects),
+      );
+      website = updated;
+      formRedirects = (updated.redirects ?? []).map((rule) => ({ ...rule }));
+      redirectNotice = updated.task_id
+        ? "已排队配置下发任务，Agent 受理后应用。"
+        : "规则已通过 nginx -t 校验并应用。";
+      // 自动生成的配置内容已变化，丢弃配置文件分区的缓存，下次进入时重新读取。
+      configView = null;
+      configLoadError = "";
+      return true;
+    } catch (error) {
+      redirectError =
+        error instanceof Error ? error.message : "保存重定向规则失败。";
+      return false;
+    } finally {
+      redirectSaving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!website || saving) return;
@@ -434,7 +568,8 @@
       key !== "basic" &&
       key !== "domains" &&
       key !== "url-proxy" &&
-      key !== "config"
+      key !== "config" &&
+      key !== "redirect"
     ) {
       return;
     }
@@ -672,6 +807,15 @@
         onclick={() => openProxyEditor(-1)}
       >
         ＋ 添加反向代理
+      </button>
+    {:else if activeSection === "redirect" && website !== null}
+      <button
+        type="button"
+        class="save-button"
+        disabled={redirectSaving}
+        onclick={() => openRedirectEditor(-1)}
+      >
+        ＋ 添加重定向
       </button>
     {:else}
       <a class="back-button" href={websitesURL}>
@@ -1100,6 +1244,154 @@
           {proxyError}
         </p>
       </section>
+    {:else if activeSection === "redirect"}
+      <section class="editor-card redirect-card" aria-label="重定向">
+        <header class="card-heading">
+          <h2>重定向规则</h2>
+          <p>源路径精确匹配，保存后与站点配置一起校验并应用</p>
+        </header>
+
+        {#if website.custom_config}
+          <p class="custom-config-note" role="note">
+            该站点正在使用「配置文件」分区保存的自定义配置；规则会保存到网站记录，
+            但在配置文件分区恢复自动生成前不会写入 Nginx。
+            <button
+              type="button"
+              class="link-button"
+              onclick={() => switchSection("config")}>前往配置文件</button
+            >
+          </p>
+        {/if}
+
+        <div class="redirect-list">
+          <div class="redirect-row redirect-head">
+            <span>状态</span><span>源</span><span>目标 URL</span><span>模式</span
+            ><span>参数</span><span>操作</span>
+          </div>
+          {#each formRedirects as rule, index (index)}
+            <div class="redirect-row">
+              <span class="redirect-state">
+                <i
+                  class="state-dot"
+                  class:on={rule.enabled}
+                  aria-hidden="true"></i>
+                {rule.enabled ? "启用" : "停用"}
+              </span>
+              <span class="mono">{rule.path}</span>
+              <span class="mono">{rule.target}</span>
+              <span>{rule.code}</span>
+              <span>{rule.preserve_query ? "保留" : "丢弃"}</span>
+              <span class="redirect-ops">
+                <button
+                  type="button"
+                  class="link-button"
+                  disabled={redirectSaving}
+                  onclick={() => openRedirectEditor(index)}>设置</button
+                >
+                <button
+                  type="button"
+                  class="danger-link"
+                  disabled={redirectSaving}
+                  onclick={() => void removeRedirect(index)}>删除</button
+                >
+              </span>
+            </div>
+          {/each}
+        </div>
+
+        {#if redirectEditorOpen}
+          <div class="proxy-editor">
+            <p class="proxy-editor-title">{redirectEditorTitle}</p>
+            <div class="proxy-field">
+              <label for="redirect-path">源路径</label>
+              <input
+                id="redirect-path"
+                class="mono"
+                placeholder="/old"
+                maxlength="200"
+                bind:value={redirectPath}
+              />
+            </div>
+            <div class="proxy-field">
+              <label for="redirect-target">目标地址</label>
+              <input
+                id="redirect-target"
+                class="mono"
+                placeholder="https://app.example.com/new 或 /new"
+                bind:value={redirectTarget}
+              />
+            </div>
+            <div class="proxy-field">
+              <label for="redirect-code">模式</label>
+              <select id="redirect-code" class="redirect-code" bind:value={redirectCode}>
+                <option value={301}>301 永久重定向</option>
+                <option value={302}>302 临时重定向</option>
+              </select>
+            </div>
+            <div class="proxy-field">
+              <span class="redirect-options-label" id="redirect-options">选项</span>
+              <div class="redirect-checks" role="group" aria-labelledby="redirect-options">
+                <label class="log-toggle">
+                  <input type="checkbox" bind:checked={redirectPreserveQuery} />
+                  <span>保留 URI 参数</span>
+                </label>
+                <label class="log-toggle">
+                  <input type="checkbox" bind:checked={redirectEnabled} />
+                  <span>启用该规则</span>
+                </label>
+              </div>
+            </div>
+            <div class="proxy-editor-actions">
+              <button
+                type="button"
+                class="cancel-button"
+                disabled={redirectSaving}
+                onclick={closeRedirectEditor}>取消</button
+              >
+              <button
+                type="button"
+                class="save-button"
+                disabled={redirectSaving}
+                onclick={() => void submitRedirectEditor()}
+              >
+                {redirectSaving ? "正在保存…" : "保存规则"}
+              </button>
+            </div>
+          </div>
+        {/if}
+
+        <div class="proxy-hint" role="note">
+          <strong>重定向说明</strong>
+          <p>
+            301 用于永久迁移，302 用于临时跳转；「保留 URI
+            参数」会把原始查询字符串带到目标地址。
+          </p>
+          <p>
+            源路径按精确匹配生效；目标支持 http/https
+            完整地址或以 / 开头的站内路径。规则应用前执行 nginx
+            -t；失败时保留原配置并显示错误。
+          </p>
+        </div>
+
+        {#if formRedirects.length === 0}
+          <div class="proxy-empty">
+            <span>尚未配置重定向规则</span>
+            <button
+              type="button"
+              class="link-button"
+              disabled={redirectSaving}
+              onclick={() => openRedirectEditor(-1)}>＋ 添加规则</button
+            >
+          </div>
+        {/if}
+
+        <p class="proxy-status" role="status" hidden={redirectNotice === ""}>
+          {redirectNotice}
+        </p>
+        <p class="form-error" role="alert" hidden={redirectError === ""}>
+          {redirectError}
+        </p>
+      </section>
     {:else}
       <form onsubmit={submitConfig}>
         <section class="editor-card config-card" aria-label="站点配置文件">
@@ -1324,6 +1616,20 @@
   .proxy-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 16px 18px; border: 1px solid #e2ebe7; border-radius: 8px; background: #fafcfa; color: #82928f; font-size: 12px; }
   .proxy-status { margin: 16px 0 0; color: #228365; font-size: 12px; }
   @media (max-width: 760px) { .proxy-card { padding: 18px; } .proxy-row { grid-template-columns: minmax(90px, 1fr) 120px; gap: 6px; padding: 8px 10px; } .proxy-row > :nth-child(3) { display: none; } .proxy-head > :nth-child(3) { display: none; } .proxy-field { grid-template-columns: 1fr; gap: 6px; } }
+
+  .redirect-card { padding: 26px 32px; }
+  .redirect-list { margin-top: 20px; }
+  .redirect-row { display: grid; grid-template-columns: 90px minmax(90px, 0.9fr) minmax(180px, 1.5fr) 56px 56px 110px; align-items: center; gap: 14px; min-height: 56px; padding: 0 14px; border-bottom: 1px solid #ecf1ef; color: #526963; font-size: 12px; }
+  .redirect-row .mono { color: #1c302e; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+  .redirect-head { min-height: 44px; border: 0; border-radius: 7px; background: #f4f8f6; color: #82928f; font-size: 11px; }
+  .redirect-state { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .state-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #c6d2ce; }
+  .state-dot.on { background: #27b98f; }
+  .redirect-ops { display: flex; align-items: center; gap: 12px; }
+  .redirect-code { max-width: 240px; }
+  .redirect-options-label { color: #38534c; font-size: 12px; font-weight: 600; }
+  .redirect-checks { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  @media (max-width: 760px) { .redirect-card { padding: 18px; } .redirect-row { grid-template-columns: minmax(80px, 0.9fr) minmax(120px, 1.4fr) 110px; gap: 6px; padding: 8px 10px; } .redirect-row > :nth-child(1), .redirect-row > :nth-child(4), .redirect-row > :nth-child(5) { display: none; } }
 
   .section-tab {
     padding: 5px 14px;
@@ -2076,6 +2382,32 @@
 
   :global(html[data-theme="dark"]) .proxy-status {
     color: #8ee2c4;
+  }
+
+  :global(html[data-theme="dark"]) .redirect-row {
+    border-color: #2c3a36;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .redirect-row .mono {
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .redirect-head {
+    background: #20352d;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .state-dot {
+    background: #3a4a45;
+  }
+
+  :global(html[data-theme="dark"]) .state-dot.on {
+    background: #27b98f;
+  }
+
+  :global(html[data-theme="dark"]) .redirect-options-label {
+    color: #c7d5d0;
   }
 
   :global(html[data-theme="dark"]) .remove-rewrite {

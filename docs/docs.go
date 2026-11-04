@@ -2237,7 +2237,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；\nAgent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。\n节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复或 log_path\n非绝对路径返回 400。需要管理员会话。",
+                "description": "创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；\nAgent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。\n节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复，redirects\n中源路径或目标非法、状态码不是 301/302，或 log_path 非绝对路径返回 400。需要管理员会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2326,7 +2326,7 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/websites/{websiteID}": {
             "get": {
-                "description": "返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、\n日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。",
+                "description": "返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、\n路径级重定向规则、日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。",
                 "produces": [
                     "application/json"
                 ],
@@ -2378,7 +2378,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "更新站点配置并重新应用。更新请求中省略 proxies 字段表示保留现有路径级代理规则，\n提交空数组表示清空；基础配置表单不修改自定义配置，配置文件接口是唯一的修改入口。\n本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。\n需要管理员会话。",
+                "description": "更新站点配置并重新应用。更新请求中省略 proxies 或 redirects 字段表示保留现有的\n路径级代理规则和重定向规则，提交空数组表示清空；基础配置表单不修改自定义配置，\n配置文件接口是唯一的修改入口。\n本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。\n需要管理员会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -3479,6 +3479,13 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "redirects": {
+                    "description": "Redirects 是路径级重定向规则；每条启用的规则在站点的 server 块中生成一个\n精确匹配的 location，以 return 301/302 跳转到目标地址。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteRedirect"
+                    }
+                },
                 "rewrites": {
                     "type": "array",
                     "items": {
@@ -3585,6 +3592,13 @@ const docTemplate = `{
                 "proxy_host": {
                     "type": "string"
                 },
+                "redirects": {
+                    "description": "Redirects 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteRedirect"
+                    }
+                },
                 "rewrites": {
                     "type": "array",
                     "items": {
@@ -3646,6 +3660,31 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteRedirect": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 是响应状态码，仅支持 301（永久）和 302（临时）。",
+                    "type": "integer"
+                },
+                "enabled": {
+                    "description": "Enabled 为 false 时规则只保存在网站记录中，不写入 Nginx 配置。",
+                    "type": "boolean"
+                },
+                "path": {
+                    "description": "Path 是源路径，以 / 开头，按精确匹配生效，不能为根路径 /。",
+                    "type": "string"
+                },
+                "preserve_query": {
+                    "description": "PreserveQuery 表示把原始查询字符串追加到目标地址。",
+                    "type": "boolean"
+                },
+                "target": {
+                    "description": "Target 是目标地址：http/https 绝对 URL（跨域名跳转）或以 / 开头的站内路径。",
                     "type": "string"
                 }
             }

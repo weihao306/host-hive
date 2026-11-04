@@ -15,6 +15,19 @@ export interface WebsiteProxy {
   note?: string;
 }
 
+// 一条路径级重定向规则：源路径精确匹配后以 301/302 跳转到目标地址；
+// preserve_query 为 true 时把原始查询字符串带到目标，enabled 为 false 时
+// 规则只保存在网站记录中、不写入 Nginx。
+export interface WebsiteRedirect {
+  path: string;
+  // http/https 完整地址，或以 / 开头的站内路径（渲染时补全为 $scheme://$host 前缀）。
+  target: string;
+  // 301（永久）或 302（临时）。
+  code: number;
+  preserve_query: boolean;
+  enabled: boolean;
+}
+
 // 代理目标最近一次连通性探测结果。探测只建立传输层连接（TCP 或 UNIX Socket），
 // 不发送应用层请求；status 为 ok / unreachable / unknown。
 export interface WebsiteReachability {
@@ -35,6 +48,8 @@ export interface Website {
   rewrites: WebsiteRewrite[];
   // 路径级代理规则；服务端始终返回数组。
   proxies: WebsiteProxy[];
+  // 路径级重定向规则；服务端始终返回数组。
+  redirects: WebsiteRedirect[];
   note: string;
   // 站点访问日志：log_path 为空且 log_enabled 为 true 时，
   // 由节点在应用配置时解析为「nginx -V 日志目录/域名.log」。
@@ -66,6 +81,8 @@ export interface WebsiteInput {
   rewrites: WebsiteRewrite[];
   // 省略该字段表示不修改代理规则（保留现有规则），空数组表示清空。
   proxies?: WebsiteProxy[];
+  // 省略该字段表示不修改重定向规则（保留现有规则），空数组表示清空。
+  redirects?: WebsiteRedirect[];
   note: string;
   log_enabled?: boolean;
   log_path?: string;

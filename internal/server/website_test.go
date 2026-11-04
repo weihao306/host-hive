@@ -669,3 +669,176 @@ func TestLocalWebsiteProxiesAppliedToConfig(t *testing.T) {
 		t.Fatalf("config changed after invalid update:\n%q", after)
 	}
 }
+
+// TestAgentWebsiteRedirectsUpdate 验证重定向规则随网站保存并进入 website.apply 载荷；
+// 未提交 redirects 字段时保留现有规则，提交空数组表示清空，非法规则返回 400。
+func TestAgentWebsiteRedirectsUpdate(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := enrollWebsiteAgent(t, router, true)
+
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://app.example.com/new","code":301,"preserve_query":true,"enabled":true}]}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if len(website.Redirects) != 1 || website.Redirects[0].Path != "/old" || !website.Redirects[0].PreserveQuery {
+		t.Fatalf("created website = %#v", website)
+	}
+
+	task, err := s.store.ClaimAgentTask(t.Context(), nodeID)
+	if err != nil || task == nil {
+		t.Fatalf("claim task = %#v err=%v", task, err)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(task.Payload), &payload); err != nil || len(payload) != 1 {
+		t.Fatalf("payload = %q err=%v", task.Payload, err)
+	}
+	if len(payload[0].Redirects) != 1 || payload[0].Redirects[0].Target != "https://app.example.com/new" {
+		t.Fatalf("payload website = %#v", payload[0])
+	}
+	if err := s.store.UpdateAgentTask(t.Context(), nodeID, task.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	updateURL := "/api/nodes/" + nodeID + "/websites/" + website.ID
+	// 基础配置分区不提交 redirects：现有规则保留；省略 code 的新规则按 301 处理。
+	response := consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("update status=%d body=%s", response.Code, response.Body)
+	}
+	var updated types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Redirects) != 1 || updated.Redirects[0].Path != "/old" {
+		t.Fatalf("redirects after update without field = %#v", updated.Redirects)
+	}
+
+	// 重定向分区提交完整列表：新增站内路径规则并修改已有规则。
+	response = consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[`+
+			`{"path":"/old","target":"https://app.example.com/new","code":302,"preserve_query":false,"enabled":false},`+
+			`{"path":"/promo","target":"/index.html","enabled":true}]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("redirects update status=%d body=%s", response.Code, response.Body)
+	}
+	updated = types.Website{}
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Redirects) != 2 || updated.Redirects[0].Enabled || updated.Redirects[0].Code != 302 {
+		t.Fatalf("redirects = %#v", updated.Redirects)
+	}
+	if updated.Redirects[1].Code != types.WebsiteRedirectPermanent {
+		t.Fatalf("default code = %#v", updated.Redirects[1])
+	}
+
+	// 提交空数组表示清空全部规则。
+	response = consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("clear status=%d body=%s", response.Code, response.Body)
+	}
+	updated = types.Website{}
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Redirects) != 0 {
+		t.Fatalf("redirects after clear = %#v", updated.Redirects)
+	}
+	stored, err := s.store.GetWebsite(t.Context(), nodeID, website.ID)
+	if err != nil || len(stored.Redirects) != 0 {
+		t.Fatalf("stored redirects = %#v err=%v", stored.Redirects, err)
+	}
+
+	// 非法规则返回 400，且不改变已保存的规则。
+	invalid := []string{
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/","target":"https://example.com","code":301,"enabled":true}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"old","target":"https://example.com","code":301,"enabled":true}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://example.com","code":301,"enabled":true},{"path":"/old","target":"https://example.com/2","code":302,"enabled":true}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://example.com","code":307,"enabled":true}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://example.com/new?a=1","code":301,"enabled":true}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/api/","target":"https://example.com","code":301,"enabled":true}],"proxies":[{"path":"/api/","target_type":"url","target":"http://127.0.0.1:8081"}]}`,
+	}
+	for index, body := range invalid {
+		response = consoleRequest(t, router, http.MethodPut, updateURL, body)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid redirects[%d] status=%d body=%s", index, response.Code, response.Body)
+		}
+	}
+	stored, err = s.store.GetWebsite(t.Context(), nodeID, website.ID)
+	if err != nil || len(stored.Redirects) != 0 {
+		t.Fatalf("stored redirects after invalid input = %#v err=%v", stored.Redirects, err)
+	}
+}
+
+// TestLocalWebsiteRedirectsAppliedToConfig 确认本机节点保存重定向规则后同步写入精确匹配的 location。
+func TestLocalWebsiteRedirectsAppliedToConfig(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	confDir := filepath.Join(t.TempDir(), "conf.d")
+	s.websites = system.WebsiteManager{
+		ConfigDir: confDir,
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			return nil, nil
+		},
+	}
+	node := types.Node{
+		ID: localNodeID, Name: "local", Hostname: "local-host",
+		ConnectionType: "local", Status: "online", OS: "Linux", Arch: "amd64",
+		Capabilities: []string{"metrics"},
+		Nginx:        types.Nginx{Installed: true, Running: true, Enabled: true, InstallMethods: []string{}},
+	}
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+
+	response := consoleRequest(t, router, http.MethodPost, "/api/nodes/local/websites",
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://app.example.com/new","code":301,"preserve_query":true,"enabled":true},{"path":"/promo","target":"/index.html","code":302,"enabled":false}]}`)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", response.Code, response.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if len(website.Redirects) != 2 || website.Redirects[0].Path != "/old" {
+		t.Fatalf("website = %#v", website)
+	}
+	// 根路径的实际生效地址不受重定向规则影响。
+	if website.EffectiveTarget != "http://127.0.0.1:3000" {
+		t.Fatalf("effective target = %q", website.EffectiveTarget)
+	}
+	content, err := os.ReadFile(filepath.Join(confDir, "host-hive-local.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "location = /old {") || !strings.Contains(string(content), "return 301 https://app.example.com/new$is_args$args;") {
+		t.Fatalf("config = %q", content)
+	}
+	// 停用规则不写入配置。
+	if strings.Contains(string(content), "/promo") {
+		t.Fatalf("disabled rule written to config: %q", content)
+	}
+
+	// 规则非法时返回 400，已生效的配置保持不变。
+	response = consoleRequest(t, router, http.MethodPut, "/api/nodes/local/websites/"+website.ID,
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000","redirects":[{"path":"/old","target":"https://example.com/$host","code":301,"enabled":true}]}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid update status=%d body=%s", response.Code, response.Body)
+	}
+	after, err := os.ReadFile(filepath.Join(confDir, "host-hive-local.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(content) {
+		t.Fatalf("config changed after invalid update:\n%q", after)
+	}
+}

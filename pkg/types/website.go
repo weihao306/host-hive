@@ -51,6 +51,12 @@ const (
 	WebsiteOpConfig = "config"
 )
 
+// 重定向规则支持的 HTTP 状态码：301 用于永久迁移，302 用于临时跳转。
+const (
+	WebsiteRedirectPermanent = 301
+	WebsiteRedirectTemporary = 302
+)
+
 // WebsiteTaskMethod 生成 website.apply 任务的 Method 值，格式为 "<操作>:<域名>"。
 func WebsiteTaskMethod(op, domain string) string {
 	return op + ":" + domain
@@ -69,7 +75,10 @@ type Website struct {
 	// Proxies 是路径级代理规则；每条规则在站点的 server 块中生成一个 location 块，
 	// 与基础配置中的根路径代理共同生效。
 	Proxies []WebsiteProxy `json:"proxies"`
-	Note    string         `json:"note"`
+	// Redirects 是路径级重定向规则；每条启用的规则在站点的 server 块中生成一个
+	// 精确匹配的 location，以 return 301/302 跳转到目标地址。
+	Redirects []WebsiteRedirect `json:"redirects"`
+	Note      string            `json:"note"`
 	// LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，
 	// 留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。
 	LogEnabled bool   `json:"log_enabled"`
@@ -107,6 +116,20 @@ type WebsiteProxy struct {
 	Note       string `json:"note"`
 }
 
+// WebsiteRedirect 是一条路径级重定向规则：源路径精确匹配后跳转到目标地址。
+type WebsiteRedirect struct {
+	// Path 是源路径，以 / 开头，按精确匹配生效，不能为根路径 /。
+	Path string `json:"path"`
+	// Target 是目标地址：http/https 绝对 URL（跨域名跳转）或以 / 开头的站内路径。
+	Target string `json:"target"`
+	// Code 是响应状态码，仅支持 301（永久）和 302（临时）。
+	Code int `json:"code"`
+	// PreserveQuery 表示把原始查询字符串追加到目标地址。
+	PreserveQuery bool `json:"preserve_query"`
+	// Enabled 为 false 时规则只保存在网站记录中，不写入 Nginx 配置。
+	Enabled bool `json:"enabled"`
+}
+
 type WebsiteInput struct {
 	Domain     string           `json:"domain"`
 	Aliases    []string         `json:"aliases"`
@@ -115,9 +138,11 @@ type WebsiteInput struct {
 	ProxyHost  string           `json:"proxy_host"`
 	Rewrites   []WebsiteRewrite `json:"rewrites"`
 	// Proxies 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。
-	Proxies    []WebsiteProxy `json:"proxies"`
-	Note       string         `json:"note"`
-	LogEnabled bool           `json:"log_enabled"`
+	Proxies []WebsiteProxy `json:"proxies"`
+	// Redirects 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。
+	Redirects  []WebsiteRedirect `json:"redirects"`
+	Note       string            `json:"note"`
+	LogEnabled bool              `json:"log_enabled"`
 	// LogPath 是站点访问日志文件的绝对路径；留空表示使用默认位置
 	//（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。
 	LogPath string `json:"log_path,omitempty"`
