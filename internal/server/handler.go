@@ -117,9 +117,22 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	registerAgentRoutes(r, s)
 	registerTerminalRoutes(r, s)
 	registerAuthRoutes(r, s)
-	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	registerSwaggerRoutes(r, s)
+	r.GET("/healthz", healthz)
 
 	return r, nil
+}
+
+// healthz 健康检查；不要求认证，供上层代理和 Agent 探活使用。
+//
+// @Summary 健康检查
+// @Description 返回服务是否可处理请求。该接口不要求认证，也不访问数据库，可在反向代理中用作探活地址。
+// @Tags 系统
+// @Produce json
+// @Success 200 {object} healthResponse
+// @Router /healthz [get]
+func healthz(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // sampleLocalNode 周期性刷新本机节点，使数据库中的快照在服务运行期间保持可用。

@@ -47,6 +47,18 @@ type agentWebsiteTarget struct {
 }
 
 // listAgentWebsites 返回凭据所属节点需要探测连通性的网站目标列表。
+//
+// @Summary Agent 获取待探测的网站目标
+// @Description 返回凭据所属节点需要探测连通性的代理目标，只包含探测所需的 id、target_type 和 target。
+// @Description 使用自定义配置的站点下发的是配置中实际生效的 proxy_pass 地址，Agent 才能探测到真正的上游；
+// @Description 含 nginx 变量的目标应记为 unknown。Agent 每轮心跳后以及每次任务执行结束后各探测一次。
+// @Tags Agent 上报
+// @Produce json
+// @Success 200 {object} agentWebsiteListResponse
+// @Failure 401 {object} apiError "Agent 凭据无效"
+// @Failure 500 {object} apiError "无法读取网站数据"
+// @Security AgentBearer
+// @Router /api/agent/websites [get]
 func (s *Server) listAgentWebsites(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
 	if err != nil {
@@ -70,6 +82,23 @@ func (s *Server) listAgentWebsites(c *gin.Context) {
 
 // reportAgentWebsiteReachability 保存 Agent 在其主机上探测到的代理目标连通性结果。
 // 结果只能写入凭据所属节点自己的网站，探测时间由控制中心统一记录。
+//
+// @Summary Agent 上报网站连通性探测结果
+// @Description 保存 Agent 在自己主机上的探测结果。status 为 ok（传输层连接成功）、unreachable（连接失败）
+// @Description 或 unknown（未探测或无法探测，例如无权限访问 UNIX Socket、目标含 nginx 变量）。
+// @Description 只能写入凭据所属节点自己的网站，未知网站 ID 被忽略；探测时间由控制中心统一记录，
+// @Description 避免 Agent 时钟偏差。单次超过 500 条返回 413。
+// @Tags Agent 上报
+// @Accept json
+// @Produce json
+// @Param body body reachabilityReportRequest true "探测结果列表"
+// @Success 200 {object} apiStatus
+// @Failure 400 {object} apiError "请求体不是合法的探测结果"
+// @Failure 401 {object} apiError "Agent 凭据无效"
+// @Failure 413 {object} apiError "单次上报超过 500 条"
+// @Failure 500 {object} apiError "无法保存探测结果"
+// @Security AgentBearer
+// @Router /api/agent/websites/reachability [put]
 func (s *Server) reportAgentWebsiteReachability(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), bearer(c))
 	if err != nil {

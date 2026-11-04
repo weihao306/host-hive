@@ -16,6 +16,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ListWebsites 返回节点的网站列表。
+//
+// @Summary 获取网站列表
+// @Description 返回节点全部反向代理站点。每个网站附带 log_enabled、log_path（为空表示由节点在应用时
+// @Description 解析默认日志位置）、custom_config、实际生效转发地址 effective_target_type/effective_target
+// @Description （使用自定义配置时取自配置中的 proxy_pass）和 reachability 连通性探测结果
+// @Description （status 为 ok、unreachable 或 unknown）。需要管理员会话。
+// @Tags 网站
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Success 200 {array} types.Website
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 500 {object} apiError "无法读取网站数据"
+// @Router /api/nodes/{id}/websites [get]
 func (s *Server) ListWebsites(c *gin.Context) {
 	nodeID := c.Param("id")
 	if _, ok := s.websiteNode(c, nodeID); !ok {
@@ -34,6 +49,20 @@ func (s *Server) ListWebsites(c *gin.Context) {
 	c.JSON(http.StatusOK, websites)
 }
 
+// GetWebsite 返回单个网站详情。
+//
+// @Summary 获取网站详情
+// @Description 返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、
+// @Description 日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。
+// @Tags 网站
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param websiteID path string true "网站 ID，形如 site_ 前缀"
+// @Success 200 {object} types.Website
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点或网站不存在"
+// @Failure 500 {object} apiError "无法读取网站"
+// @Router /api/nodes/{id}/websites/{websiteID} [get]
 func (s *Server) GetWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
 	if _, ok := s.websiteNode(c, nodeID); !ok {
@@ -51,6 +80,28 @@ func (s *Server) GetWebsite(c *gin.Context) {
 	c.JSON(http.StatusOK, system.EffectiveWebsite(website))
 }
 
+// CreateWebsite 创建反向代理站点。
+//
+// @Summary 创建网站
+// @Description 创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；
+// @Description Agent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。
+// @Description 节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复或 log_path
+// @Description 非绝对路径返回 400。需要管理员会话。
+// @Tags 网站
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body types.WebsiteInput true "站点配置"
+// @Success 201 {object} types.Website "本机节点已同步应用"
+// @Success 202 {object} types.Website "Agent 节点已排队配置任务，task_id 为受理的任务"
+// @Failure 400 {object} apiError "请求体格式错误或字段校验失败"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在或 Agent 节点不可用"
+// @Failure 409 {object} apiError "域名已存在"
+// @Failure 413 {object} apiError "网站数量或内容超出限制"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "无法保存网站或应用 Nginx 配置"
+// @Router /api/nodes/{id}/websites [post]
 func (s *Server) CreateWebsite(c *gin.Context) {
 	nodeID := c.Param("id")
 	node, ok := s.websiteNode(c, nodeID)
@@ -90,6 +141,29 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 	c.JSON(http.StatusCreated, system.EffectiveWebsite(stored))
 }
 
+// UpdateWebsite 更新网站或启停网站。
+//
+// @Summary 更新网站
+// @Description 更新站点配置并重新应用。更新请求中省略 proxies 字段表示保留现有路径级代理规则，
+// @Description 提交空数组表示清空；基础配置表单不修改自定义配置，配置文件接口是唯一的修改入口。
+// @Description 本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。
+// @Description 需要管理员会话。
+// @Tags 网站
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param websiteID path string true "网站 ID"
+// @Param body body types.WebsiteInput true "站点配置；enabled 省略表示保持现有状态"
+// @Success 200 {object} types.Website "本机节点已同步应用"
+// @Success 202 {object} types.Website "Agent 节点已排队配置任务"
+// @Failure 400 {object} apiError "请求体格式错误或字段校验失败"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点或网站不存在"
+// @Failure 409 {object} apiError "域名已存在"
+// @Failure 413 {object} apiError "网站数量或内容超出限制"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "无法保存网站或应用 Nginx 配置"
+// @Router /api/nodes/{id}/websites/{websiteID} [put]
 func (s *Server) UpdateWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
 	node, ok := s.websiteNode(c, nodeID)
@@ -148,6 +222,21 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 	c.JSON(http.StatusOK, system.EffectiveWebsite(stored))
 }
 
+// DeleteWebsite 删除网站并重新应用配置。
+//
+// @Summary 删除网站
+// @Description 删除站点并从 Nginx 配置中移除对应 server 块，然后 reload。本机节点同步执行；
+// @Description Agent 节点在 website.apply 任务排队后返回 204，实际删除由 Agent 异步完成。
+// @Description 需要管理员会话。
+// @Tags 网站
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param websiteID path string true "网站 ID"
+// @Success 204 "已删除或删除任务已排队"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点或网站不存在"
+// @Failure 500 {object} apiError "无法删除网站或应用 Nginx 配置"
+// @Router /api/nodes/{id}/websites/{websiteID} [delete]
 func (s *Server) DeleteWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
 	node, ok := s.websiteNode(c, nodeID)

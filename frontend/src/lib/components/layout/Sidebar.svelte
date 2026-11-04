@@ -27,6 +27,17 @@
     <span class="nav-icon">▧</span>操作审计
   </span>
   <p class="nav-label system-label">系统</p>
+  <!-- Swagger UI 是独立的单页应用，在新标签打开以保留控制台当前状态；
+       target="_blank" 同时让 App.svelte 的站内点击拦截跳过该链接。 -->
+  <a
+    class="nav-item"
+    href="/swagger/index.html"
+    target="_blank"
+    rel="noopener"
+    title="在新标签打开 API 文档"
+  >
+    <span class="nav-icon">⌗</span>API 文档
+  </a>
   <a
     class="nav-item"
     class:active={active === "settings"}

@@ -26,7 +26,8 @@
   <g class="sans" fill="none" stroke="#91A8A2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M37 274v15m-6-5 6 6 6-6M28 295h18"/></g><text x="57" y="287" class="sans nav">监控</text>
   <g class="sans" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M30 326h14v13H30zM33 330h8m-8 4h6"/></g><text x="57" y="337" class="sans nav">操作审计</text>
   <text x="24" y="391" class="sans" fill="#6F8B84" font-size="10" font-weight="700" letter-spacing="1.5">系统</text>
-  <g class="sans" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="37" cy="426" r="8"/><path d="M37 414v3m0 18v3m12-12h-3m-18 0h-3m20.5-8.5-2.1 2.1m-12.8 12.8-2.1 2.1m17 0-2.1-2.1m-12.8-12.8-2.1-2.1"/></g><text x="57" y="431" class="sans nav">设置</text>
+  <g class="sans" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="418" width="14" height="16" rx="2.5"/><path d="M33.5 423.5h7m-7 4h7m-7 4h4"/></g><text x="57" y="431" class="sans nav">API 文档</text>
+  <g class="sans" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="37" cy="470" r="8"/><path d="M37 458v3m0 18v3m12-12h-3m-18 0h-3m20.5-8.5-2.1 2.1m-12.8 12.8-2.1 2.1m17 0-2.1-2.1m-12.8-12.8-2.1-2.1"/></g><text x="57" y="475" class="sans nav">设置</text>
   <line x1="20" y1="930" x2="216" y2="930" stroke="#2D4642"/>
   <circle cx="38" cy="960" r="16" fill="#29413D"/><path d="M31 963c1-4 3-6 7-6s6 2 7 6M38 954a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" stroke="#9DB6AF" stroke-width="1.4"/>
   <text x="64" y="958" class="sans" fill="#E1EEEA" font-size="12" font-weight="600">管理员</text><text x="64" y="974" class="sans" fill="#79928C" font-size="10">本地控制中心</text><circle cx="205" cy="961" r="2" fill="#78918A"/><circle cx="205" cy="968" r="2" fill="#78918A"/><circle cx="205" cy="975" r="2" fill="#78918A"/>

@@ -12,6 +12,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
+- API 文档：内置 Swagger UI（`/swagger/index.html`），按标签列出全部管理与 Agent 接口的参数、请求体和响应结构，可在页面上直接试调；文档需要管理员会话，规范由源码注解生成并随仓库提交。
 - Agent：管理员签发短时注册凭据，远程 agent 注册后使用独立节点凭证上报主机信息与指标；支持撤销凭证和分级心跳状态。固定类型任务支持即时与后台下发：即时任务优先领取并唤醒长轮询，后台任务不主动唤醒、等待 Agent 自然轮询并自动回报结果。定时任务目前仅预留调度字段和到期领取判断，尚无创建入口或调度器。Agent 还会主动建立独立 WSS 终端连接，终端初始只提供 Agent 声明并本地验证的 `root` 用户。终端会话输入输出不持久化，仅记录会话元数据；这是高权限远程 shell，必须保护 Agent 凭证和管理员账户。
 
 ## 环境要求
@@ -106,12 +107,15 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择，并展示可搜索、筛选和分页的会话记录 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
+| `/swagger/index.html` | Swagger API 文档（需管理员会话；浏览器新标签页打开） |
 
 页面资源（Svelte 构建产物）嵌入 Go 程序，无需单独部署前端静态文件；静态构建资源位于 `/assets/*`，页面路径统一返回同一个应用入口，由浏览器端按路径渲染。`/assets/*` 的文件名包含内容哈希，服务端按不可变资源返回一年缓存；页面入口返回 `Cache-Control: no-cache`，重新部署后浏览器会重新获取入口并引用新的资源名。终端页依赖 `@xterm`，构建为独立懒加载分包：进入终端页或悬停/聚焦终端入口时才下载；分包下载期间保留节点控制台外壳并显示加载提示，下载失败时显示错误与刷新入口。
 
 ## HTTP API
 
 除 `/healthz` 和专用 Agent 注册/心跳 API 外的业务 API 均需要登录会话；Nginx 安装和服务操作接口还会执行本机系统命令，需明确确认、需要 root 或免密 sudo，且仅接受本机回环连接：
+
+全部接口的交互式文档位于 `/swagger/index.html`，需要管理员会话；文档与业务 API 同源，浏览器发起的请求会自动携带会话 Cookie，可直接使用 Try it out（写操作会真实执行且不可撤销）。Agent 接口可在页面上方的 Authorize 中填入节点凭证。未登录访问文档页面会跳转登录页，未登录请求 `doc.json` 与静态资源返回 `401`。规范为 Swagger 2.0 格式，由 `internal/server` 处理器上的 swag 注解生成，`docs/` 目录提交生成结果；修改接口后运行 `make swagger` 重新生成并一并提交，防止文档漂移（`internal/server/apidoc_test.go` 会在测试中比对路由与文档）。文档页与控制台同源，需要自行配置访问控制，不应暴露给不可信网络。
 
 | 方法 | 路径 | 返回内容 |
 | --- | --- | --- |
@@ -206,6 +210,14 @@ make frontend        # 安装依赖、构建并复制产物到 internal/server/w
 make frontend-check  # 安装依赖并运行 svelte-check
 cd frontend && npm run dev    # Vite 开发服务器，仅用于本地开发预览
 ```
+
+修改任何 API 路由、请求或响应结构后，需要同步更新处理器上的 swag 注解并重新生成文档：
+
+```bash
+make swagger   # 运行 swag，生成 docs/docs.go 与 docs/swagger.json
+```
+
+`docs/` 下的生成结果随仓库提交，`internal/server/apidoc_test.go` 会在测试中比对注册路由与文档覆盖情况，防止接口与文档漂移。新增非 API 的纯页面路由时，需在 `internal/server/apidoc_test.go` 的 `uiOnlyRoutes` 中登记。
 
 Vite 开发服务器只用于开发，不用于生产部署；生产环境仍只需要一个 Go 二进制。容器化构建（`Dockerfile.build`）会先在 Node.js 阶段构建 Svelte 前端，再编译 Go；Node.js 和前端源码不进入最终产物。
 

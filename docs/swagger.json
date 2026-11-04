@@ -1,0 +1,3704 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "Host Hive 控制中心的 HTTP API。接口分两类认证方式：\n- 管理接口（/api/auth、/api/nodes、/api/agents 等）使用登录后的会话 Cookie host_hive_session。\n文档页与控制台同源，浏览器发起请求时会自动携带该 Cookie，因此可以直接使用 Try it out。\n- Agent 接口（/api/agent/*）使用 Authorization: Bearer \u003c节点凭据\u003e。凭据只在注册响应中明文返回一次，\n需要点击右上角 Authorize 手工填入 AgentBearer。\n除 /healthz 和 Agent 注册接口外，所有接口都要求已认证；未认证时页面请求跳转 /login，\nAPI 与文档资源返回 401。写操作还要求请求携带与 Host 一致的 Origin 头，浏览器会自动附带。\n警告：Try it out 会真实执行请求。Nginx 安装与卸载、服务启停、删除节点、删除网站都会立即作用于\n目标主机，删除类操作不可撤销；浏览生产环境的文档时不要执行写操作。",
+        "title": "Host Hive API",
+        "contact": {},
+        "license": {
+            "name": "AGPL-3.0",
+            "url": "https://www.gnu.org/licenses/agpl-3.0.txt"
+        },
+        "version": "1.0"
+    },
+    "basePath": "/",
+    "paths": {
+        "/api/agent/enroll": {
+            "post": {
+                "description": "Agent 使用管理员创建的注册令牌提交本机信息，换取节点专属凭据。\n请求体中的 node 至少需要 name 和 hostname；node.id 由控制中心生成并忽略传入值。\n该接口不要求管理员会话，只校验注册令牌，因此应仅通过 HTTPS 暴露：\nHTTP 下注册令牌和返回的节点凭据都可能被窃听。credential 只在此处明文返回一次。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 注册",
+                "parameters": [
+                    {
+                        "description": "注册令牌与节点信息",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.enrollAgentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "注册成功，返回节点 ID 和凭据",
+                        "schema": {
+                            "$ref": "#/definitions/server.enrollAgentResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "缺少 token，或 node 缺少 name/hostname",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "注册令牌无效、已过期、已撤销或已被使用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "无法注册节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/heartbeat": {
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 周期性提交完整节点 JSON，包含主机信息、Nginx 状态和最新 metrics；\n请求体中的 id 必须与凭据绑定的节点一致，否则返回 403。\n连续约 30 秒未上报时节点显示连接异常，连续 90 秒未上报时标记为离线。\n被停用、待审批或凭据已撤销的节点返回 401。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 心跳上报",
+                "parameters": [
+                    {
+                        "description": "节点信息与最新指标快照",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.Node"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的节点 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "凭据无效，或节点已停用、待审批",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "凭据与请求体中的节点 ID 不匹配",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存节点上报",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/tasks/next": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "领取凭据所属节点的下一个待执行任务并置为 running；即时任务优先于后台任务，\n到期的定时任务也可被领取（目前没有创建入口）。没有任务时 task 为 null。\n带 wait 参数时为长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时；\nwait 上限 55 秒，缺省和非法值按不等待处理。反向代理的读超时必须大于该等待时间\n（Nginx 默认 proxy_read_timeout 为 60 秒）。Agent 执行完一个即时任务后会连续清空可领取队列。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 领取下一个任务",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 30,
+                        "description": "长轮询等待秒数，上限 55；不带该参数时立即返回",
+                        "name": "wait",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "领取到的任务，或 task 为 null",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法领取任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/tasks/{taskID}": {
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 在开始执行和执行结束时上报任务状态；status 为 running、succeeded 或 failed，\n失败时在 error 中说明原因。只能更新凭据所属节点自己的任务。\nwebsite.apply 任务结束后控制中心会回写对应网站的状态。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报任务结果",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "任务 ID",
+                        "name": "taskID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "任务状态与错误信息",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentTaskResultRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的任务结果",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在或不属于该节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "任务状态流转非法，例如已结束的任务再次上报",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法更新任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/tasks/{taskID}/log": {
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 在执行过程中增量追加输出日志；单次日志块上限 64 KiB，任务日志总量另有数据库侧上限。\n只有处于 running 状态、且属于凭据所属节点的任务可以追加日志。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 追加任务日志",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "任务 ID",
+                        "name": "taskID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "本次追加的日志内容",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentTaskLogRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误，或日志块超过 64 KiB",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在或不属于该节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "任务未处于运行中",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法追加任务日志",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/terminal": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 使用节点凭据主动建立 WebSocket，用于转发浏览器终端的输入输出。\n消息为 JSON，字段包括 type（open/close/data/resize/ping/pong/users/exit 等）、\nsession_id、user_id、data、columns、rows、users 和 reason。\n每节点只保留一条 Agent 连接，新连接建立时旧连接及其会话被关闭；每节点最多 10 个并行会话，\n单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB，输出超过每秒 1 MiB 时结束会话。\n默认只允许 WSS；仅在显式设置 allow_insecure_agent_connections 时允许开发环境 WS。\n终端内容只在内存中转发，不写入日志或数据库。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "终端"
+                ],
+                "summary": "Agent 终端连接（WebSocket）",
+                "responses": {
+                    "101": {
+                        "description": "连接已升级为 WebSocket"
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "未启用不安全连接且当前不是 WSS",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/websites": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点需要探测连通性的代理目标，只包含探测所需的 id、target_type 和 target。\n使用自定义配置的站点下发的是配置中实际生效的 proxy_pass 地址，Agent 才能探测到真正的上游；\n含 nginx 变量的目标应记为 unknown。Agent 每轮心跳后以及每次任务执行结束后各探测一次。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 获取待探测的网站目标",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentWebsiteListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取网站数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agent/websites/reachability": {
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "保存 Agent 在自己主机上的探测结果。status 为 ok（传输层连接成功）、unreachable（连接失败）\n或 unknown（未探测或无法探测，例如无权限访问 UNIX Socket、目标含 nginx 变量）。\n只能写入凭据所属节点自己的网站，未知网站 ID 被忽略；探测时间由控制中心统一记录，\n避免 Agent 时钟偏差。单次超过 500 条返回 413。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报网站连通性探测结果",
+                "parameters": [
+                    {
+                        "description": "探测结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.reachabilityReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的探测结果",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "413": {
+                        "description": "单次上报超过 500 条",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存探测结果",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/enrollment": {
+            "get": {
+                "description": "返回全部注册凭据的元数据，按创建时间倒序排列；出于安全考虑不返回令牌明文，\n只包含 ID、模式、创建时间、过期时间、使用时间和撤销时间。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "查看 Agent 注册凭据列表",
+                "responses": {
+                    "200": {
+                        "description": "注册凭据元数据列表",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/storage.EnrollmentInfo"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取注册凭据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "生成 Agent 注册令牌，用于 Agent 侧换取节点专属凭据。ttl_seconds 取值 60 至 86400 秒，\nmode 为 single 时只能注册一次，为 batch 时可重复注册直至过期或撤销。\nrequire_approval 为 true 时注册的节点进入待审批状态，管理员接纳后才允许心跳上报。\n令牌明文只在本次响应中返回一次，数据库只保存 SHA-256 哈希。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "创建 Agent 注册凭据",
+                "parameters": [
+                    {
+                        "description": "凭据有效期、模式和是否需要审批",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.createEnrollmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建成功，token 只在此处返回一次",
+                        "schema": {
+                            "$ref": "#/definitions/server.createEnrollmentResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "mode 不是 single 或 batch，或 ttl_seconds 超出 60 至 86400",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法生成或保存令牌",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/enrollment/{id}": {
+            "delete": {
+                "description": "把凭据标记为已撤销，之后使用该令牌的注册请求返回 401。凭据不存在时同样返回 200。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "撤销 Agent 注册凭据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "注册凭据 ID，与创建响应中的 id 相同",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已撤销，status 为 revoked",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法撤销注册凭据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/pending": {
+            "get": {
+                "description": "返回使用 require_approval 凭据注册、尚未被接纳或拒绝的节点及其主机身份信息，\n按注册时间升序排列。这些节点的心跳会被拒绝，直到管理员接纳。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "查看待审批 Agent 节点",
+                "responses": {
+                    "200": {
+                        "description": "待审批节点列表，first_seen_at 为首次注册时间",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/storage.PendingNodeInfo"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取待审批节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/pending/{id}": {
+            "delete": {
+                "description": "删除待审批节点记录并撤销其节点凭证，该 Agent 无法再注册或上报。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "拒绝待审批 Agent 节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已拒绝，status 为 rejected",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "待审批节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法拒绝节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/pending/{id}/approve": {
+            "post": {
+                "description": "把待审批节点状态置为 offline，允许其后续心跳上报；节点在下一次心跳后转为 online。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "接纳待审批 Agent 节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已接纳，status 为 approved",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "待审批节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法接纳节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/agents/{id}/credentials": {
+            "delete": {
+                "description": "撤销后该节点的心跳、任务领取和终端连接都会返回 401，控制中心同时结束该节点的终端会话。\n节点记录和已保存的指标不会被删除。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 接入"
+                ],
+                "summary": "撤销 Agent 节点凭据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已撤销，status 为 revoked",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法撤销节点凭据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/auth": {
+            "get": {
+                "description": "返回会话 Cookie 对应的管理员用户名，用于页面右上角和设置页展示。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "获取当前登录用户名",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.authStatusResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/auth/credentials": {
+            "put": {
+                "description": "先用 username 和 current_password 验证当前身份，再写入新凭据；成功后注销全部已有会话，\n需要用新凭据重新登录。新用户名须为 8 位、新密码须为 16 位，且只能包含 ASCII 字母和数字。\nPUT 与 POST 行为完全一致，保留 POST 是为兼容既有客户端。请求必须携带与 Host 一致的 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "修改管理员用户名和密码",
+                "parameters": [
+                    {
+                        "description": "当前凭据与新凭据",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.changeCredentialsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误，或新用户名/密码长度与字符集不符合要求",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "当前用户名或密码不正确",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失或与 Host 不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "新用户名已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法更新凭证",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "先用 username 和 current_password 验证当前身份，再写入新凭据；成功后注销全部已有会话，\n需要用新凭据重新登录。新用户名须为 8 位、新密码须为 16 位，且只能包含 ASCII 字母和数字。\nPUT 与 POST 行为完全一致，保留 POST 是为兼容既有客户端。请求必须携带与 Host 一致的 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "修改管理员用户名和密码",
+                "parameters": [
+                    {
+                        "description": "当前凭据与新凭据",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.changeCredentialsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误，或新用户名/密码长度与字符集不符合要求",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "当前用户名或密码不正确",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失或与 Host 不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "新用户名已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法更新凭证",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/auth/login": {
+            "post": {
+                "description": "使用管理员用户名和密码登录，成功后通过 Set-Cookie 下发 HttpOnly 会话 Cookie\nhost_hive_session（SameSite=Lax，有效期 12 小时；HTTPS 下带 Secure）。\n请求必须携带与 Host 一致的 Origin，缺少或不匹配时返回 403。\n首次启动时生成的用户名和密码只向 stdout 输出一次，遗失后可用 host-hive auth reset 重置。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "管理员登录",
+                "parameters": [
+                    {
+                        "description": "管理员用户名和密码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.loginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "登录成功并下发会话 Cookie",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "用户名或密码错误",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失或与 Host 不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法创建会话",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/auth/logout": {
+            "post": {
+                "description": "删除会话记录并清空会话 Cookie，之后页面请求会跳转 /login。需要管理员会话，\n并要求携带与 Host 一致的 Origin。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "注销当前会话",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失或与 Host 不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/node/": {
+            "get": {
+                "description": "返回控制中心持久化的全部节点及各自最近一次指标快照。数据库为空且本机采集可用时，\n会自动补采一次本机节点。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "获取节点列表",
+                "responses": {
+                    "200": {
+                        "description": "节点列表，本机节点 ID 固定为 local",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.Node"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取节点数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/node/metrics": {
+            "get": {
+                "description": "立即触发一次本机采集并持久化，然后以单元素 JSON 数组返回本机节点。\n采集失败时不更新已有快照，返回 500。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "刷新并返回本机指标",
+                "responses": {
+                    "200": {
+                        "description": "单元素数组，内容为本机节点",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.Node"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取主机数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes": {
+            "get": {
+                "description": "返回控制中心持久化的全部节点及各自最近一次指标快照。数据库为空且本机采集可用时，\n会自动补采一次本机节点。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "获取节点列表",
+                "responses": {
+                    "200": {
+                        "description": "节点列表，本机节点 ID 固定为 local",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.Node"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取节点数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}": {
+            "get": {
+                "description": "返回指定节点及其最近一次指标快照。本机节点在数据库中缺失时会重新采集一次。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "获取节点详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.Node"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取节点数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "删除远程节点、其最近指标快照并撤销节点凭证，同时结束该节点的终端会话。\n本机节点不可删除，返回 400。该操作不可撤销。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "删除节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "status 为 deleted",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "本机节点不可删除，或数据库删除失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/install": {
+            "get": {
+                "description": "返回节点最近一次 Nginx 安装任务；本机节点由控制中心直接执行，返回的是已结束的任务记录。\n没有任何安装任务时返回 404。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "查询 Nginx 安装任务状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "最近一次安装任务",
+                        "schema": {
+                            "$ref": "#/definitions/storage.AgentTask"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "没有安装任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取安装任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "在 RedHat 系系统上通过 dnf/yum 安装 Nginx。本机节点（id 为 local）同步执行，\n仅接受来自本机回环地址的请求，安装需要 root 或免密 sudo，Host Hive 不会主动启动服务；\nAgent 节点只创建异步安装任务并返回 202，由 Agent 以 root 拉取执行。\nmethod 目前只支持 package_manager，且必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "安装 Nginx",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "安装方式与确认",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxInstallRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机安装成功，Host Hive 未主动启用或启动服务",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建安装任务，由 Agent 异步执行",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误、未确认或安装方式非法",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 已安装，或已有未完成的安装任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "当前系统不支持包管理器安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "安装或读取本机状态失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/reload": {
+            "post": {
+                "description": "通过 systemd 重载 Nginx 配置，不中断已有连接。本机节点同步执行且仅接受回环请求；\nAgent 节点排队固定任务 nginx.reload 并返回 202。必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "重载 Nginx 配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认执行",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxConfirmedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机配置已重载",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建服务任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 未安装或已有未完成任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "重载失败或无法读取本机状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/restart": {
+            "post": {
+                "description": "通过 systemd 重启 Nginx 服务。本机节点同步执行且仅接受回环请求；\nAgent 节点排队固定任务 nginx.restart 并返回 202。必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "重启 Nginx",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认执行",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxConfirmedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机已重启",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建服务任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 未安装或已有未完成任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "重启失败或无法读取本机状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/start": {
+            "post": {
+                "description": "通过 systemd 启动 Nginx 并设置开机自启。本机节点同步执行且仅接受回环请求；\nAgent 节点排队固定任务 nginx.start 并返回 202。必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "启动 Nginx",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认执行",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxConfirmedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机启动成功",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建服务任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 未安装或已有未完成任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "启动失败或无法读取本机状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/stop": {
+            "post": {
+                "description": "通过 systemd 停止 Nginx 服务，保留开机自启设置。本机节点同步执行且仅接受回环请求；\nAgent 节点排队固定任务 nginx.stop 并返回 202。必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "停止 Nginx",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认执行",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxConfirmedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机已停止",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建服务任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 未安装或已有未完成任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "停止失败或无法读取本机状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/nginx/uninstall": {
+            "post": {
+                "description": "在 RedHat 系系统上通过 dnf/yum 卸载 Nginx 软件包，软件包脚本会同时停止服务并取消开机自启。\n本机节点同步执行且仅接受回环请求；Agent 节点排队固定任务 nginx.uninstall 并返回 202。\n卸载后站点配置文件保留在磁盘上。必须显式确认。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Nginx"
+                ],
+                "summary": "卸载 Nginx",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "确认执行",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxConfirmedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机已卸载",
+                        "schema": {
+                            "$ref": "#/definitions/server.nginxOperationResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已创建服务任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskAcceptedResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "本机操作仅允许通过本机回环地址访问控制台",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "Agent 节点不存在或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "Nginx 未安装或已有未完成任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx，或当前系统不支持包管理器卸载",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "卸载失败或无法读取本机状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/status": {
+            "put": {
+                "description": "停用远程节点后拒绝其后续 Agent 上报，并结束该节点的全部终端会话；重新启用后恢复接收。\n本机节点不受该接口影响。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "节点"
+                ],
+                "summary": "停用/启用节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "目标状态",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.nodeStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "status 为 disabled 或 enabled",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或无法修改节点状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/tasks": {
+            "get": {
+                "description": "分页返回当前节点的固定任务记录，新的在前；同时返回节点全部任务的状态统计（不受筛选影响）。\nq 匹配任务 ID、类型和 Method，超过 200 字符时截断；status 只接受 queued、running、\nsucceeded、failed、expired，其他值按不筛选处理。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "任务"
+                ],
+                "summary": "获取节点任务列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "页码，从 1 开始",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 10,
+                        "description": "每页数量，默认 10，最大 200",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "queued",
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "expired"
+                        ],
+                        "type": "string",
+                        "description": "状态筛选",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "关键词，匹配任务 ID、类型和 Method",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取任务记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/tasks/{taskID}": {
+            "get": {
+                "description": "返回任务状态和从 offset 起的新增日志；log_offset 是下一次轮询应传入的偏移量，\n避免日志增长时重复传输全文。offset 超过日志长度时返回剩余全部。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "任务"
+                ],
+                "summary": "获取任务详情与日志",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "任务 ID",
+                        "name": "taskID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "description": "从第几个字节开始读取日志",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.taskDetailResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取任务记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/tasks/{taskID}/fail-stale": {
+            "post": {
+                "description": "把开始时间超过 10 分钟、仍处于 running 状态的任务标记为 failed，\n使该节点可以重新接收同类任务。用于 Agent 崩溃后遗留的任务记录。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "任务"
+                ],
+                "summary": "结束卡住的任务",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "任务 ID",
+                        "name": "taskID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "status 为 failed",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "任务未运行或运行时间不足 10 分钟",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法结束卡住的任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/terminal/sessions": {
+            "get": {
+                "description": "返回节点最近 200 条终端会话的元数据（所有者、系统用户、起止时间、结束原因和字节数），\n不包含终端输入输出内容——终端数据只在内存中转发，不落盘。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "终端"
+                ],
+                "summary": "获取终端会话记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "会话元数据列表",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/storage.TerminalSession"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取终端会话记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/terminal/users": {
+            "get": {
+                "description": "返回目标节点已连接 Agent 从其本机账号数据库声明的、具有可交互 shell 的固定用户列表。\n浏览器只能从中选择，不能自由指定系统用户名。终端仅支持 Agent 节点，本机终端未开放；\n节点不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "终端"
+                ],
+                "summary": "获取终端可选用户",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，必须是活跃的 Agent 节点",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.terminalUsersResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "终端要求活跃的 Agent 节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 终端尚未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/terminal/ws": {
+            "get": {
+                "description": "管理员会话建立浏览器终端 WebSocket。浏览器只持有会话 Cookie，不会收到 Agent 地址或凭据；\n连接要求 Origin 与 Host 一致，默认要求 HTTPS/WSS，仅在显式设置\nallow_insecure_agent_connections 时允许开发环境 HTTP/WS。\n消息为 JSON：浏览器发送 open（附 user_id、columns、rows）、data、resize、ping 和 close，\n服务端返回 data、users、pong、exit 和 close（附 reason）。\n每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。\n终端内容只在内存中转发，数据库只记录会话元数据。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "终端"
+                ],
+                "summary": "浏览器终端连接（WebSocket）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，必须是活跃的 Agent 节点",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "连接已升级为 WebSocket"
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 被拒绝、要求 HTTPS，或终端要求活跃的 Agent 节点",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/websites": {
+            "get": {
+                "description": "返回节点全部反向代理站点。每个网站附带 log_enabled、log_path（为空表示由节点在应用时\n解析默认日志位置）、custom_config、实际生效转发地址 effective_target_type/effective_target\n（使用自定义配置时取自配置中的 proxy_pass）和 reachability 连通性探测结果\n（status 为 ok、unreachable 或 unknown）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "获取网站列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.Website"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取网站数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；\nAgent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。\n节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复或 log_path\n非绝对路径返回 400。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "创建网站",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "站点配置",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "本机节点已同步应用",
+                        "schema": {
+                            "$ref": "#/definitions/types.Website"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已排队配置任务，task_id 为受理的任务",
+                        "schema": {
+                            "$ref": "#/definitions/types.Website"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或字段校验失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在或 Agent 节点不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "域名已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "413": {
+                        "description": "网站数量或内容超出限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存网站或应用 Nginx 配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/websites/{websiteID}": {
+            "get": {
+                "description": "返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、\n日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "获取网站详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID，形如 site_ 前缀",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.Website"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取网站",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "更新站点配置并重新应用。更新请求中省略 proxies 字段表示保留现有路径级代理规则，\n提交空数组表示清空；基础配置表单不修改自定义配置，配置文件接口是唯一的修改入口。\n本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。\n需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "更新网站",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "站点配置；enabled 省略表示保持现有状态",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机节点已同步应用",
+                        "schema": {
+                            "$ref": "#/definitions/types.Website"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已排队配置任务",
+                        "schema": {
+                            "$ref": "#/definitions/types.Website"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或字段校验失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "域名已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "413": {
+                        "description": "网站数量或内容超出限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存网站或应用 Nginx 配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "删除站点并从 Nginx 配置中移除对应 server 块，然后 reload。本机节点同步执行；\nAgent 节点在 website.apply 任务排队后返回 204，实际删除由 Agent 异步完成。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "删除网站",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "已删除或删除任务已排队"
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法删除网站或应用 Nginx 配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/websites/{websiteID}/config": {
+            "get": {
+                "description": "返回站点 Nginx 配置内容与文件路径。source 说明内容来源：本机节点读取磁盘上的\n配置文件（file）；站点停用或尚未应用时返回按当前配置渲染的预览（preview）；\nAgent 节点返回控制中心保存的期望内容（saved，path 只有文件名，目录由 Agent 解析）。\ncustom 表示当前保存的是自定义配置而非自动生成内容。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "获取站点 Nginx 配置文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteConfig"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "节点未安装 Nginx",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取配置文件",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "保存站点自定义配置，空内容表示恢复按网站字段自动生成。非空时原样写入\nhost-hive-\u003c域名\u003e.conf，跳过 server 块自动生成；内容统一 LF、去首尾空白并补尾换行，\n上限 64 KiB，包含 NUL 字节返回 400。本机节点先 nginx -t，通过后 reload 并返回 200\n与最新配置（含新的 effective_target）；校验失败返回 422 和出错行号，数据库和配置文件回滚。\nAgent 节点排队 website.apply 任务并返回 202、task_id 和 effective_target。\n需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "保存站点自定义 Nginx 配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "配置文件内容；空字符串表示恢复自动生成",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteConfigInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机节点已校验、应用并返回最新配置",
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteConfig"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已排队配置任务",
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteConfig"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体格式错误或内容包含 NUL 字节",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "413": {
+                        "description": "配置文件内容超出 64 KiB 限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "nginx -t 校验失败，line 为出错行号（无法解析时为 0）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiErrorLine"
+                        }
+                    },
+                    "500": {
+                        "description": "reload 等非校验失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/healthz": {
+            "get": {
+                "description": "返回服务是否可处理请求。该接口不要求认证，也不访问数据库，可在反向代理中用作探活地址。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统"
+                ],
+                "summary": "健康检查",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.healthResponse"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "server.agentTaskLogRequest": {
+            "type": "object",
+            "properties": {
+                "chunk": {
+                    "type": "string",
+                    "example": "nginx: the configuration file syntax is ok"
+                }
+            }
+        },
+        "server.agentTaskResponse": {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "$ref": "#/definitions/storage.AgentTask"
+                }
+            }
+        },
+        "server.agentTaskResultRequest": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": ""
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "running",
+                        "succeeded",
+                        "failed"
+                    ],
+                    "example": "succeeded"
+                }
+            }
+        },
+        "server.agentWebsiteListResponse": {
+            "type": "object",
+            "properties": {
+                "websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/server.agentWebsiteTarget"
+                    }
+                }
+            }
+        },
+        "server.agentWebsiteTarget": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.apiError": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "错误说明"
+                }
+            }
+        },
+        "server.apiErrorLine": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string",
+                    "example": "应用 Nginx 配置失败：nginx: configuration file test failed"
+                },
+                "line": {
+                    "description": "Line 为 0 表示无法从 nginx 输出中解析出行号。",
+                    "type": "integer",
+                    "example": 12
+                }
+            }
+        },
+        "server.apiStatus": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "ok"
+                }
+            }
+        },
+        "server.authStatusResponse": {
+            "type": "object",
+            "properties": {
+                "username": {
+                    "type": "string",
+                    "example": "admin0001"
+                }
+            }
+        },
+        "server.changeCredentialsRequest": {
+            "type": "object",
+            "properties": {
+                "current_password": {
+                    "type": "string",
+                    "example": "abcdefghijkl0123"
+                },
+                "new_password": {
+                    "type": "string",
+                    "example": "mnopqrstuvwx4567"
+                },
+                "new_username": {
+                    "type": "string",
+                    "example": "admin0002"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "admin0001"
+                }
+            }
+        },
+        "server.createEnrollmentRequest": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "description": "Mode 为 single 时凭据只能注册一次，为 batch 时可重复注册直至过期或撤销；留空按 single 处理。",
+                    "type": "string",
+                    "enum": [
+                        "single",
+                        "batch"
+                    ],
+                    "example": "single"
+                },
+                "require_approval": {
+                    "description": "RequireApproval 为 true 时注册的节点进入待审批状态，接纳后才允许心跳上报。",
+                    "type": "boolean",
+                    "example": false
+                },
+                "ttl_seconds": {
+                    "description": "TTLSeconds 为凭据有效期，取值 60 至 86400 秒。",
+                    "type": "integer",
+                    "maximum": 86400,
+                    "minimum": 60,
+                    "example": 3600
+                }
+            }
+        },
+        "server.createEnrollmentResponse": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string",
+                    "example": "2026-11-04T15:00:00Z"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "9f2c..."
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "single",
+                        "batch"
+                    ],
+                    "example": "single"
+                },
+                "require_approval": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "token": {
+                    "type": "string",
+                    "example": "d41d8cd98f00b204e9800998ecf8427e"
+                }
+            }
+        },
+        "server.enrollAgentRequest": {
+            "type": "object",
+            "properties": {
+                "node": {
+                    "$ref": "#/definitions/types.Node"
+                },
+                "token": {
+                    "type": "string",
+                    "example": "d41d8cd98f00b204e9800998ecf8427e"
+                }
+            }
+        },
+        "server.enrollAgentResponse": {
+            "type": "object",
+            "properties": {
+                "credential": {
+                    "type": "string",
+                    "example": "7c9e66797425a1f0e0ef0e93b4e1c0a4"
+                },
+                "node_id": {
+                    "type": "string",
+                    "example": "agent_1a2b3c"
+                }
+            }
+        },
+        "server.healthResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "ok"
+                }
+            }
+        },
+        "server.loginRequest": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string",
+                    "example": "abcdefghijkl0123"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "admin0001"
+                }
+            }
+        },
+        "server.nginxConfirmedRequest": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "server.nginxInstallRequest": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "type": "boolean"
+                },
+                "method": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.nginxOperationResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "example": "Nginx 已启动并设置为开机自启"
+                },
+                "nginx": {
+                    "$ref": "#/definitions/types.Nginx"
+                }
+            }
+        },
+        "server.nodeStatusRequest": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "server.reachabilityReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteReachabilityReport"
+                    }
+                }
+            }
+        },
+        "server.taskAcceptedResponse": {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "$ref": "#/definitions/storage.AgentTask"
+                }
+            }
+        },
+        "server.taskDetailResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "dispatch": {
+                    "type": "string",
+                    "enum": [
+                        "immediate",
+                        "background",
+                        "scheduled"
+                    ],
+                    "example": "immediate"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "task_1a2b3c"
+                },
+                "log": {
+                    "type": "string",
+                    "example": "nginx: the configuration file syntax is ok"
+                },
+                "log_offset": {
+                    "type": "integer",
+                    "example": 46
+                },
+                "method": {
+                    "type": "string",
+                    "example": "reload:example.com"
+                },
+                "node_id": {
+                    "type": "string",
+                    "example": "local"
+                },
+                "run_at": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "expired"
+                    ],
+                    "example": "succeeded"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "nginx.reload"
+                }
+            }
+        },
+        "server.taskListResponse": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "page_size": {
+                    "type": "integer",
+                    "example": 10
+                },
+                "stats": {
+                    "$ref": "#/definitions/server.taskListStats"
+                },
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/server.taskSummary"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 42
+                }
+            }
+        },
+        "server.taskListStats": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "type": "integer",
+                    "example": 4
+                },
+                "running": {
+                    "description": "Running 为排队中与执行中任务之和。",
+                    "type": "integer",
+                    "example": 8
+                },
+                "succeeded": {
+                    "type": "integer",
+                    "example": 30
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 42
+                }
+            }
+        },
+        "server.taskSummary": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "dispatch": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "run_at": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.terminalUser": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.terminalUsersResponse": {
+            "type": "object",
+            "properties": {
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/server.terminalUser"
+                    }
+                }
+            }
+        },
+        "storage.AgentTask": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "dispatch": {
+                    "description": "Dispatch 是任务下发方式（immediate/background/scheduled），决定唤醒与排队优先级。",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "log": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "string"
+                },
+                "run_at": {
+                    "description": "RunAt 是定时任务的最早可领取时间；即时和后台任务为 NULL，表示随时可领取。",
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "storage.EnrollmentInfo": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "used_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "storage.PendingNodeInfo": {
+            "type": "object",
+            "properties": {
+                "arch": {
+                    "type": "string"
+                },
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "connection_type": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "first_seen_at": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "metrics": {
+                    "$ref": "#/definitions/types.Metrics"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nginx": {
+                    "$ref": "#/definitions/types.Nginx"
+                },
+                "os": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "storage.TerminalSession": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "input_bytes": {
+                    "type": "integer"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "output_bytes": {
+                    "type": "integer"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "termination_reason": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.Metrics": {
+            "type": "object",
+            "properties": {
+                "cpu_count": {
+                    "type": "integer"
+                },
+                "cpu_mhz": {
+                    "type": "number"
+                },
+                "cpu_model": {
+                    "type": "string"
+                },
+                "disk_total_bytes": {
+                    "type": "integer"
+                },
+                "disk_used_bytes": {
+                    "type": "integer"
+                },
+                "load_average": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "memory_total_bytes": {
+                    "type": "integer"
+                },
+                "memory_used_bytes": {
+                    "type": "integer"
+                },
+                "uptime_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.Nginx": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "install_methods": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "installed": {
+                    "type": "boolean"
+                },
+                "log_dir": {
+                    "description": "LogDir 是从 nginx -V 构建参数解析出的访问日志目录\n（--http-log-path/--error-log-path 所在目录），未安装或无法解析时为空。",
+                    "type": "string"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.Node": {
+            "type": "object",
+            "properties": {
+                "arch": {
+                    "type": "string"
+                },
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "connection_type": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "metrics": {
+                    "$ref": "#/definitions/types.Metrics"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nginx": {
+                    "$ref": "#/definitions/types.Nginx"
+                },
+                "os": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.Website": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "custom_config": {
+                    "description": "CustomConfig 是站点的自定义 Nginx 配置内容，原样写入该站点的配置文件；\n为空表示由 Host Hive 按网站字段自动生成 server 块。",
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "effective_target": {
+                    "type": "string"
+                },
+                "effective_target_type": {
+                    "description": "EffectiveTargetType 与 EffectiveTarget 是站点实际生效的转发地址：使用自定义配置时为\n从配置内容中解析出的第一个 proxy_pass，否则与 target_type/target 相同。两者只用于展示\n与连通性探测，不持久化，由服务端在返回网站时填充。",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "log_enabled": {
+                    "description": "LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，\n留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。",
+                    "type": "boolean"
+                },
+                "log_path": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "proxies": {
+                    "description": "Proxies 是路径级代理规则；每条规则在站点的 server 块中生成一个 location 块，\n与基础配置中的根路径代理共同生效。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteProxy"
+                    }
+                },
+                "proxy_host": {
+                    "type": "string"
+                },
+                "reachability": {
+                    "description": "Reachability 是代理目标的最近一次连通性探测结果；\n本机节点由控制中心探测，Agent 节点由 Agent 探测后上报。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.WebsiteReachability"
+                        }
+                    ]
+                },
+                "rewrites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteRewrite"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                },
+                "task_id": {
+                    "description": "TaskID 只在响应中出现：远程节点保存后返回受理的 Agent 任务，\n前端据此进入轮询；不参与持久化。",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteConfig": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "custom": {
+                    "description": "Custom 表示当前保存的是用户自定义配置，而不是按网站字段自动生成的内容。",
+                    "type": "boolean"
+                },
+                "effective_target": {
+                    "type": "string"
+                },
+                "effective_target_type": {
+                    "description": "EffectiveTargetType 与 EffectiveTarget 是保存后实际生效的转发地址，\n前端据此同步页面提示与网站列表，无需重新拉取网站详情。",
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error 是站点最近一次应用配置失败的错误信息，随网站记录返回。",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "task_id": {
+                    "description": "TaskID 只在 Agent 节点保存后返回：控制中心受理的 website.apply 任务。",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteConfigInput": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteInput": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "log_enabled": {
+                    "type": "boolean"
+                },
+                "log_path": {
+                    "description": "LogPath 是站点访问日志文件的绝对路径；留空表示使用默认位置\n（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。",
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "proxies": {
+                    "description": "Proxies 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteProxy"
+                    }
+                },
+                "proxy_host": {
+                    "type": "string"
+                },
+                "rewrites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteRewrite"
+                    }
+                },
+                "target": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteProxy": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteReachability": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "latency_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteReachabilityReport": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latency_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteRewrite": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        }
+    },
+    "securityDefinitions": {
+        "AgentBearer": {
+            "description": "Agent 节点凭据，请求头形如 Authorization: Bearer \u003ccredential\u003e。凭据只在注册响应中明文返回一次。",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        }
+    },
+    "tags": [
+        {
+            "description": "健康检查",
+            "name": "系统"
+        },
+        {
+            "description": "管理员登录、会话与凭证管理",
+            "name": "认证"
+        },
+        {
+            "description": "本机与 Agent 节点的信息、指标和状态",
+            "name": "节点"
+        },
+        {
+            "description": "Nginx 安装与服务操作；本机节点同步执行且仅接受回环连接，Agent 节点排队固定任务",
+            "name": "Nginx"
+        },
+        {
+            "description": "反向代理站点的增删改查与站点配置文件编辑",
+            "name": "网站"
+        },
+        {
+            "description": "Agent 固定任务的执行记录与日志",
+            "name": "任务"
+        },
+        {
+            "description": "Web 终端的会话记录、可选用户和 WebSocket 连接",
+            "name": "终端"
+        },
+        {
+            "description": "管理员会话使用的注册凭据、待审批节点和节点凭证管理",
+            "name": "Agent 接入"
+        },
+        {
+            "description": "Agent 使用节点凭据调用的注册、心跳、任务领取与结果上报接口",
+            "name": "Agent 上报"
+        }
+    ]
+}

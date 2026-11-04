@@ -19,6 +19,17 @@ import (
 
 const localNodeID = "local"
 
+// Metrics 立即采集本机指标并返回本机节点。
+//
+// @Summary 刷新并返回本机指标
+// @Description 立即触发一次本机采集并持久化，然后以单元素 JSON 数组返回本机节点。
+// @Description 采集失败时不更新已有快照，返回 500。需要管理员会话。
+// @Tags 节点
+// @Produce json
+// @Success 200 {array} types.Node "单元素数组，内容为本机节点"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 500 {object} apiError "无法读取主机数据"
+// @Router /api/node/metrics [get]
 func (s *Server) Metrics(c *gin.Context) {
 	ctx := c.Request.Context()
 	if err := s.refreshLocalNode(ctx); err != nil {
@@ -38,6 +49,17 @@ func (s *Server) Metrics(c *gin.Context) {
 }
 
 // ListNodes returns all nodes stored by the control center.
+//
+// @Summary 获取节点列表
+// @Description 返回控制中心持久化的全部节点及各自最近一次指标快照。数据库为空且本机采集可用时，
+// @Description 会自动补采一次本机节点。需要管理员会话。
+// @Tags 节点
+// @Produce json
+// @Success 200 {array} types.Node "节点列表，本机节点 ID 固定为 local"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 500 {object} apiError "无法读取节点数据"
+// @Router /api/nodes [get]
+// @Router /api/node/ [get]
 func (s *Server) ListNodes(c *gin.Context) {
 	ctx := c.Request.Context()
 	nodes, err := s.store.ListNodes(ctx)
@@ -62,6 +84,18 @@ func (s *Server) ListNodes(c *gin.Context) {
 }
 
 // GetNode returns a single persisted node by ID.
+//
+// @Summary 获取节点详情
+// @Description 返回指定节点及其最近一次指标快照。本机节点在数据库中缺失时会重新采集一次。
+// @Description 需要管理员会话。
+// @Tags 节点
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Success 200 {object} types.Node
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 500 {object} apiError "无法读取节点数据"
+// @Router /api/nodes/{id} [get]
 func (s *Server) GetNode(c *gin.Context) {
 	ctx := c.Request.Context()
 	id := c.Param("id")
@@ -86,6 +120,21 @@ func (s *Server) GetNode(c *gin.Context) {
 	c.JSON(http.StatusOK, node)
 }
 
+// SetNodeStatus 停用或启用 Agent 节点。
+//
+// @Summary 停用/启用节点
+// @Description 停用远程节点后拒绝其后续 Agent 上报，并结束该节点的全部终端会话；重新启用后恢复接收。
+// @Description 本机节点不受该接口影响。需要管理员会话。
+// @Tags 节点
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param body body nodeStatusRequest true "目标状态"
+// @Success 200 {object} apiStatus "status 为 disabled 或 enabled"
+// @Failure 400 {object} apiError "请求体格式错误或无法修改节点状态"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Router /api/nodes/{id}/status [put]
 func (s *Server) SetNodeStatus(c *gin.Context) {
 	var request struct {
 		Disabled bool `json:"disabled"`
@@ -108,6 +157,19 @@ func (s *Server) SetNodeStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": map[bool]string{true: "disabled", false: "enabled"}[request.Disabled]})
 }
 
+// DeleteNode 删除远程节点及其指标快照并撤销节点凭证。
+//
+// @Summary 删除节点
+// @Description 删除远程节点、其最近指标快照并撤销节点凭证，同时结束该节点的终端会话。
+// @Description 本机节点不可删除，返回 400。该操作不可撤销。需要管理员会话。
+// @Tags 节点
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Success 200 {object} apiStatus "status 为 deleted"
+// @Failure 400 {object} apiError "本机节点不可删除，或数据库删除失败"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Router /api/nodes/{id} [delete]
 func (s *Server) DeleteNode(c *gin.Context) {
 	if err := s.store.DeleteNode(c.Request.Context(), c.Param("id")); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
@@ -127,6 +189,27 @@ type nginxInstallRequest struct {
 }
 
 // InstallNginx runs an explicitly confirmed package-manager install on the local host only.
+//
+// @Summary 安装 Nginx
+// @Description 在 RedHat 系系统上通过 dnf/yum 安装 Nginx。本机节点（id 为 local）同步执行，
+// @Description 仅接受来自本机回环地址的请求，安装需要 root 或免密 sudo，Host Hive 不会主动启动服务；
+// @Description Agent 节点只创建异步安装任务并返回 202，由 Agent 以 root 拉取执行。
+// @Description method 目前只支持 package_manager，且必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxInstallRequest true "安装方式与确认"
+// @Success 200 {object} nginxOperationResponse "本机安装成功，Host Hive 未主动启用或启动服务"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建安装任务，由 Agent 异步执行"
+// @Failure 400 {object} apiError "请求体格式错误、未确认或安装方式非法"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 已安装，或已有未完成的安装任务"
+// @Failure 422 {object} apiError "当前系统不支持包管理器安装"
+// @Failure 500 {object} apiError "安装或读取本机状态失败"
+// @Router /api/nodes/{id}/nginx/install [post]
 func (s *Server) InstallNginx(c *gin.Context) {
 	if c.Param("id") != localNodeID {
 		// 远程节点只创建任务，由 Agent 拉取执行；本机节点在下方直接安装。
@@ -207,6 +290,7 @@ func (s *Server) InstallNginx(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": message, "nginx": node.Nginx})
 }
 
+// QueueAgentNginxInstall 为 Agent 节点排队异步安装任务；路由和文档见 InstallNginx。
 func (s *Server) QueueAgentNginxInstall(c *gin.Context) {
 	var request nginxInstallRequest
 	if c.ShouldBindJSON(&request) != nil || !request.Confirmed || request.Method != types.NginxInstallMethodPackageManager {
@@ -231,6 +315,19 @@ func (s *Server) QueueAgentNginxInstall(c *gin.Context) {
 	c.JSON(http.StatusAccepted, gin.H{"task": task})
 }
 
+// GetAgentNginxInstall 返回节点最近一次 Nginx 安装任务的状态。
+//
+// @Summary 查询 Nginx 安装任务状态
+// @Description 返回节点最近一次 Nginx 安装任务；本机节点由控制中心直接执行，返回的是已结束的任务记录。
+// @Description 没有任何安装任务时返回 404。需要管理员会话。
+// @Tags Nginx
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Success 200 {object} storage.AgentTask "最近一次安装任务"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "没有安装任务"
+// @Failure 500 {object} apiError "无法读取安装任务"
+// @Router /api/nodes/{id}/nginx/install [get]
 func (s *Server) GetAgentNginxInstall(c *gin.Context) {
 	task, err := s.store.LatestAgentTask(c.Request.Context(), c.Param("id"))
 	if errors.Is(err, storage.ErrNodeNotFound) {
@@ -254,6 +351,25 @@ type nginxServiceOp struct {
 }
 
 // StartNginx starts Nginx now and enables its systemd unit at boot.
+//
+// @Summary 启动 Nginx
+// @Description 通过 systemd 启动 Nginx 并设置开机自启。本机节点同步执行且仅接受回环请求；
+// @Description Agent 节点排队固定任务 nginx.start 并返回 202。必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxConfirmedRequest true "确认执行"
+// @Success 200 {object} nginxOperationResponse "本机启动成功"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建服务任务"
+// @Failure 400 {object} apiError "请求体格式错误或未确认"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 未安装或已有未完成任务"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "启动失败或无法读取本机状态"
+// @Router /api/nodes/{id}/nginx/start [post]
 func (s *Server) StartNginx(c *gin.Context) {
 	s.operateNginxService(c, nginxServiceOp{
 		taskType:       "nginx.start",
@@ -265,6 +381,25 @@ func (s *Server) StartNginx(c *gin.Context) {
 }
 
 // StopNginx 停止 Nginx 服务，保留开机自启设置。
+//
+// @Summary 停止 Nginx
+// @Description 通过 systemd 停止 Nginx 服务，保留开机自启设置。本机节点同步执行且仅接受回环请求；
+// @Description Agent 节点排队固定任务 nginx.stop 并返回 202。必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxConfirmedRequest true "确认执行"
+// @Success 200 {object} nginxOperationResponse "本机已停止"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建服务任务"
+// @Failure 400 {object} apiError "请求体格式错误或未确认"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 未安装或已有未完成任务"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "停止失败或无法读取本机状态"
+// @Router /api/nodes/{id}/nginx/stop [post]
 func (s *Server) StopNginx(c *gin.Context) {
 	s.operateNginxService(c, nginxServiceOp{
 		taskType:       "nginx.stop",
@@ -276,6 +411,25 @@ func (s *Server) StopNginx(c *gin.Context) {
 }
 
 // RestartNginx 重启 Nginx 服务。
+//
+// @Summary 重启 Nginx
+// @Description 通过 systemd 重启 Nginx 服务。本机节点同步执行且仅接受回环请求；
+// @Description Agent 节点排队固定任务 nginx.restart 并返回 202。必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxConfirmedRequest true "确认执行"
+// @Success 200 {object} nginxOperationResponse "本机已重启"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建服务任务"
+// @Failure 400 {object} apiError "请求体格式错误或未确认"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 未安装或已有未完成任务"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "重启失败或无法读取本机状态"
+// @Router /api/nodes/{id}/nginx/restart [post]
 func (s *Server) RestartNginx(c *gin.Context) {
 	s.operateNginxService(c, nginxServiceOp{
 		taskType:       "nginx.restart",
@@ -287,6 +441,25 @@ func (s *Server) RestartNginx(c *gin.Context) {
 }
 
 // ReloadNginx 重载 Nginx 配置，不中断服务。
+//
+// @Summary 重载 Nginx 配置
+// @Description 通过 systemd 重载 Nginx 配置，不中断已有连接。本机节点同步执行且仅接受回环请求；
+// @Description Agent 节点排队固定任务 nginx.reload 并返回 202。必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxConfirmedRequest true "确认执行"
+// @Success 200 {object} nginxOperationResponse "本机配置已重载"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建服务任务"
+// @Failure 400 {object} apiError "请求体格式错误或未确认"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 未安装或已有未完成任务"
+// @Failure 422 {object} apiError "请先安装 Nginx"
+// @Failure 500 {object} apiError "重载失败或无法读取本机状态"
+// @Router /api/nodes/{id}/nginx/reload [post]
 func (s *Server) ReloadNginx(c *gin.Context) {
 	s.operateNginxService(c, nginxServiceOp{
 		taskType:       "nginx.reload",
@@ -298,6 +471,26 @@ func (s *Server) ReloadNginx(c *gin.Context) {
 }
 
 // UninstallNginx 通过包管理器卸载 Nginx，软件包脚本会同时停止服务并取消开机自启。
+//
+// @Summary 卸载 Nginx
+// @Description 在 RedHat 系系统上通过 dnf/yum 卸载 Nginx 软件包，软件包脚本会同时停止服务并取消开机自启。
+// @Description 本机节点同步执行且仅接受回环请求；Agent 节点排队固定任务 nginx.uninstall 并返回 202。
+// @Description 卸载后站点配置文件保留在磁盘上。必须显式确认。需要管理员会话。
+// @Tags Nginx
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body nginxConfirmedRequest true "确认执行"
+// @Success 200 {object} nginxOperationResponse "本机已卸载"
+// @Success 202 {object} taskAcceptedResponse "Agent 节点已创建服务任务"
+// @Failure 400 {object} apiError "请求体格式错误或未确认"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "本机操作仅允许通过本机回环地址访问控制台"
+// @Failure 404 {object} apiError "Agent 节点不存在或不可用"
+// @Failure 409 {object} apiError "Nginx 未安装或已有未完成任务"
+// @Failure 422 {object} apiError "请先安装 Nginx，或当前系统不支持包管理器卸载"
+// @Failure 500 {object} apiError "卸载失败或无法读取本机状态"
+// @Router /api/nodes/{id}/nginx/uninstall [post]
 func (s *Server) UninstallNginx(c *gin.Context) {
 	s.operateNginxService(c, nginxServiceOp{
 		taskType:       "nginx.uninstall",
@@ -417,6 +610,21 @@ type taskSummary struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
+// failStaleTask 结束开始超过 10 分钟的运行中任务。
+//
+// @Summary 结束卡住的任务
+// @Description 把开始时间超过 10 分钟、仍处于 running 状态的任务标记为 failed，
+// @Description 使该节点可以重新接收同类任务。用于 Agent 崩溃后遗留的任务记录。需要管理员会话。
+// @Tags 任务
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param taskID path string true "任务 ID"
+// @Success 200 {object} apiStatus "status 为 failed"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "任务不存在"
+// @Failure 409 {object} apiError "任务未运行或运行时间不足 10 分钟"
+// @Failure 500 {object} apiError "无法结束卡住的任务"
+// @Router /api/nodes/{id}/tasks/{taskID}/fail-stale [post]
 func (s *Server) failStaleTask(c *gin.Context) {
 	const staleTaskAfter = 10 * time.Minute
 	err := s.store.FailStaleAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"), staleTaskAfter)
@@ -443,6 +651,24 @@ func summarizeTask(task storage.AgentTask) taskSummary {
 // taskListStatuses 是任务列表接口接受的筛选状态，未知状态按不筛选处理。
 var taskListStatuses = map[string]bool{"queued": true, "running": true, "succeeded": true, "failed": true, "expired": true}
 
+// ListTasks 分页返回节点的固定任务记录。
+//
+// @Summary 获取节点任务列表
+// @Description 分页返回当前节点的固定任务记录，新的在前；同时返回节点全部任务的状态统计（不受筛选影响）。
+// @Description q 匹配任务 ID、类型和 Method，超过 200 字符时截断；status 只接受 queued、running、
+// @Description succeeded、failed、expired，其他值按不筛选处理。需要管理员会话。
+// @Tags 任务
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param page query int false "页码，从 1 开始" default(1)
+// @Param page_size query int false "每页数量，默认 10，最大 200" default(10)
+// @Param status query string false "状态筛选" Enums(queued,running,succeeded,failed,expired)
+// @Param q query string false "关键词，匹配任务 ID、类型和 Method"
+// @Success 200 {object} taskListResponse
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 500 {object} apiError "无法读取任务记录"
+// @Router /api/nodes/{id}/tasks [get]
 func (s *Server) ListTasks(c *gin.Context) {
 	// 任务记录由服务端分页，避免节点任务较多时一次返回过长列表。
 	page := 1
@@ -499,6 +725,21 @@ func (s *Server) ListTasks(c *gin.Context) {
 	})
 }
 
+// GetTask 返回单个任务的状态与增量日志。
+//
+// @Summary 获取任务详情与日志
+// @Description 返回任务状态和从 offset 起的新增日志；log_offset 是下一次轮询应传入的偏移量，
+// @Description 避免日志增长时重复传输全文。offset 超过日志长度时返回剩余全部。需要管理员会话。
+// @Tags 任务
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param taskID path string true "任务 ID"
+// @Param offset query int false "从第几个字节开始读取日志" default(0)
+// @Success 200 {object} taskDetailResponse
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "任务不存在"
+// @Failure 500 {object} apiError "无法读取任务记录"
+// @Router /api/nodes/{id}/tasks/{taskID} [get]
 func (s *Server) GetTask(c *gin.Context) {
 	task, err := s.store.GetAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"))
 	if errors.Is(err, storage.ErrNodeNotFound) {
@@ -529,6 +770,19 @@ func (s *Server) GetTask(c *gin.Context) {
 	})
 }
 
+// ListTerminalSessions 返回节点最近的终端会话元数据。
+//
+// @Summary 获取终端会话记录
+// @Description 返回节点最近 200 条终端会话的元数据（所有者、系统用户、起止时间、结束原因和字节数），
+// @Description 不包含终端输入输出内容——终端数据只在内存中转发，不落盘。需要管理员会话。
+// @Tags 终端
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Success 200 {array} storage.TerminalSession "会话元数据列表"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 500 {object} apiError "无法读取终端会话记录"
+// @Router /api/nodes/{id}/terminal/sessions [get]
 func (s *Server) ListTerminalSessions(c *gin.Context) {
 	sessions, err := s.store.ListTerminalSessions(c.Request.Context(), c.Param("id"), 200)
 	if errors.Is(err, storage.ErrNodeNotFound) {

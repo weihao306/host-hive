@@ -21,6 +21,22 @@ const maxWebsiteCustomConfigKB = 64
 // GetWebsiteConfig 返回站点当前的 Nginx 配置内容与配置文件路径。
 // 本机节点直接读取配置文件，内容就是节点上生效的配置；Agent 节点的配置文件在远端主机上，
 // 控制中心返回保存的期望内容（自定义配置，或按网站字段渲染出的 server 块）。
+//
+// @Summary 获取站点 Nginx 配置文件
+// @Description 返回站点 Nginx 配置内容与文件路径。source 说明内容来源：本机节点读取磁盘上的
+// @Description 配置文件（file）；站点停用或尚未应用时返回按当前配置渲染的预览（preview）；
+// @Description Agent 节点返回控制中心保存的期望内容（saved，path 只有文件名，目录由 Agent 解析）。
+// @Description custom 表示当前保存的是自定义配置而非自动生成内容。需要管理员会话。
+// @Tags 网站
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param websiteID path string true "网站 ID"
+// @Success 200 {object} types.WebsiteConfig
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点或网站不存在"
+// @Failure 422 {object} apiError "节点未安装 Nginx"
+// @Failure 500 {object} apiError "无法读取配置文件"
+// @Router /api/nodes/{id}/websites/{websiteID}/config [get]
 func (s *Server) GetWebsiteConfig(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
 	node, ok := s.websiteNode(c, nodeID)
@@ -52,6 +68,29 @@ func (s *Server) GetWebsiteConfig(c *gin.Context) {
 // SaveWebsiteConfig 保存站点的自定义 Nginx 配置并提交空内容时恢复自动生成。
 // 本机节点先应用配置（nginx -t 通过后 reload），成功后才写库；校验失败时数据库和配置文件
 // 都保持原状，响应携带 nginx 报出的行号供页面定位错误。Agent 节点排队 website.apply 任务并返回 202。
+//
+// @Summary 保存站点自定义 Nginx 配置
+// @Description 保存站点自定义配置，空内容表示恢复按网站字段自动生成。非空时原样写入
+// @Description host-hive-<域名>.conf，跳过 server 块自动生成；内容统一 LF、去首尾空白并补尾换行，
+// @Description 上限 64 KiB，包含 NUL 字节返回 400。本机节点先 nginx -t，通过后 reload 并返回 200
+// @Description 与最新配置（含新的 effective_target）；校验失败返回 422 和出错行号，数据库和配置文件回滚。
+// @Description Agent 节点排队 website.apply 任务并返回 202、task_id 和 effective_target。
+// @Description 需要管理员会话。
+// @Tags 网站
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param websiteID path string true "网站 ID"
+// @Param body body types.WebsiteConfigInput true "配置文件内容；空字符串表示恢复自动生成"
+// @Success 200 {object} types.WebsiteConfig "本机节点已校验、应用并返回最新配置"
+// @Success 202 {object} types.WebsiteConfig "Agent 节点已排队配置任务"
+// @Failure 400 {object} apiError "请求体格式错误或内容包含 NUL 字节"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点或网站不存在"
+// @Failure 413 {object} apiError "配置文件内容超出 64 KiB 限制"
+// @Failure 422 {object} apiErrorLine "nginx -t 校验失败，line 为出错行号（无法解析时为 0）"
+// @Failure 500 {object} apiError "reload 等非校验失败"
+// @Router /api/nodes/{id}/websites/{websiteID}/config [put]
 func (s *Server) SaveWebsiteConfig(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
 	node, ok := s.websiteNode(c, nodeID)

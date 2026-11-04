@@ -10,8 +10,11 @@ RPM_VERSION ?= $(shell printf '%s' '$(VERSION)' | sed -e 's/^v//' -e 's/-/./g')
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 ARTIFACT_CONTAINER ?= host-hive-artifact
+# swag CLI 版本必须与 go.mod 中的 github.com/swaggo/swag 保持一致，
+# 否则生成的 docs.go 可能与运行时的 swag 库不兼容。
+SWAG_VERSION ?= v1.16.6
 
-.PHONY: build-image binary rpm package clean frontend frontend-check
+.PHONY: build-image binary rpm package clean frontend frontend-check swagger
 
 # 前端构建产物复制到 internal/server/web，供 Go 通过 embed.FS 嵌入。
 frontend:
@@ -23,6 +26,16 @@ frontend:
 frontend-check:
 	cd frontend && npm ci
 	cd frontend && npm run check
+
+# 从处理器注解重新生成 docs/docs.go 和 docs/swagger.json；生成结果需要一起提交。
+# generalInfo 相对于第一个 --dir 解析，--parseInternal 用于解析 internal/ 下的处理器和模型。
+swagger:
+	go run github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION) init \
+		--dir ./internal/server,./internal/storage,./pkg/types \
+		--generalInfo apidoc.go \
+		--output docs \
+		--outputTypes go,json \
+		--parseInternal
 
 build-image:
 	@set -eu; for platform in $(PLATFORMS); do \

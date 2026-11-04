@@ -114,6 +114,22 @@ func (s *Server) terminalNode(c *gin.Context) bool {
 	}
 	return true
 }
+
+// listTerminalUsers 返回已连接 Agent 声明的可交互系统用户列表。
+//
+// @Summary 获取终端可选用户
+// @Description 返回目标节点已连接 Agent 从其本机账号数据库声明的、具有可交互 shell 的固定用户列表。
+// @Description 浏览器只能从中选择，不能自由指定系统用户名。终端仅支持 Agent 节点，本机终端未开放；
+// @Description 节点不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。
+// @Tags 终端
+// @Produce json
+// @Param id path string true "节点 ID，必须是活跃的 Agent 节点"
+// @Success 200 {object} terminalUsersResponse
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "终端要求活跃的 Agent 节点"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 503 {object} apiError "Agent 终端尚未连接"
+// @Router /api/nodes/{id}/terminal/users [get]
 func (s *Server) listTerminalUsers(c *gin.Context) {
 	if !s.terminalNode(c) {
 		return
@@ -170,6 +186,24 @@ func (s *Server) closeNodeTerminal(node, reason string) {
 		s.disconnectTerminalAgent(node, connection, reason)
 	}
 }
+
+// agentTerminal 接受 Agent 主动建立的终端 WebSocket 连接。
+//
+// @Summary Agent 终端连接（WebSocket）
+// @Description Agent 使用节点凭据主动建立 WebSocket，用于转发浏览器终端的输入输出。
+// @Description 消息为 JSON，字段包括 type（open/close/data/resize/ping/pong/users/exit 等）、
+// @Description session_id、user_id、data、columns、rows、users 和 reason。
+// @Description 每节点只保留一条 Agent 连接，新连接建立时旧连接及其会话被关闭；每节点最多 10 个并行会话，
+// @Description 单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB，输出超过每秒 1 MiB 时结束会话。
+// @Description 默认只允许 WSS；仅在显式设置 allow_insecure_agent_connections 时允许开发环境 WS。
+// @Description 终端内容只在内存中转发，不写入日志或数据库。
+// @Tags 终端
+// @Produce json
+// @Success 101 "连接已升级为 WebSocket"
+// @Failure 401 {object} apiError "Agent 凭据无效"
+// @Failure 403 {object} apiError "未启用不安全连接且当前不是 WSS"
+// @Security AgentBearer
+// @Router /api/agent/terminal [get]
 func (s *Server) agentTerminal(c *gin.Context) {
 	if !terminalSecure(c) && !s.allowInsecureAgentConnections {
 		c.JSON(403, gin.H{"error": "insecure agent WebSocket connections are disabled"})
@@ -275,6 +309,25 @@ func (s *Server) agentTerminal(c *gin.Context) {
 		}
 	}
 }
+
+// browserTerminal 接受管理员浏览器建立的终端 WebSocket 连接。
+//
+// @Summary 浏览器终端连接（WebSocket）
+// @Description 管理员会话建立浏览器终端 WebSocket。浏览器只持有会话 Cookie，不会收到 Agent 地址或凭据；
+// @Description 连接要求 Origin 与 Host 一致，默认要求 HTTPS/WSS，仅在显式设置
+// @Description allow_insecure_agent_connections 时允许开发环境 HTTP/WS。
+// @Description 消息为 JSON：浏览器发送 open（附 user_id、columns、rows）、data、resize、ping 和 close，
+// @Description 服务端返回 data、users、pong、exit 和 close（附 reason）。
+// @Description 每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。
+// @Description 终端内容只在内存中转发，数据库只记录会话元数据。
+// @Tags 终端
+// @Produce json
+// @Param id path string true "节点 ID，必须是活跃的 Agent 节点"
+// @Success 101 "连接已升级为 WebSocket"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "Origin 被拒绝、要求 HTTPS，或终端要求活跃的 Agent 节点"
+// @Failure 404 {object} apiError "节点不存在"
+// @Router /api/nodes/{id}/terminal/ws [get]
 func (s *Server) browserTerminal(c *gin.Context) {
 	if !s.validRequestSession(c) {
 		c.JSON(401, gin.H{"error": "authentication required"})

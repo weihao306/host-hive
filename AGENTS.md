@@ -24,6 +24,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 网站配置文件直接编辑：编辑页「配置文件」分区（`?tab=config`）提交站点 Nginx 配置原文，保存在 `websites.custom_config`（上限 64 KiB，统一 LF、去首尾空白并补尾换行，拒绝 NUL）。非空时原样写入 `host-hive-<域名>.conf`，跳过 server 块自动生成与默认日志目录解析；基础配置表单仍写库但不写入 Nginx，空内容恢复自动生成。接口为 `GET/PUT /api/nodes/:id/websites/:websiteID/config`：本机节点先 `nginx -t`，失败返回 422 与从 nginx 输出解析的出错行号 `line`（数据库和配置文件回滚），通过后 reload 并重新探测代理目标；Agent 节点排队 `website.apply`（`Method` 为 `config:<域名>`，任务名「编辑配置文件 <域名>」）并返回 202。读取接口按来源返回 `source`：本机节点 `file`（文件缺失时 `preview`），Agent 节点 `saved`。
 - 自定义配置站点的「实际生效转发地址」：网站响应和配置文件读写响应附带 `effective_target_type`/`effective_target`，由控制中心解析配置中的第一个 `proxy_pass`（注释行忽略，`http://unix:/path` 转 UNIX Socket 目标），解析不到时回落网站记录的 `target`；网站列表、连通性探测和下发给 Agent 的探测目标都以此为准（含 nginx 变量时探测记为 `unknown`），前端列表在转发地址旁标注「配置文件」来源，编辑页在「代理目标」下提示当前生效地址，`target` 字段保持原值不被覆盖。
 - 网站代理目标连通性探测与展示：只建立传输层连接（TCP 或 UNIX Socket，3 秒超时），结果为 `ok`/`unreachable`/`unknown`，前端显示「可用 / 不可用 / 未检测」。本机节点由控制中心在启动、每个采样周期和网站变更后探测；Agent 节点通过 `GET /api/agent/websites` 取目标、在自己主机探测后用 `PUT /api/agent/websites/reachability` 上报（每轮心跳后以及每次任务执行结束后各探测一次），探测时间由控制中心统一记录，网站配置更新后结果重置为 `unknown`。探测不写任务日志。
+- Swagger API 文档页：`/swagger/index.html` 由 gin-swagger 提供，规范来自 `internal/server` 处理器上的 swag 注解，生成结果提交在 `docs/docs.go` 和 `docs/swagger.json`（Swagger 2.0）。文档路由全部要求管理员会话：未登录时 HTML 入口 303 跳转 `/login`，`doc.json` 与静态资源返回 401 JSON。会话 Cookie 无法在 Swagger 2.0 中声明为 securityScheme，`/api/agent/*` 使用 `AgentBearer`（header `Authorization`）。侧边栏「系统」分组的「API 文档」入口在新标签页打开。
 
 尚未实现：
 
@@ -53,10 +54,13 @@ frontend/                           Svelte + Vite + TypeScript 前端源码
 internal/storage/                   GORM SQLite 存储和数据库模型
 internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
+docs/                               swag 生成的 API 规范（docs.go 和 swagger.json），docs/mockups/ 为页面 SVG 设计稿
 data/host-hive.db                   默认 SQLite 数据库
 ```
 
 主要依赖：Go 1.25、Gin、Cobra、GORM 和 SQLite。模块名为 `host-hive`。前端在 `frontend/` 使用 Svelte 5、Vite 和 TypeScript 开发，构建产物复制到 `internal/server/web/` 后由 Go 通过 `embed.FS` 嵌入；Node.js 仅用于构建，不是运行时依赖。修改前端后执行 `make frontend` 重新构建并复制产物，再运行 `go test ./...` 和 `go build ./cmd` 验证嵌入结果。
+
+API 文档由 swag 从处理器注解生成，修改路由、请求或响应结构后执行 `make swagger` 重新生成 `docs/docs.go` 和 `docs/swagger.json` 并一起提交；`internal/server/apidoc_test.go` 会比对已注册路由与文档覆盖情况，新增非 API 的纯页面路由需登记到该测试的 `uiOnlyRoutes`。
 
 ## 运行与验证
 
@@ -109,6 +113,7 @@ git diff --check
 9. 不要删除或覆盖用户已有的未提交修改；发现相关冲突时先阅读并基于现状工作。
 10. 默认使用 ASCII 编辑文件，只有项目已有内容或需求明确需要时才引入其他字符集。
 11. 前端页面应与 `docs/mockups/` 下的 SVG 设计稿保持同步：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
+12. 新增或修改 API 时同步更新处理器的 swag 注解并运行 `make swagger`，把生成的 `docs/docs.go` 和 `docs/swagger.json` 一并提交；注解中的说明文字避免使用英文双引号（改用「」），防止 swag 解析歧义。
 
 ## Git 提交要求
 
