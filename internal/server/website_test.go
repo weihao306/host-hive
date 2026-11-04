@@ -505,3 +505,167 @@ func TestLocalWebsiteCreateResolvesDefaultLogPath(t *testing.T) {
 		t.Fatalf("config = %q, want it to contain %q", content, want)
 	}
 }
+
+// TestAgentWebsiteProxiesUpdate 验证路径级代理规则随网站保存并进入 website.apply 载荷；
+// 未提交 proxies 字段时保留现有规则，提交空数组表示清空，非法规则返回 400。
+func TestAgentWebsiteProxiesUpdate(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, _ := enrollWebsiteAgent(t, router, true)
+
+	create := consoleRequest(t, router, http.MethodPost, "/api/nodes/"+nodeID+"/websites",
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/api/","target_type":"url","target":"http://127.0.0.1:8081","note":"API 服务"}]}`)
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create status=%d body=%s", create.Code, create.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(create.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if len(website.Proxies) != 1 || website.Proxies[0].Path != "/api/" || website.Proxies[0].Note != "API 服务" {
+		t.Fatalf("created website = %#v", website)
+	}
+
+	task, err := s.store.ClaimAgentTask(t.Context(), nodeID)
+	if err != nil || task == nil {
+		t.Fatalf("claim task = %#v err=%v", task, err)
+	}
+	var payload []types.Website
+	if err := json.Unmarshal([]byte(task.Payload), &payload); err != nil || len(payload) != 1 {
+		t.Fatalf("payload = %q err=%v", task.Payload, err)
+	}
+	if len(payload[0].Proxies) != 1 || payload[0].Proxies[0].Target != "http://127.0.0.1:8081" {
+		t.Fatalf("payload website = %#v", payload[0])
+	}
+	if err := s.store.UpdateAgentTask(t.Context(), nodeID, task.ID, "succeeded", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	updateURL := "/api/nodes/" + nodeID + "/websites/" + website.ID
+	// 基础配置分区不提交 proxies：现有规则保留。
+	response := consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000"}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("update status=%d body=%s", response.Code, response.Body)
+	}
+	var updated types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Proxies) != 1 || updated.Proxies[0].Path != "/api/" {
+		t.Fatalf("proxies after update without field = %#v", updated.Proxies)
+	}
+
+	// URL 代理分区提交完整列表：新增 UNIX Socket 规则并修改已有规则。
+	response = consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[`+
+			`{"path":"/api/","target_type":"url","target":"http://127.0.0.1:9001"},`+
+			`{"path":"/sock","target_type":"unix","target":"/var/run/app.sock"}]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("proxies update status=%d body=%s", response.Code, response.Body)
+	}
+	updated = types.Website{}
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Proxies) != 2 || updated.Proxies[1].TargetType != types.WebsiteTargetUNIX {
+		t.Fatalf("proxies = %#v", updated.Proxies)
+	}
+
+	// 提交空数组表示清空全部规则。
+	response = consoleRequest(t, router, http.MethodPut, updateURL,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("clear status=%d body=%s", response.Code, response.Body)
+	}
+	updated = types.Website{}
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Proxies) != 0 {
+		t.Fatalf("proxies after clear = %#v", updated.Proxies)
+	}
+	stored, err := s.store.GetWebsite(t.Context(), nodeID, website.ID)
+	if err != nil || len(stored.Proxies) != 0 {
+		t.Fatalf("stored proxies = %#v err=%v", stored.Proxies, err)
+	}
+
+	// 非法规则返回 400，且不改变已保存的规则。
+	invalid := []string{
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/","target_type":"url","target":"http://127.0.0.1:8081"}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"api","target_type":"url","target":"http://127.0.0.1:8081"}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/api/","target_type":"url","target":"http://127.0.0.1:8081"},{"path":"/api/","target_type":"url","target":"http://127.0.0.1:8082"}]}`,
+		`{"domain":"edge.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/api/","target_type":"url","target":"ftp://127.0.0.1"}]}`,
+	}
+	for index, body := range invalid {
+		response = consoleRequest(t, router, http.MethodPut, updateURL, body)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid proxies[%d] status=%d body=%s", index, response.Code, response.Body)
+		}
+	}
+	stored, err = s.store.GetWebsite(t.Context(), nodeID, website.ID)
+	if err != nil || len(stored.Proxies) != 0 {
+		t.Fatalf("stored proxies after invalid input = %#v err=%v", stored.Proxies, err)
+	}
+}
+
+// TestLocalWebsiteProxiesAppliedToConfig 确认本机节点保存规则后同步写入 location 块。
+func TestLocalWebsiteProxiesAppliedToConfig(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	confDir := filepath.Join(t.TempDir(), "conf.d")
+	s.websites = system.WebsiteManager{
+		ConfigDir: confDir,
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			return nil, nil
+		},
+	}
+	node := types.Node{
+		ID: localNodeID, Name: "local", Hostname: "local-host",
+		ConnectionType: "local", Status: "online", OS: "Linux", Arch: "amd64",
+		Capabilities: []string{"metrics"},
+		Nginx:        types.Nginx{Installed: true, Running: true, Enabled: true, InstallMethods: []string{}},
+	}
+	if err := s.store.SaveNode(t.Context(), node); err != nil {
+		t.Fatal(err)
+	}
+
+	response := consoleRequest(t, router, http.MethodPost, "/api/nodes/local/websites",
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/api/","target_type":"url","target":"http://127.0.0.1:8081","note":"API 服务"}]}`)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", response.Code, response.Body)
+	}
+	var website types.Website
+	if err := json.Unmarshal(response.Body.Bytes(), &website); err != nil {
+		t.Fatal(err)
+	}
+	if len(website.Proxies) != 1 || website.Proxies[0].Path != "/api/" {
+		t.Fatalf("website = %#v", website)
+	}
+	// 根路径的实际生效地址不受规则影响。
+	if website.EffectiveTarget != "http://127.0.0.1:3000" {
+		t.Fatalf("effective target = %q", website.EffectiveTarget)
+	}
+	content, err := os.ReadFile(filepath.Join(confDir, "host-hive-local.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "location /api/ {") || !strings.Contains(string(content), "proxy_pass http://127.0.0.1:8081;") {
+		t.Fatalf("config = %q", content)
+	}
+
+	// 规则非法时返回 400，已生效的配置保持不变。
+	response = consoleRequest(t, router, http.MethodPut, "/api/nodes/local/websites/"+website.ID,
+		`{"domain":"local.test","target_type":"url","target":"http://127.0.0.1:3000","proxies":[{"path":"/a b","target_type":"url","target":"http://127.0.0.1:8081"}]}`)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid update status=%d body=%s", response.Code, response.Body)
+	}
+	after, err := os.ReadFile(filepath.Join(confDir, "host-hive-local.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(content) {
+		t.Fatalf("config changed after invalid update:\n%q", after)
+	}
+}

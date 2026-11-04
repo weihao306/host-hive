@@ -66,7 +66,10 @@ type Website struct {
 	Target     string           `json:"target"`
 	ProxyHost  string           `json:"proxy_host"`
 	Rewrites   []WebsiteRewrite `json:"rewrites"`
-	Note       string           `json:"note"`
+	// Proxies 是路径级代理规则；每条规则在站点的 server 块中生成一个 location 块，
+	// 与基础配置中的根路径代理共同生效。
+	Proxies []WebsiteProxy `json:"proxies"`
+	Note    string         `json:"note"`
 	// LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，
 	// 留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。
 	LogEnabled bool   `json:"log_enabled"`
@@ -96,6 +99,14 @@ type WebsiteRewrite struct {
 	To   string `json:"to"`
 }
 
+// WebsiteProxy 是一条路径级反向代理规则。
+type WebsiteProxy struct {
+	Path       string `json:"path"`
+	TargetType string `json:"target_type"`
+	Target     string `json:"target"`
+	Note       string `json:"note"`
+}
+
 type WebsiteInput struct {
 	Domain     string           `json:"domain"`
 	Aliases    []string         `json:"aliases"`
@@ -103,8 +114,10 @@ type WebsiteInput struct {
 	Target     string           `json:"target"`
 	ProxyHost  string           `json:"proxy_host"`
 	Rewrites   []WebsiteRewrite `json:"rewrites"`
-	Note       string           `json:"note"`
-	LogEnabled bool             `json:"log_enabled"`
+	// Proxies 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。
+	Proxies    []WebsiteProxy `json:"proxies"`
+	Note       string         `json:"note"`
+	LogEnabled bool           `json:"log_enabled"`
 	// LogPath 是站点访问日志文件的绝对路径；留空表示使用默认位置
 	//（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。
 	LogPath string `json:"log_path,omitempty"`

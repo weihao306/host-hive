@@ -23,10 +23,12 @@ type Website struct {
 	Target     string                 `gorm:"size:1024;not null"`
 	ProxyHost  string                 `gorm:"column:proxy_host;size:255;not null"`
 	Rewrites   []types.WebsiteRewrite `gorm:"serializer:json;type:text;not null"`
-	Note       string                 `gorm:"size:1000;not null"`
-	LogEnabled bool                   `gorm:"column:log_enabled;not null;default:false"`
-	LogPath    string                 `gorm:"column:log_path;size:1024;not null;default:''"`
-	Enabled    bool                   `gorm:"not null;default:false"`
+	// Proxies 是站点的路径级代理规则，与 rewrites 一样以 JSON 序列化保存。
+	Proxies    []types.WebsiteProxy `gorm:"serializer:json;type:text;not null;default:'[]'"`
+	Note       string               `gorm:"size:1000;not null"`
+	LogEnabled bool                 `gorm:"column:log_enabled;not null;default:false"`
+	LogPath    string               `gorm:"column:log_path;size:1024;not null;default:''"`
+	Enabled    bool                 `gorm:"not null;default:false"`
 	// CustomConfig 是站点的自定义 Nginx 配置内容，为空表示按网站字段自动生成 server 块。
 	CustomConfig string `gorm:"column:custom_config;type:text;not null;default:''"`
 	State        string `gorm:"size:16;not null"`
@@ -69,7 +71,8 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 	record := Website{
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain, Aliases: nonNilStrings(website.Aliases),
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
-		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
+		Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
 		State:        website.State, Error: website.Error, ReachabilityStatus: types.WebsiteReachUnknown,
@@ -85,7 +88,8 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 	record := Website{
 		ID: website.ID, NodeID: website.NodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
-		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
+		Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
 		State:        website.State, Error: website.Error,
@@ -97,7 +101,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
 	result := s.db.WithContext(ctx).Model(&Website{}).
 		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
-		Select("domain", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "proxies", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 			"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 		Updates(record)
 	if result.Error != nil {
@@ -135,7 +139,8 @@ func (w Website) toType() types.Website {
 		reachability.CheckedAt = &checked
 	}
 	return types.Website{ID: w.ID, NodeID: w.NodeID, Domain: w.Domain, Aliases: nonNilStrings(w.Aliases), TargetType: w.TargetType,
-		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites), Note: w.Note,
+		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites),
+		Proxies: nonNilProxies(w.Proxies), Note: w.Note,
 		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
 		CustomConfig: w.CustomConfig,
 		Enabled:      w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
@@ -144,6 +149,13 @@ func (w Website) toType() types.Website {
 func nonNilRewrites(values []types.WebsiteRewrite) []types.WebsiteRewrite {
 	if values == nil {
 		return []types.WebsiteRewrite{}
+	}
+	return values
+}
+
+func nonNilProxies(values []types.WebsiteProxy) []types.WebsiteProxy {
+	if values == nil {
+		return []types.WebsiteProxy{}
 	}
 	return values
 }
@@ -206,7 +218,8 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		record := Website{
 			ID: website.ID, NodeID: nodeID, Domain: website.Domain, Aliases: nonNilStrings(website.Aliases),
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
-			Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+			Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
+			Note: website.Note, Enabled: website.Enabled,
 			LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 			CustomConfig: website.CustomConfig,
 			State:        types.WebsiteStatePending, Error: "",
@@ -216,7 +229,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "aliases", "target_type", "target", "proxy_host", "rewrites", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
+			Select("domain", "aliases", "target_type", "target", "proxy_host", "rewrites", "proxies", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
@@ -283,7 +296,8 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 	record := Website{
 		ID: website.ID, NodeID: nodeID, Domain: website.Domain,
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
-		Rewrites: nonNilRewrites(website.Rewrites), Note: website.Note, Enabled: website.Enabled,
+		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
+		Note: website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
 		State:        types.WebsiteStatePending, Error: "", ReachabilityStatus: types.WebsiteReachUnknown,

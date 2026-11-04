@@ -5,6 +5,16 @@ export interface WebsiteRewrite {
   to: string;
 }
 
+// 一条路径级反向代理规则：在站点 server 块中生成一个 location 块，
+// 与基础配置中的根路径代理共同生效，更具体的路径优先匹配。
+export interface WebsiteProxy {
+  path: string;
+  // url 或 unix。
+  target_type: string;
+  target: string;
+  note?: string;
+}
+
 // 代理目标最近一次连通性探测结果。探测只建立传输层连接（TCP 或 UNIX Socket），
 // 不发送应用层请求；status 为 ok / unreachable / unknown。
 export interface WebsiteReachability {
@@ -23,6 +33,8 @@ export interface Website {
   target: string;
   proxy_host: string;
   rewrites: WebsiteRewrite[];
+  // 路径级代理规则；服务端始终返回数组。
+  proxies: WebsiteProxy[];
   note: string;
   // 站点访问日志：log_path 为空且 log_enabled 为 true 时，
   // 由节点在应用配置时解析为「nginx -V 日志目录/域名.log」。
@@ -52,6 +64,8 @@ export interface WebsiteInput {
   target: string;
   proxy_host: string;
   rewrites: WebsiteRewrite[];
+  // 省略该字段表示不修改代理规则（保留现有规则），空数组表示清空。
+  proxies?: WebsiteProxy[];
   note: string;
   log_enabled?: boolean;
   log_path?: string;

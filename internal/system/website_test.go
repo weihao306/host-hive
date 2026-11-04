@@ -5,6 +5,7 @@ package system
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -554,5 +555,135 @@ func TestApplyCreatesCustomLogDir(t *testing.T) {
 	}
 	if !strings.Contains(string(content), "access_log "+site.LogPath+";") {
 		t.Fatalf("config = %q", content)
+	}
+}
+
+// TestRenderWebsiteProxyLocations 确认每条路径级代理规则都生成一个 location 块，
+// 并排在根路径 location 之后；UNIX Socket 规则转换为 http://unix:/path: 写法。
+func TestRenderWebsiteProxyLocations(t *testing.T) {
+	site := testSite("app.example.com")
+	content, err := RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Count(string(content), "location ") != 1 {
+		t.Fatalf("config without proxies = %q", content)
+	}
+
+	site.Proxies = []types.WebsiteProxy{
+		{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081", Note: "API 服务"},
+		{Path: "/sock", TargetType: types.WebsiteTargetUNIX, Target: "/var/run/app.sock"},
+	}
+	content, err = RenderWebsite(site)
+	if err != nil {
+		t.Fatalf("render with proxies: %v", err)
+	}
+	want := `        proxy_pass http://127.0.0.1:3000;
+    }
+
+    location /api/ {
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://127.0.0.1:8081;
+    }
+
+    location /sock {
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://unix:/var/run/app.sock:;
+    }
+}
+`
+	if !strings.HasSuffix(string(content), want) {
+		t.Fatalf("config = %q", content)
+	}
+	// 备注不写入 Nginx 配置。
+	if strings.Contains(string(content), "API 服务") {
+		t.Fatalf("config contains note: %q", content)
+	}
+	// 规则不改变根路径的实际生效地址：第一个 proxy_pass 仍是站点代理目标。
+	targetType, target, ok := ParseProxyTarget(string(content))
+	if !ok || targetType != types.WebsiteTargetURL || target != "http://127.0.0.1:3000" {
+		t.Fatalf("effective target = %q %q %v", targetType, target, ok)
+	}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+}
+
+// TestApplyWritesProxyLocations 确认规则随站点配置一起写入配置文件。
+func TestApplyWritesProxyLocations(t *testing.T) {
+	dir := t.TempDir()
+	m := WebsiteManager{ConfigDir: dir, Runner: okRunner}
+	site := testSite("a.test")
+	site.Proxies = []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}
+	if err := m.Apply(context.Background(), []types.Website{site}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "host-hive-a.test.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "location /api/ {") || !strings.Contains(string(content), "proxy_pass http://127.0.0.1:8081;") {
+		t.Fatalf("config = %q", content)
+	}
+}
+
+// TestValidateWebsiteProxies 覆盖路径级代理规则的校验：路径、重复、目标类型和备注。
+func TestValidateWebsiteProxies(t *testing.T) {
+	site := testSite("a.test")
+	site.Proxies = []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("valid proxy: %v", err)
+	}
+	site.Proxies = []types.WebsiteProxy{{Path: "/sock", TargetType: types.WebsiteTargetUNIX, Target: "/var/run/app.sock"}}
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("valid unix proxy: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		proxies []types.WebsiteProxy
+		want    string
+	}{
+		{"根路径", []types.WebsiteProxy{{Path: "/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}, "根路径"},
+		{"相对路径", []types.WebsiteProxy{{Path: "api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}, "路径"},
+		{"注入字符", []types.WebsiteProxy{{Path: "/api; rm -rf /", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"}}, "路径"},
+		{"重复路径", []types.WebsiteProxy{
+			{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"},
+			{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8082"},
+		}, "重复"},
+		{"URL 目标无效", []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "ftp://127.0.0.1"}}, "URL 目标地址无效"},
+		{"Socket 路径无效", []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetUNIX, Target: "var/run/app.sock"}}, "UNIX Socket 路径无效"},
+		{"目标类型无效", []types.WebsiteProxy{{Path: "/api/", TargetType: "grpc", Target: "127.0.0.1:9000"}}, "目标类型不受支持"},
+		{"备注过长", []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081", Note: strings.Repeat("备", maxWebsiteProxyNoteRunes+1)}}, "备注"},
+		{"备注换行", []types.WebsiteProxy{{Path: "/api/", TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081", Note: "第一行\n第二行"}}, "备注"},
+	}
+	for _, tt := range tests {
+		site := testSite("a.test")
+		site.Proxies = tt.proxies
+		err := ValidateWebsite(site)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: ValidateWebsite = %v, want error containing %q", tt.name, err, tt.want)
+		}
+	}
+
+	// 规则数量上限。
+	many := make([]types.WebsiteProxy, 0, maxWebsiteProxies+1)
+	for index := 0; index <= maxWebsiteProxies; index++ {
+		many = append(many, types.WebsiteProxy{Path: fmt.Sprintf("/p%d", index), TargetType: types.WebsiteTargetURL, Target: "http://127.0.0.1:8081"})
+	}
+	site = testSite("a.test")
+	site.Proxies = many
+	if err := ValidateWebsite(site); err == nil || !strings.Contains(err.Error(), "数量超出限制") {
+		t.Fatalf("too many proxies: %v", err)
+	}
+	site.Proxies = many[:maxWebsiteProxies]
+	if err := ValidateWebsite(site); err != nil {
+		t.Fatalf("max proxies: %v", err)
 	}
 }

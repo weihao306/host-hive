@@ -25,7 +25,8 @@ var websiteDomainPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,25
 var websitePathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`)
 var websiteLogPathPattern = regexp.MustCompile(`^/([A-Za-z0-9._+@:-]+/?)+$`)
 
-// websiteTemplate 为每个启用站点生成一个 server 块；Apply 在渲染前统一校验字段。
+// websiteTemplate 为每个启用站点生成一个 server 块：根路径 location 来自代理目标，
+// 每条路径级代理规则追加一个 location 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`server {
     listen 80;
     server_name {{.ServerNames}};
@@ -43,6 +44,16 @@ var websiteTemplate = template.Must(template.New("website").Parse(`server {
         {{- end}}
         proxy_pass {{.ProxyPass}};
     }
+    {{- range .Locations}}
+
+    location {{.Path}} {
+        proxy_set_header Host {{$.ProxyHost}};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass {{.ProxyPass}};
+    }
+    {{- end}}
 }
 `))
 
@@ -703,16 +714,8 @@ func ValidateWebsite(website types.Website) error {
 		}
 		seen[strings.ToLower(alias)] = true
 	}
-	if website.TargetType != types.WebsiteTargetURL && website.TargetType != types.WebsiteTargetUNIX {
-		return errors.New("目标类型不受支持")
-	}
-	if website.TargetType == types.WebsiteTargetURL {
-		u, err := url.ParseRequestURI(website.Target)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("URL 目标地址无效")
-		}
-	} else if !strings.HasPrefix(website.Target, "/") || strings.ContainsAny(website.Target, "\r\n;") {
-		return errors.New("UNIX Socket 路径无效")
+	if err := validateWebsiteTarget(website.TargetType, website.Target); err != nil {
+		return err
 	}
 	if website.ProxyHost == "" || strings.ContainsAny(website.ProxyHost, "\r\n;{}") {
 		return errors.New("发送主机无效")
@@ -722,6 +725,9 @@ func ValidateWebsite(website types.Website) error {
 			return errors.New("URL Rewrite 路径无效")
 		}
 	}
+	if err := validateWebsiteProxies(website.Proxies); err != nil {
+		return err
+	}
 	// 启用记录日志时允许留空（应用配置时解析默认位置），自定义路径必须是绝对路径。
 	if website.LogEnabled && website.LogPath != "" {
 		if !filepath.IsAbs(website.LogPath) || len(website.LogPath) > 1024 ||
@@ -729,6 +735,59 @@ func ValidateWebsite(website types.Website) error {
 			strings.Contains(website.LogPath, "..") || strings.HasSuffix(website.LogPath, "/") {
 			return errors.New("日志文件路径无效")
 		}
+	}
+	return nil
+}
+
+// maxWebsiteProxies 限制单站点的路径级代理规则数量，避免生成过长的 server 块。
+const maxWebsiteProxies = 32
+
+// maxWebsiteProxyNoteRunes 限制单条代理规则备注的长度，与列表展示宽度保持同一量级。
+const maxWebsiteProxyNoteRunes = 200
+
+// validateWebsiteProxies 校验路径级代理规则：路径必须是以 / 开头的合法 URI 路径且互不重复，
+// 根路径 / 由站点的代理目标决定，不允许再写一条规则；目标与站点代理目标使用同一套校验。
+func validateWebsiteProxies(proxies []types.WebsiteProxy) error {
+	if len(proxies) > maxWebsiteProxies {
+		return fmt.Errorf("代理规则数量超出限制（最多 %d 条）", maxWebsiteProxies)
+	}
+	seen := map[string]bool{}
+	for _, proxy := range proxies {
+		if proxy.Path == "/" {
+			return errors.New("代理规则路径不能为 /，根路径由代理目标决定")
+		}
+		if !websitePathPattern.MatchString(proxy.Path) {
+			return fmt.Errorf("代理规则路径 %q 无效", proxy.Path)
+		}
+		if seen[proxy.Path] {
+			return fmt.Errorf("代理规则路径 %q 重复", proxy.Path)
+		}
+		seen[proxy.Path] = true
+		if err := validateWebsiteTarget(proxy.TargetType, proxy.Target); err != nil {
+			return fmt.Errorf("代理规则 %s：%w", proxy.Path, err)
+		}
+		if len([]rune(proxy.Note)) > maxWebsiteProxyNoteRunes || strings.ContainsAny(proxy.Note, "\r\n") {
+			return fmt.Errorf("代理规则 %s 的备注无效", proxy.Path)
+		}
+	}
+	return nil
+}
+
+// validateWebsiteTarget 校验一个代理目标：URL 目标必须是 http/https 绝对地址，
+// UNIX Socket 目标必须是以 / 开头且不含换行和分号的路径；站点与路径规则共用。
+func validateWebsiteTarget(targetType, target string) error {
+	switch targetType {
+	case types.WebsiteTargetURL:
+		u, err := url.ParseRequestURI(target)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("URL 目标地址无效")
+		}
+	case types.WebsiteTargetUNIX:
+		if !strings.HasPrefix(target, "/") || strings.ContainsAny(target, "\r\n;") {
+			return errors.New("UNIX Socket 路径无效")
+		}
+	default:
+		return errors.New("目标类型不受支持")
 	}
 	return nil
 }
@@ -765,10 +824,7 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		return []byte(content), nil
 	}
 	var output bytes.Buffer
-	proxyPass := website.Target
-	if website.TargetType == types.WebsiteTargetUNIX {
-		proxyPass = "http://unix:" + website.Target + ":"
-	}
+	proxyPass := websiteProxyPass(website.TargetType, website.Target)
 	accessLog := website.LogPath
 	if !website.LogEnabled {
 		accessLog = ""
@@ -776,17 +832,39 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		return nil, errors.New("启用记录日志时必须先解析日志文件路径")
 	}
 	names := append([]string{website.Domain}, website.Aliases...)
+	// 每条路径级代理规则生成一个附加 location 块，排在根路径 location 之后；
+	// nginx 按最长前缀匹配，书写顺序不影响生效结果。
+	locations := make([]websiteLocation, 0, len(website.Proxies))
+	for _, proxy := range website.Proxies {
+		locations = append(locations, websiteLocation{Path: proxy.Path, ProxyPass: websiteProxyPass(proxy.TargetType, proxy.Target)})
+	}
 	data := struct {
 		ServerNames string
 		ProxyHost   string
 		ProxyPass   string
 		Rewrites    []types.WebsiteRewrite
 		AccessLog   string
-	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog}
+		Locations   []websiteLocation
+	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog, locations}
 	if err := websiteTemplate.Execute(&output, data); err != nil {
 		return nil, fmt.Errorf("render nginx config: %w", err)
 	}
 	return output.Bytes(), nil
+}
+
+// websiteLocation 是模板中一个附加 location 块的数据。
+type websiteLocation struct {
+	Path      string
+	ProxyPass string
+}
+
+// websiteProxyPass 把代理目标转换为 nginx proxy_pass 的写法：
+// UNIX Socket 目标写作 http://unix:/path:，URL 目标原样使用。
+func websiteProxyPass(targetType, target string) string {
+	if targetType == types.WebsiteTargetUNIX {
+		return "http://unix:" + target + ":"
+	}
+	return target
 }
 
 func IsValidProxyHost(host string) bool {

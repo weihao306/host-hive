@@ -122,6 +122,11 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 	// 基础配置表单不编辑配置文件内容，保留已保存的自定义配置，
 	// 只有配置文件接口能修改或清除它。
 	website.CustomConfig = current.CustomConfig
+	// 未提交 proxies 字段表示调用方不修改代理规则（例如基础配置和域名管理分区），
+	// 提交空数组才表示清空全部规则。
+	if input.Proxies == nil {
+		website.Proxies = current.Proxies
+	}
 	if err := validateWebsiteInput(website); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -228,10 +233,37 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 	return types.Website{ID: "site_" + hex.EncodeToString(randomID[:]), NodeID: nodeID,
 		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), Aliases: normalizeAliases(input.Aliases), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
+		Proxies:    normalizeWebsiteProxies(input.Proxies),
 		LogEnabled: input.LogEnabled, LogPath: logPath,
 		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
 		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
 		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}
+}
+
+// normalizeWebsiteProxies 清理路径级代理规则：逐字段去掉首尾空白，未指定目标类型时按 URL 处理，
+// 完全空白的规则直接丢弃；其余非法内容由 system.ValidateWebsite 报错。
+// 入参为 nil 时返回 nil，保留「不修改代理规则」的语义。
+func normalizeWebsiteProxies(values []types.WebsiteProxy) []types.WebsiteProxy {
+	if values == nil {
+		return nil
+	}
+	result := make([]types.WebsiteProxy, 0, len(values))
+	for _, value := range values {
+		proxy := types.WebsiteProxy{
+			Path:       strings.TrimSpace(value.Path),
+			TargetType: strings.TrimSpace(value.TargetType),
+			Target:     strings.TrimSpace(value.Target),
+			Note:       strings.TrimSpace(value.Note),
+		}
+		if proxy.TargetType == "" {
+			proxy.TargetType = types.WebsiteTargetURL
+		}
+		if proxy.Path == "" && proxy.Target == "" && proxy.Note == "" {
+			continue
+		}
+		result = append(result, proxy)
+	}
+	return result
 }
 
 func normalizeAliases(values []string) []string {

@@ -12,6 +12,8 @@
   import type {
     Website,
     WebsiteConfig,
+    WebsiteInput,
+    WebsiteProxy,
     WebsiteRewrite,
   } from "../lib/types/website";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
@@ -22,21 +24,23 @@
   const pathNodeID = $derived(decodeURIComponent(nodeId || "local"));
   const pathWebsiteID = $derived(decodeURIComponent(websiteId || ""));
 
-  // 编辑器分区：当前实现基础配置和配置文件，其余分区即将支持。
+  // 编辑器分区：当前实现基础配置、域名管理、URL 代理和配置文件，其余分区即将支持。
   const sections = [
     { key: "basic", label: "基础配置", available: true },
-    { key: "domains", label: "域名管理", available: false },
-    { key: "url-proxy", label: "URL 代理", available: false },
+    { key: "domains", label: "域名管理", available: true },
+    { key: "url-proxy", label: "URL 代理", available: true },
     { key: "proxy", label: "代理配置", available: false },
     { key: "config", label: "配置文件", available: true },
     { key: "redirect", label: "重定向", available: false },
   ];
-  type SectionKey = "basic" | "domains" | "config";
+  type SectionKey = "basic" | "domains" | "url-proxy" | "config";
   // 分区选择同步到地址栏 ?tab=，刷新或分享链接后仍停留在当前分区。
   function initialSection(): SectionKey {
     if (typeof window === "undefined") return "basic";
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "config" || tab === "domains" ? tab : "basic";
+    return tab === "config" || tab === "domains" || tab === "url-proxy"
+      ? tab
+      : "basic";
   }
   let activeSection = $state<SectionKey>(initialSection());
 
@@ -60,6 +64,19 @@
   let formLogPathCustomized = $state(false);
   let formError = $state("");
   let saving = $state(false);
+
+  // URL 代理分区：站点的路径级代理规则，编辑中的规则先放入草稿字段，保存后立即应用。
+  let formProxies = $state<WebsiteProxy[]>([]);
+  let proxyEditorOpen = $state(false);
+  // 编辑中的规则在原列表中的下标，-1 表示新增。
+  let proxyEditorIndex = $state(-1);
+  let proxyPath = $state("");
+  let proxyTargetType = $state("url");
+  let proxyTarget = $state("");
+  let proxyNote = $state("");
+  let proxyError = $state("");
+  let proxyNotice = $state("");
+  let proxySaving = $state(false);
 
   // 配置文件分区：编辑站点配置文件原文，保存前由节点执行 nginx -t 校验。
   let configView = $state<WebsiteConfig | null>(null);
@@ -106,21 +123,44 @@
         return "正在读取";
     }
   });
-  const pageTitle = $derived(
-    activeSection === "config" ? "编辑配置文件" : activeSection === "domains" ? "域名管理" : "编辑网站",
-  );
-  const pageEyebrow = $derived(
-    activeSection === "config"
-      ? "NODE PANEL / WEBSITES / EDIT / CONFIG FILE"
-      : activeSection === "domains" ? "NODE PANEL / WEBSITES / EDIT / DOMAINS" : "NODE PANEL / WEBSITES / EDIT",
-  );
-  const pageSubtitle = $derived(
-    activeSection === "config"
-      ? website
-        ? `直接编辑 ${website.domain} 的 Nginx 配置，保存前自动校验语法`
-        : "正在读取网站配置…"
-      : "修改反向代理配置 · 保存后应用到当前节点",
-  );
+  const pageTitle = $derived.by(() => {
+    switch (activeSection) {
+      case "config":
+        return "编辑配置文件";
+      case "domains":
+        return "域名管理";
+      case "url-proxy":
+        return "URL 代理";
+      default:
+        return "编辑网站";
+    }
+  });
+  const pageEyebrow = $derived.by(() => {
+    switch (activeSection) {
+      case "config":
+        return "NODE PANEL / WEBSITES / EDIT / CONFIG FILE";
+      case "domains":
+        return "NODE PANEL / WEBSITES / EDIT / DOMAINS";
+      case "url-proxy":
+        return "NODE PANEL / WEBSITES / EDIT / URL PROXY";
+      default:
+        return "NODE PANEL / WEBSITES / EDIT";
+    }
+  });
+  const pageSubtitle = $derived.by(() => {
+    switch (activeSection) {
+      case "config":
+        return website
+          ? `直接编辑 ${website.domain} 的 Nginx 配置，保存前自动校验语法`
+          : "正在读取网站配置…";
+      case "url-proxy":
+        return website
+          ? `为 ${website.domain} 管理多个路径级反向代理规则`
+          : "正在读取网站配置…";
+      default:
+        return "修改反向代理配置 · 保存后应用到当前节点";
+    }
+  });
   const websitesURL = $derived(
     `/nodes/${encodeURIComponent(node?.id || pathNodeID)}/websites`,
   );
@@ -130,6 +170,14 @@
   ]);
   const targetPlaceholder = $derived(
     formTargetType === "unix" ? "/var/run/app.sock" : "http://127.0.0.1:3000",
+  );
+  const proxyTargetPlaceholder = $derived(
+    proxyTargetType === "unix" ? "/var/run/app.sock" : "http://127.0.0.1:8081",
+  );
+  // 根路径规则来自基础配置的代理目标；使用自定义配置时展示实际生效地址。
+  const rootProxyTarget = $derived(website?.effective_target || website?.target || "");
+  const proxyEditorTitle = $derived(
+    proxyEditorIndex >= 0 ? "编辑代理规则" : "添加代理规则",
   );
 
   // 使用自定义配置且配置里的 proxy_pass 与网站记录不同时，在代理目标下提示实际生效的地址，
@@ -188,6 +236,7 @@
         : [{ from: "", to: "" }];
     formNote = site.note;
     formEnabled = site.enabled;
+    formProxies = (site.proxies ?? []).map((rule) => ({ ...rule }));
     formLogEnabled = site.log_enabled;
     // 已有自定义路径时视为用户输入，不再自动覆盖为默认值。
     formLogPath = site.log_path ?? "";
@@ -243,6 +292,114 @@
     formRewrites = formRewrites.filter((_, item) => item !== index);
   }
 
+  // 打开规则编辑器；index 为 -1 表示新增规则。
+  function openProxyEditor(index: number) {
+    const rule = index >= 0 ? formProxies[index] : undefined;
+    proxyEditorIndex = index;
+    proxyPath = rule?.path ?? "";
+    proxyTargetType = rule?.target_type || "url";
+    proxyTarget = rule?.target ?? "";
+    proxyNote = rule?.note ?? "";
+    proxyError = "";
+    proxyEditorOpen = true;
+  }
+
+  function closeProxyEditor() {
+    proxyEditorOpen = false;
+    proxyEditorIndex = -1;
+    proxyError = "";
+  }
+
+  // 提交前做一次本地校验，减少无效请求；服务端仍会完整校验。
+  function validateProxyDraft(): string {
+    const path = proxyPath.trim();
+    if (!path.startsWith("/")) return "代理路径必须以 / 开头。";
+    if (path === "/") return "根路径 / 由「基础配置」的代理目标决定，不能作为规则路径。";
+    if (proxyTarget.trim() === "") return "请填写代理目标。";
+    const duplicated = formProxies.some(
+      (rule, index) => index !== proxyEditorIndex && rule.path === path,
+    );
+    if (duplicated) return `代理路径 ${path} 已存在。`;
+    return "";
+  }
+
+  async function submitProxyEditor() {
+    if (!website || proxySaving) return;
+    const message = validateProxyDraft();
+    if (message !== "") {
+      proxyError = message;
+      return;
+    }
+    const rule: WebsiteProxy = {
+      path: proxyPath.trim(),
+      target_type: proxyTargetType,
+      target: proxyTarget.trim(),
+      note: proxyNote.trim(),
+    };
+    const next = [...formProxies];
+    if (proxyEditorIndex >= 0) next[proxyEditorIndex] = rule;
+    else next.push(rule);
+    if (await saveProxies(next)) closeProxyEditor();
+  }
+
+  async function removeProxy(index: number) {
+    const rule = formProxies[index];
+    if (!rule || proxySaving) return;
+    if (!window.confirm(`删除 ${rule.path} 的代理规则并重新应用配置？`)) return;
+    await saveProxies(formProxies.filter((_, item) => item !== index));
+  }
+
+  // 代理规则单独保存：其余字段沿用已保存的网站记录，避免把其他分区未保存的编辑一起提交。
+  function websiteInputFrom(site: Website, proxies: WebsiteProxy[]): WebsiteInput {
+    return {
+      domain: site.domain,
+      aliases: [...(site.aliases ?? [])],
+      target_type: site.target_type,
+      target: site.target,
+      proxy_host: site.proxy_host,
+      rewrites: (site.rewrites ?? []).map((item) => ({
+        from: item.from,
+        to: item.to,
+      })),
+      proxies,
+      note: site.note,
+      log_enabled: site.log_enabled,
+      log_path: site.log_path ?? "",
+      enabled: site.enabled,
+    };
+  }
+
+  // 保存规则列表：本机节点执行 nginx -t 并 reload，Agent 节点排队 website.apply。
+  // 返回是否保存成功，失败时保留编辑器内容供修改。
+  async function saveProxies(proxies: WebsiteProxy[]): Promise<boolean> {
+    if (!website || proxySaving) return false;
+    proxyError = "";
+    proxyNotice = "";
+    proxySaving = true;
+    try {
+      const updated = await updateWebsite(
+        pathNodeID,
+        website.id,
+        websiteInputFrom(website, proxies),
+      );
+      website = updated;
+      formProxies = (updated.proxies ?? []).map((rule) => ({ ...rule }));
+      proxyNotice = updated.task_id
+        ? "已排队配置下发任务，Agent 受理后应用。"
+        : "规则已通过 nginx -t 校验并应用。";
+      // 自动生成的配置内容已变化，丢弃配置文件分区的缓存，下次进入时重新读取。
+      configView = null;
+      configLoadError = "";
+      return true;
+    } catch (error) {
+      proxyError =
+        error instanceof Error ? error.message : "保存代理规则失败。";
+      return false;
+    } finally {
+      proxySaving = false;
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!website || saving) return;
@@ -273,7 +430,14 @@
   }
 
   function switchSection(key: string) {
-    if (key !== "basic" && key !== "domains" && key !== "config") return;
+    if (
+      key !== "basic" &&
+      key !== "domains" &&
+      key !== "url-proxy" &&
+      key !== "config"
+    ) {
+      return;
+    }
     if (activeSection === key) return;
     activeSection = key;
     // 同步到地址栏，刷新后停留在当前分区；不产生新的历史记录。
@@ -500,6 +664,15 @@
           保存并应用
         </button>
       {/if}
+    {:else if activeSection === "url-proxy" && website !== null}
+      <button
+        type="button"
+        class="save-button"
+        disabled={proxySaving}
+        onclick={() => openProxyEditor(-1)}
+      >
+        ＋ 添加反向代理
+      </button>
     {:else}
       <a class="back-button" href={websitesURL}>
         <svg
@@ -520,7 +693,7 @@
 
   <nav class="editor-sections" aria-label="网站编辑器分区">
     {#each sections as section (section.key)}
-      {#if section.available || section.key === "domains"}
+      {#if section.available}
         <button
           type="button"
           class="section-tab"
@@ -780,6 +953,153 @@
         <p class="domains-footnote">主域名是站点标识，不能删除；删除其他域名后会重新校验 server_name 配置。</p>
         <div class="form-actions"><a class="cancel-button" href={websitesURL}>取消</a><button type="button" class="save-button" disabled={saving} onclick={() => void submit(new Event("submit") as SubmitEvent)}>{saving ? "正在保存…" : "保存更改"}</button></div>
       </section>
+    {:else if activeSection === "url-proxy"}
+      <section class="editor-card proxy-card" aria-label="URL 代理">
+        <header class="card-heading">
+          <h2>代理规则</h2>
+          <p>规则按路径匹配，保存后与站点配置一起校验并应用</p>
+        </header>
+
+        {#if website.custom_config}
+          <p class="custom-config-note" role="note">
+            该站点正在使用「配置文件」分区保存的自定义配置；规则会保存到网站记录，
+            但在配置文件分区恢复自动生成前不会写入 Nginx。
+            <button
+              type="button"
+              class="link-button"
+              onclick={() => switchSection("config")}>前往配置文件</button
+            >
+          </p>
+        {/if}
+
+        <div class="proxy-list">
+          <div class="proxy-row proxy-head">
+            <span>代理路径</span><span>目标</span><span>备注</span><span>操作</span>
+          </div>
+          <div class="proxy-row">
+            <span class="mono">/</span>
+            <span class="mono">{rootProxyTarget || "—"}</span>
+            <span>{website.note || "基础配置中的代理目标"}</span>
+            <span class="proxy-ops">
+              <span class="proxy-badge">基础配置</span>
+              <button
+                type="button"
+                class="link-button"
+                onclick={() => switchSection("basic")}>设置</button
+              >
+            </span>
+          </div>
+          {#each formProxies as rule, index (index)}
+            <div class="proxy-row">
+              <span class="mono">{rule.path}</span>
+              <span class="mono">{rule.target}</span>
+              <span>{rule.note || "—"}</span>
+              <span class="proxy-ops">
+                <button
+                  type="button"
+                  class="link-button"
+                  disabled={proxySaving}
+                  onclick={() => openProxyEditor(index)}>设置</button
+                >
+                <button
+                  type="button"
+                  class="danger-link"
+                  disabled={proxySaving}
+                  onclick={() => void removeProxy(index)}>删除</button
+                >
+              </span>
+            </div>
+          {/each}
+        </div>
+
+        {#if proxyEditorOpen}
+          <div class="proxy-editor">
+            <p class="proxy-editor-title">{proxyEditorTitle}</p>
+            <div class="proxy-field">
+              <label for="proxy-path">代理路径</label>
+              <input
+                id="proxy-path"
+                class="mono"
+                placeholder="/api/"
+                maxlength="200"
+                bind:value={proxyPath}
+              />
+            </div>
+            <div class="proxy-field">
+              <label for="proxy-target">目标</label>
+              <div class="proxy-target-fields">
+                <select
+                  id="proxy-target-type"
+                  aria-label="代理目标类型"
+                  bind:value={proxyTargetType}
+                >
+                  <option value="url">URL 地址</option>
+                  <option value="unix">UNIX Socket</option>
+                </select>
+                <input
+                  id="proxy-target"
+                  class="mono"
+                  placeholder={proxyTargetPlaceholder}
+                  bind:value={proxyTarget}
+                />
+              </div>
+            </div>
+            <div class="proxy-field">
+              <label for="proxy-note">备注</label>
+              <input
+                id="proxy-note"
+                placeholder="例如 API 服务"
+                maxlength="200"
+                bind:value={proxyNote}
+              />
+            </div>
+            <div class="proxy-editor-actions">
+              <button
+                type="button"
+                class="cancel-button"
+                disabled={proxySaving}
+                onclick={closeProxyEditor}>取消</button
+              >
+              <button
+                type="button"
+                class="save-button"
+                disabled={proxySaving}
+                onclick={() => void submitProxyEditor()}
+              >
+                {proxySaving ? "正在保存…" : "保存规则"}
+              </button>
+            </div>
+          </div>
+        {/if}
+
+        <div class="proxy-hint" role="note">
+          <strong>路径匹配提示</strong>
+          <p>
+            路径应以 / 开头；更具体的路径优先匹配。目标支持 HTTP/HTTPS URL 或 UNIX
+            Socket。
+          </p>
+          <p>本机将在 nginx -t 通过后 reload；Agent 节点将创建 website.apply 任务。</p>
+        </div>
+
+        {#if formProxies.length === 0}
+          <div class="proxy-empty">
+            <span>尚未配置其他代理路径</span>
+            <button
+              type="button"
+              class="link-button"
+              disabled={proxySaving}
+              onclick={() => openProxyEditor(-1)}>＋ 添加规则</button
+            >
+          </div>
+        {/if}
+
+        <p class="proxy-status" role="status" hidden={proxyNotice === ""}>
+          {proxyNotice}
+        </p>
+        <p class="form-error" role="alert" hidden={proxyError === ""}>
+          {proxyError}
+        </p>
+      </section>
     {:else}
       <form onsubmit={submitConfig}>
         <section class="editor-card config-card" aria-label="站点配置文件">
@@ -980,6 +1300,30 @@
   .danger-link { border: 0; background: none; color: #b36d64; cursor: pointer; font-size: 11px; }
   .domains-footnote { margin: 18px 0 0; color: #82928f; font-size: 12px; }
   @media (max-width: 760px) { .domains-card { padding: 18px; } .alias-row { grid-template-columns: 24px minmax(120px, 1fr) 44px 70px; gap: 6px; } .alias-row > :last-child { grid-column: 2 / -1; } }
+
+  .proxy-card { padding: 26px 32px; }
+  .proxy-list { margin-top: 20px; }
+  .proxy-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(180px, 1.2fr) minmax(120px, 1fr) 150px; align-items: center; gap: 14px; min-height: 56px; padding: 0 14px; border-bottom: 1px solid #ecf1ef; color: #526963; font-size: 12px; }
+  .proxy-row .mono { color: #1c302e; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+  .proxy-head { min-height: 44px; border: 0; border-radius: 7px; background: #f4f8f6; color: #82928f; font-size: 11px; }
+  .proxy-ops { display: flex; align-items: center; gap: 12px; }
+  .proxy-badge { padding: 3px 8px; border-radius: 6px; background: #e8efec; color: #82928f; font-size: 9px; white-space: nowrap; }
+  .link-button:disabled, .danger-link:disabled { opacity: 0.55; cursor: not-allowed; }
+  .proxy-editor { margin-top: 20px; padding: 18px 20px; border: 1px solid #dceee6; border-radius: 8px; background: #f7fbf9; }
+  .proxy-editor-title { margin: 0 0 14px; color: #385e52; font-size: 12px; font-weight: 600; }
+  .proxy-field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; margin-bottom: 12px; }
+  .proxy-field label { color: #38534c; font-size: 12px; font-weight: 600; }
+  .proxy-field input, .proxy-field select { width: 100%; padding: 10px 11px; border: 1px solid #d2ded8; border-radius: 7px; background: #fafcfa; color: inherit; font: inherit; font-size: 12px; }
+  .proxy-field input.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .proxy-field input:focus, .proxy-field select:focus { outline: 1px solid #76a769; border-color: #76a769; }
+  .proxy-target-fields { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; }
+  .proxy-editor-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  .proxy-hint { margin-top: 20px; padding: 14px 18px; border: 1px solid #dceee6; border-radius: 8px; background: #f1f8f5; }
+  .proxy-hint strong { color: #385e52; font-size: 12px; }
+  .proxy-hint p { margin: 8px 0 0; color: #82928f; font-size: 12px; line-height: 1.6; }
+  .proxy-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 16px 18px; border: 1px solid #e2ebe7; border-radius: 8px; background: #fafcfa; color: #82928f; font-size: 12px; }
+  .proxy-status { margin: 16px 0 0; color: #228365; font-size: 12px; }
+  @media (max-width: 760px) { .proxy-card { padding: 18px; } .proxy-row { grid-template-columns: minmax(90px, 1fr) 120px; gap: 6px; padding: 8px 10px; } .proxy-row > :nth-child(3) { display: none; } .proxy-head > :nth-child(3) { display: none; } .proxy-field { grid-template-columns: 1fr; gap: 6px; } }
 
   .section-tab {
     padding: 5px 14px;
@@ -1677,6 +2021,61 @@
   :global(html[data-theme="dark"]) .domain-badge {
     background: #2c3a36;
     color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-row {
+    border-color: #2c3a36;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-row .mono {
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-head {
+    background: #20352d;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-badge {
+    background: #2c3a36;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-editor {
+    background: #16211e;
+    border-color: #315747;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-editor-title,
+  :global(html[data-theme="dark"]) .proxy-field label {
+    color: #c7d5d0;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-field input,
+  :global(html[data-theme="dark"]) .proxy-field select {
+    background: #14201d;
+    border-color: #33423d;
+    color: #e1ece8;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-hint {
+    background: #20352d;
+    border-color: #315747;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-hint strong {
+    color: #9ce1c2;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-empty {
+    background: #1a2522;
+    border-color: #33423d;
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .proxy-status {
+    color: #8ee2c4;
   }
 
   :global(html[data-theme="dark"]) .remove-rewrite {
