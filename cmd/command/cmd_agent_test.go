@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -340,6 +341,107 @@ func TestRunAgentTaskAppliesWebsites(t *testing.T) {
 	}
 	if result["status"] != "failed" || result["error"] != "unsupported task" {
 		t.Fatalf("unsupported task result = %#v", result)
+	}
+}
+
+// TestRunAgentTaskPurgesWebsiteCache 验证 website.cache_purge 任务在 Agent 主机上执行：
+// 成功时把删除的文件数写入任务日志，未安装 Nginx 或清除失败时上报 failed 并携带错误信息。
+// 清除缓存不改变站点配置，因此整个流程不触发 nginx -t 与 reload。
+func TestRunAgentTaskPurgesWebsiteCache(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		result map[string]string
+		logs   []string
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/log") && r.Method == http.MethodPut:
+			var body struct {
+				Chunk string `json:"chunk"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			logs = append(logs, body.Chunk)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
+			if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	original := purgeAgentWebsiteCache
+	t.Cleanup(func() { purgeAgentWebsiteCache = original })
+	var gotPayload string
+	purgeAgentWebsiteCache = func(_ context.Context, payload string) (int, error) {
+		gotPayload = payload
+		return 7, nil
+	}
+
+	payload := `{"domain":"edge.test","path":"/srv/cache/edge.test"}`
+	installed := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", Nginx: types.Nginx{Installed: true, Running: true}}, nil
+	}
+	task := agentTask{ID: "task-purge", Type: types.AgentTaskWebsiteCachePurge,
+		Method: types.WebsiteTaskMethod(types.WebsiteOpCachePurge, "edge.test"), Payload: payload}
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web", task, installed); err != nil {
+		t.Fatal(err)
+	}
+	if gotPayload != payload {
+		t.Fatalf("purge payload = %q, want %q", gotPayload, payload)
+	}
+	mu.Lock()
+	if result["status"] != "succeeded" || result["error"] != "" {
+		t.Fatalf("reported result = %#v", result)
+	}
+	if len(logs) != 1 || strings.TrimSpace(logs[0]) != "已删除 7 个缓存文件" {
+		t.Fatalf("task logs = %#v", logs)
+	}
+	mu.Unlock()
+
+	// 未安装 Nginx 时任务失败，且不触碰文件系统。
+	missing := func() (types.Node, error) {
+		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1"}, nil
+	}
+	gotPayload = ""
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web",
+		agentTask{ID: "task-purge-2", Type: types.AgentTaskWebsiteCachePurge, Payload: payload}, missing); err != nil {
+		t.Fatal(err)
+	}
+	if gotPayload != "" {
+		t.Fatalf("purge called without nginx, payload = %q", gotPayload)
+	}
+	mu.Lock()
+	if result["status"] != "failed" || !strings.Contains(result["error"], "nginx") {
+		t.Fatalf("reported failure = %#v", result)
+	}
+	mu.Unlock()
+
+	// 清除失败（如载荷非法、目录不可写）时上报 Agent 给出的错误，不写成功日志。
+	decodeErr := errors.New("decode cache purge task payload: unexpected end of JSON input")
+	purgeAgentWebsiteCache = func(_ context.Context, _ string) (int, error) { return 0, decodeErr }
+	if err := runAgentTask(context.Background(), server.Client(), server.URL, "cred", "agent_web",
+		agentTask{ID: "task-purge-3", Type: types.AgentTaskWebsiteCachePurge, Payload: ""}, installed); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if result["status"] != "failed" || result["error"] != decodeErr.Error() {
+		t.Fatalf("reported failure = %#v", result)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("task logs after failure = %#v", logs)
 	}
 }
 

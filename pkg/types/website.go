@@ -57,6 +57,152 @@ const (
 	WebsiteRedirectTemporary = 302
 )
 
+// 「代理配置」分区各能力的默认值：站点未显式设置时使用，渲染出的指令与这里的取值一致。
+const (
+	// WebsiteCacheDefaultKey 是默认缓存键：协议 + 发送主机 + 完整请求 URI（含查询参数）。
+	WebsiteCacheDefaultKey = "$scheme$proxy_host$request_uri"
+	// WebsiteCacheDefaultZoneSize 是缓存键索引占用共享内存的默认大小。
+	WebsiteCacheDefaultZoneSize = "10m"
+	// WebsiteCacheDefaultMaxSize 是磁盘缓存的默认容量上限，超出后按 LRU 淘汰。
+	WebsiteCacheDefaultMaxSize = "1g"
+	// WebsiteCacheDefaultInactive 是缓存项未被再次访问时的默认过期时间。
+	WebsiteCacheDefaultInactive = "10m"
+	// WebsiteCacheDefaultDir 是默认缓存目录，相对 Nginx prefix；每个站点在其下按域名建子目录。
+	WebsiteCacheDefaultDir = "cache/host-hive"
+	// WebsiteCacheDefaultStaticExpires 是静态资源默认下发给浏览器的缓存时长。
+	WebsiteCacheDefaultStaticExpires = "7d"
+	// WebsiteGzipDefaultLevel 是默认压缩档位，WebsiteGzipDefaultMinLength 是触发压缩的最小响应长度。
+	WebsiteGzipDefaultLevel     = 5
+	WebsiteGzipDefaultMinLength = "1k"
+	// WebsiteAuthDefaultRealm 是 HTTP 认证弹窗默认显示的领域名。
+	WebsiteAuthDefaultRealm = "Restricted"
+	// WebsiteWebSocketDefaultTimeout 是启用 WebSocket 后的默认读写超时（秒）：
+	// 远大于 Nginx 默认的 60 秒，避免长连接在空闲时被断开。
+	WebsiteWebSocketDefaultTimeout = 3600
+)
+
+// WebsiteGzipDefaultTypes 返回默认参与压缩的 MIME 类型；text/html 由 Nginx 始终压缩，
+// 不在列表中，否则 nginx -t 会报重复 MIME 类型告警。
+func WebsiteGzipDefaultTypes() []string {
+	return []string{
+		"text/css", "text/plain", "text/xml",
+		"application/javascript", "application/json", "application/xml",
+		"image/svg+xml",
+	}
+}
+
+// WebsiteCacheStaticExtensions 返回常用的静态资源后缀，供页面预填。
+func WebsiteCacheStaticExtensions() []string {
+	return []string{"css", "js", "jpg", "jpeg", "png", "webp", "svg", "ico"}
+}
+
+// AgentTaskWebsiteCachePurge 是清除站点缓存的任务类型：本机节点由控制中心直接执行，
+// Agent 节点排队后由 Agent 在自己的主机上删除缓存目录内容。
+const AgentTaskWebsiteCachePurge = "website.cache_purge"
+
+// WebsiteOpCachePurge 是清除缓存操作写入任务 Method 的操作名。
+const WebsiteOpCachePurge = "purge"
+
+// WebsiteSettings 是「代理配置」分区管理的站点级 Nginx 能力集合：缓存、内容压缩、
+// 访问控制、HTTP 认证和 WebSocket。零值表示全部关闭，渲染时不产生任何附加指令。
+type WebsiteSettings struct {
+	Cache     WebsiteCacheSettings     `json:"cache"`
+	Gzip      WebsiteGzipSettings      `json:"gzip"`
+	Access    WebsiteAccessSettings    `json:"access"`
+	Auth      WebsiteAuthSettings      `json:"auth"`
+	WebSocket WebsiteWebSocketSettings `json:"websocket"`
+}
+
+// WebsiteCacheSettings 是站点的代理缓存配置，对应 proxy_cache_path 与 proxy_cache 系列指令。
+type WebsiteCacheSettings struct {
+	// Enabled 为 false 时其余字段只保存不生效，不渲染任何缓存指令。
+	Enabled bool `json:"enabled"`
+	// Key 是 proxy_cache_key；留空使用 WebsiteCacheDefaultKey。
+	Key string `json:"key,omitempty"`
+	// ZoneSize 是缓存键索引的共享内存大小，MaxSize 是磁盘容量上限，
+	// Inactive 是缓存项未被访问时的过期时间，留空使用默认值。
+	ZoneSize string `json:"zone_size,omitempty"`
+	MaxSize  string `json:"max_size,omitempty"`
+	Inactive string `json:"inactive,omitempty"`
+	// Valid 是 proxy_cache_valid 的时长：留空表示只缓存上游明确允许缓存的响应
+	//（带 Cache-Control/Expires），设置后 200/301/302 响应一律按该时长缓存。
+	Valid string `json:"valid,omitempty"`
+	// Path 是缓存目录；留空使用 WebsiteCacheDefaultDir 下按域名派生的子目录。
+	Path string `json:"path,omitempty"`
+	// IgnoreHeaders 是 proxy_ignore_headers 的响应头名，例如 Set-Cookie、Cache-Control。
+	IgnoreHeaders []string `json:"ignore_headers,omitempty"`
+	// StaticExtensions 是静态资源后缀（不含点）；非空时生成一个按扩展名匹配的正则 location，
+	// 命中后走站点根代理目标并额外下发浏览器缓存时长。
+	StaticExtensions []string `json:"static_extensions,omitempty"`
+	// StaticExpires 是静态资源下发给浏览器的缓存时长（expires 指令），留空使用默认值。
+	StaticExpires string `json:"static_expires,omitempty"`
+}
+
+// WebsiteGzipSettings 是站点的内容压缩配置，对应 gzip 系列指令。
+type WebsiteGzipSettings struct {
+	Enabled bool `json:"enabled"`
+	// Level 是压缩档位 1-9，MinLength 是触发压缩的最小响应长度（如 1k）；0 与空值使用默认。
+	Level     int    `json:"level,omitempty"`
+	MinLength string `json:"min_length,omitempty"`
+	// Types 是参与压缩的 MIME 类型；留空使用 WebsiteGzipDefaultTypes。
+	Types []string `json:"types,omitempty"`
+}
+
+// WebsiteAccessSettings 是站点的访问控制配置，对应 allow/deny 指令。
+type WebsiteAccessSettings struct {
+	// Deny 是黑名单：命中的 IP 或网段返回 403。
+	Deny []string `json:"deny,omitempty"`
+	// Allow 是白名单：非空时列表内地址放行，其余全部拒绝（渲染为末尾的 deny all）。
+	// 黑名单先于白名单渲染，因此同时出现在两个列表中的地址仍被拒绝。
+	Allow []string `json:"allow,omitempty"`
+}
+
+// WebsiteAuthSettings 是站点的 HTTP Basic 认证配置，对应 auth_basic 指令与密码文件。
+type WebsiteAuthSettings struct {
+	Enabled bool `json:"enabled"`
+	// Realm 是认证弹窗显示的领域名；留空使用 WebsiteAuthDefaultRealm。
+	Realm string `json:"realm,omitempty"`
+	// Users 是允许访问的账号；启用认证但列表为空时校验失败，避免把站点锁死。
+	Users []WebsiteAuthUser `json:"users,omitempty"`
+	// FilePath 是节点上密码文件的绝对路径，由节点在应用配置时解析，不持久化、不由调用方指定。
+	FilePath string `json:"file_path,omitempty"`
+}
+
+// WebsiteAuthUser 是一个 Basic 认证账号。
+type WebsiteAuthUser struct {
+	Username string `json:"username"`
+	// Password 只在请求中携带新设置的明文密码，服务端哈希后保存，不落库、不返回。
+	Password string `json:"password,omitempty"`
+	// Hash 是已保存的 $apr1$ 密码哈希（Apache MD5-crypt，Nginx 原生支持）。
+	// 更新请求中留空且未提供 Password 时，服务端按用户名沿用现有哈希。
+	Hash string `json:"hash,omitempty"`
+	// HasPassword 只在响应中出现：表示该账号已保存密码哈希。管理端响应不带 Hash，
+	// 页面据此提示「已设置密码，留空表示不修改」。
+	HasPassword bool `json:"has_password,omitempty"`
+}
+
+// WebsiteWebSocketSettings 是站点的 WebSocket 支持配置：为代理 location 附加升级头与超时。
+type WebsiteWebSocketSettings struct {
+	Enabled bool `json:"enabled"`
+	// ReadTimeout 与 SendTimeout 是 proxy_read_timeout/proxy_send_timeout 的秒数，
+	// 0 表示使用 WebsiteWebSocketDefaultTimeout。
+	ReadTimeout int `json:"read_timeout,omitempty"`
+	SendTimeout int `json:"send_timeout,omitempty"`
+}
+
+// WebsiteCachePurge 是清除站点缓存任务的载荷：Path 为空表示使用默认缓存目录。
+type WebsiteCachePurge struct {
+	Domain string `json:"domain"`
+	Path   string `json:"path,omitempty"`
+}
+
+// WebsiteCachePurgeResult 是清除缓存的响应：Removed 是本机节点删除的缓存文件数，
+// Agent 节点异步执行，只返回受理的任务 ID。
+type WebsiteCachePurgeResult struct {
+	Removed int    `json:"removed"`
+	TaskID  string `json:"task_id,omitempty"`
+}
+
 // WebsiteTaskMethod 生成 website.apply 任务的 Method 值，格式为 "<操作>:<域名>"。
 func WebsiteTaskMethod(op, domain string) string {
 	return op + ":" + domain
@@ -78,7 +224,9 @@ type Website struct {
 	// Redirects 是路径级重定向规则；每条启用的规则在站点的 server 块中生成一个
 	// 精确匹配的 location，以 return 301/302 跳转到目标地址。
 	Redirects []WebsiteRedirect `json:"redirects"`
-	Note      string            `json:"note"`
+	// Settings 是「代理配置」分区管理的站点级能力：缓存、压缩、访问控制、认证与 WebSocket。
+	Settings WebsiteSettings `json:"settings"`
+	Note     string          `json:"note"`
 	// LogEnabled 表示为该站点单独记录访问日志；LogPath 为日志文件的绝对路径，
 	// 留空表示使用默认位置（nginx -V 解析出的日志目录 + 域名.log），在应用配置时解析。
 	LogEnabled bool   `json:"log_enabled"`
@@ -140,9 +288,12 @@ type WebsiteInput struct {
 	// Proxies 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。
 	Proxies []WebsiteProxy `json:"proxies"`
 	// Redirects 为 nil 表示调用方不修改该字段（更新时保留现有规则），空数组表示清空。
-	Redirects  []WebsiteRedirect `json:"redirects"`
-	Note       string            `json:"note"`
-	LogEnabled bool              `json:"log_enabled"`
+	Redirects []WebsiteRedirect `json:"redirects"`
+	// Settings 为 nil 表示调用方不修改站点能力（例如基础配置、URL 代理分区），
+	// 提交对象表示整体替换「代理配置」分区的全部设置。
+	Settings   *WebsiteSettings `json:"settings"`
+	Note       string           `json:"note"`
+	LogEnabled bool             `json:"log_enabled"`
 	// LogPath 是站点访问日志文件的绝对路径；留空表示使用默认位置
 	//（nginx -V 日志目录 + 域名.log），由节点在应用配置时解析。
 	LogPath string `json:"log_path,omitempty"`

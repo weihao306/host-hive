@@ -30,14 +30,19 @@ var websiteLogPathPattern = regexp.MustCompile(`^/([A-Za-z0-9._+@:-]+/?)+$`)
 // 生成的 location 与 return 指令因此不需要任何转义。
 var websiteRedirectPathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!&()*+,=:@/%-]*$`)
 
-// websiteTemplate 为每个启用站点生成一个 server 块：根路径 location 来自代理目标，
-// 每条路径级代理规则追加一个 location 块，每条启用的重定向规则追加一个精确匹配的
-// location 块；Apply 在渲染前统一校验字段。
-var websiteTemplate = template.Must(template.New("website").Parse(`server {
+// websiteTemplate 为每个启用站点生成配置：站点能力（缓存、WebSocket）需要 http 上下文的
+// 指令时先渲染 Prelude，随后是 server 块——根路径 location 来自代理目标，能力设置的
+// server 级指令（缓存、压缩、访问控制、认证）排在 location 之前，每条路径级代理规则追加
+// 一个 location 块，配置了静态资源后缀时追加一个正则 location，每条启用的重定向规则追加
+// 一个精确匹配的 location 块；Apply 在渲染前统一校验字段。
+var websiteTemplate = template.Must(template.New("website").Parse(`{{.Prelude}}server {
     listen 80;
     server_name {{.ServerNames}};
     {{- if .AccessLog}}
     access_log {{.AccessLog}};
+    {{- end}}
+    {{- range .ServerDirectives}}
+    {{.}}
     {{- end}}
 
     location / {
@@ -45,11 +50,30 @@ var websiteTemplate = template.Must(template.New("website").Parse(`server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        {{- range .LocationDirectives}}
+        {{.}}
+        {{- end}}
         {{- range .Rewrites}}
         rewrite {{.From}} {{.To}} last;
         {{- end}}
         proxy_pass {{.ProxyPass}};
     }
+    {{- if .StaticPattern}}
+
+    location ~* \.({{.StaticPattern}})$ {
+        proxy_set_header Host {{$.ProxyHost}};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        {{- range $.LocationDirectives}}
+        {{.}}
+        {{- end}}
+        {{- if .StaticExpires}}
+        expires {{.StaticExpires}};
+        {{- end}}
+        proxy_pass {{$.ProxyPass}};
+    }
+    {{- end}}
     {{- range .Locations}}
 
     location {{.Path}} {
@@ -57,6 +81,9 @@ var websiteTemplate = template.Must(template.New("website").Parse(`server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        {{- range $.LocationDirectives}}
+        {{.}}
+        {{- end}}
         proxy_pass {{.ProxyPass}};
     }
     {{- end}}
@@ -81,28 +108,20 @@ type WebsiteManager struct {
 const (
 	websiteConfigPrefix = "host-hive-"
 	legacyWebsiteConfig = "host-hive-websites.conf"
+	// websiteAuthFileSuffix 是站点 HTTP 认证密码文件的后缀；文件名与站点配置文件
+	// 共用域名派生前缀，由 Apply 一起写入、清理和回滚。
+	websiteAuthFileSuffix = ".htpasswd"
 )
 
 // WebsiteConfigName 返回网站对应的配置文件名；域名中不适合文件名的字符替换为 _。
 func WebsiteConfigName(domain string) string {
-	var name strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(domain)) {
-		switch {
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_':
-			name.WriteRune(r)
-		default:
-			name.WriteByte('_')
-		}
-	}
-	if name.Len() == 0 {
-		name.WriteString("site")
-	}
-	return websiteConfigPrefix + name.String() + ".conf"
+	return websiteConfigPrefix + websiteSafeName(domain) + ".conf"
 }
 
-// Apply 以原子替换方式更新每个网站的配置文件：先写临时文件，nginx -t 通过后 reload；
+// Apply 以原子替换方式更新每个网站的配置文件与认证密码文件：先写临时文件，
+// nginx -t 通过后 reload；
 // 校验或重载失败时恢复原有文件集合，避免留下无法加载的配置。
-// 不在期望列表中的 host-hive-*.conf（停用或已删除的网站）会被移除。
+// 不在期望列表中的 host-hive-*.conf 与 host-hive-*.htpasswd（停用或已删除的网站）会被移除。
 func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) error {
 	dir, err := m.websiteConfigDir(ctx)
 	if err != nil {
@@ -117,19 +136,30 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 		}
 	}
 	// 启用记录日志但未指定路径的站点使用默认位置：nginx -V 解析出的日志目录 + 域名.log。
-	// 使用自定义配置的站点自行书写 access_log，不需要解析默认日志目录。
+	// 启用缓存但未指定目录的站点使用默认相对路径，创建其父目录需要 Nginx prefix。
+	// 使用自定义配置的站点自行书写这些指令，不需要解析默认位置。
 	logDir := ""
+	prefix := ""
 	for _, website := range websites {
-		if website.Enabled && website.LogEnabled && strings.TrimSpace(website.LogPath) == "" && !HasCustomConfig(website) {
+		if !website.Enabled || HasCustomConfig(website) {
+			continue
+		}
+		if logDir == "" && website.LogEnabled && strings.TrimSpace(website.LogPath) == "" {
 			logDir, err = m.WebsiteLogDir(ctx)
 			if err != nil {
 				return err
 			}
-			break
+		}
+		if prefix == "" && website.Settings.Cache.Enabled && strings.TrimSpace(website.Settings.Cache.Path) == "" {
+			prefix, err = m.WebsitePrefix(ctx)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	desired := map[string][]byte{}
 	logDirs := map[string]bool{}
+	cacheDirs := map[string]bool{}
 	for _, website := range websites {
 		if !website.Enabled {
 			continue
@@ -141,17 +171,38 @@ func (m WebsiteManager) Apply(ctx context.Context, websites []types.Website) err
 			if website.LogEnabled && website.LogPath != "" {
 				logDirs[filepath.Dir(website.LogPath)] = true
 			}
+			// 认证密码文件与站点配置文件放在同一目录，由 Apply 统一写入。
+			if website.Settings.Auth.Enabled {
+				website.Settings.Auth.FilePath = filepath.Join(dir, WebsiteAuthFileName(website.Domain))
+			}
+			if website.Settings.Cache.Enabled {
+				// Nginx 只创建缓存目录本身，父目录缺失会让 nginx -t 直接失败。
+				parent, cacheErr := websiteCacheParentDir(prefix, website.Settings.Cache, website.Domain)
+				if cacheErr != nil {
+					return cacheErr
+				}
+				cacheDirs[parent] = true
+			}
 		}
 		content, err := RenderWebsite(website)
 		if err != nil {
 			return err
 		}
 		desired[WebsiteConfigName(website.Domain)] = content
+		if !HasCustomConfig(website) && website.Settings.Auth.Enabled {
+			desired[WebsiteAuthFileName(website.Domain)] = []byte(WebsiteAuthFileContent(website.Settings.Auth.Users))
+		}
 	}
 	// 日志目录不存在时 nginx -t 打不开日志文件会失败，先确保目录存在。
 	for logDir := range logDirs {
 		if err := os.MkdirAll(logDir, 0o750); err != nil {
 			return fmt.Errorf("create log directory: %w", err)
+		}
+	}
+	// 缓存目录由 Nginx 启动或 -t 时创建并 chown 给 worker 用户，这里只补上父目录。
+	for cacheDir := range cacheDirs {
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			return fmt.Errorf("create cache directory: %w", err)
 		}
 	}
 	// 快照当前由 Host Hive 管理的文件，失败时整体恢复。
@@ -276,7 +327,9 @@ func (m WebsiteManager) ReadWebsiteConfig(ctx context.Context, domain string) (s
 // PreviewWebsite 渲染站点将要写入配置文件的内容：自定义配置原样返回，
 // 否则按网站字段生成 server 块。logDir 是站点的 Nginx 日志目录，站点启用记录日志
 // 且使用默认位置时必须提供，否则返回错误（调用方负责按节点解析日志目录）。
-func PreviewWebsite(website types.Website, logDir string) (string, error) {
+// configDir 是站点的 Nginx 配置目录，启用 HTTP 认证时用于展示认证密码文件的绝对路径；
+// 为空时（Agent 节点在控制中心预览）退回文件名。
+func PreviewWebsite(website types.Website, logDir, configDir string) (string, error) {
 	if HasCustomConfig(website) {
 		return NormalizeWebsiteConfig(website.CustomConfig)
 	}
@@ -285,6 +338,10 @@ func PreviewWebsite(website types.Website, logDir string) (string, error) {
 			return "", errors.New("节点未提供 Nginx 日志目录，无法解析默认日志位置")
 		}
 		website.LogPath = filepath.Join(strings.TrimRight(logDir, "/"), website.Domain+".log")
+	}
+	if website.Settings.Auth.Enabled && strings.TrimSpace(website.Settings.Auth.FilePath) == "" &&
+		strings.TrimSpace(configDir) != "" {
+		website.Settings.Auth.FilePath = filepath.Join(strings.TrimRight(configDir, "/"), WebsiteAuthFileName(website.Domain))
 	}
 	content, err := RenderWebsite(website)
 	if err != nil {
@@ -389,6 +446,23 @@ func EffectiveWebsiteTarget(website types.Website) (targetType, target string) {
 // 响应使用；网站记录中的 target 保持不变，前端据此展示实际生效的转发地址及其来源。
 func EffectiveWebsite(website types.Website) types.Website {
 	website.EffectiveTargetType, website.EffectiveTarget = EffectiveWebsiteTarget(website)
+	return website
+}
+
+// RedactedWebsite 返回隐藏 HTTP 认证密码哈希的网站副本：管理端只需要知道账号是否已设置密码
+// （HasPassword），哈希本身只写入节点上的密码文件，不出现在 API 响应里。
+// 下发给 Agent 的 website.apply 载荷不经过该函数，Agent 需要哈希来生成密码文件。
+func RedactedWebsite(website types.Website) types.Website {
+	if len(website.Settings.Auth.Users) == 0 {
+		return website
+	}
+	users := make([]types.WebsiteAuthUser, 0, len(website.Settings.Auth.Users))
+	for _, user := range website.Settings.Auth.Users {
+		user.HasPassword = ValidAPR1Hash(user.Hash)
+		user.Hash, user.Password = "", ""
+		users = append(users, user)
+	}
+	website.Settings.Auth.Users = users
 	return website
 }
 
@@ -623,7 +697,13 @@ func (m WebsiteManager) snapshotManaged(dir string) (map[string][]byte, error) {
 }
 
 func managedWebsiteConfig(name string) bool {
-	return strings.HasPrefix(name, websiteConfigPrefix) && strings.HasSuffix(name, ".conf") || name == legacyWebsiteConfig
+	if name == legacyWebsiteConfig {
+		return true
+	}
+	if !strings.HasPrefix(name, websiteConfigPrefix) {
+		return false
+	}
+	return strings.HasSuffix(name, ".conf") || strings.HasSuffix(name, websiteAuthFileSuffix)
 }
 
 // writeManaged 写入内容有变化的站点文件，并移除不再需要的托管文件。
@@ -648,14 +728,23 @@ func (m WebsiteManager) writeManaged(dir string, desired map[string][]byte) erro
 		}
 	}
 	for name, content := range desired {
-		if err := m.writeConfig(dir, name, content); err != nil {
+		if err := m.writeConfig(dir, name, content, websiteFileMode(name)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (m WebsiteManager) writeConfig(dir, name string, content []byte) error {
+// websiteFileMode 返回托管文件的权限：配置文件保持 0640，认证密码文件放宽到 0644，
+// 因为 Nginx worker 进程（通常是 nginx 用户）需要读取它。
+func websiteFileMode(name string) os.FileMode {
+	if strings.HasSuffix(name, websiteAuthFileSuffix) {
+		return 0o644
+	}
+	return 0o640
+}
+
+func (m WebsiteManager) writeConfig(dir, name string, content []byte, mode os.FileMode) error {
 	temporary, err := os.CreateTemp(dir, ".host-hive-site-*.conf")
 	if err != nil {
 		return fmt.Errorf("create temporary nginx config: %w", err)
@@ -666,7 +755,7 @@ func (m WebsiteManager) writeConfig(dir, name string, content []byte) error {
 		temporary.Close()
 		return fmt.Errorf("write nginx config: %w", err)
 	}
-	if err := temporary.Chmod(0o640); err != nil {
+	if err := temporary.Chmod(mode); err != nil {
 		temporary.Close()
 		return fmt.Errorf("set nginx config permissions: %w", err)
 	}
@@ -695,7 +784,7 @@ func (m WebsiteManager) restoreManaged(dir string, snapshot map[string][]byte) e
 		}
 	}
 	for name, content := range snapshot {
-		if err := m.writeConfig(dir, name, content); err != nil {
+		if err := m.writeConfig(dir, name, content, websiteFileMode(name)); err != nil {
 			return err
 		}
 	}
@@ -741,6 +830,9 @@ func ValidateWebsite(website types.Website) error {
 		return err
 	}
 	if err := validateWebsiteRedirects(website.Redirects, website.Proxies); err != nil {
+		return err
+	}
+	if err := validateWebsiteSettings(website.Settings); err != nil {
 		return err
 	}
 	// 启用记录日志时允许留空（应用配置时解析默认位置），自定义路径必须是绝对路径。
@@ -893,6 +985,8 @@ func validWebsiteServerName(domain string) bool {
 
 // RenderWebsite 渲染单个站点的 server 块；UNIX Socket 目标会转换为 http://unix:... 形式。
 // 启用记录日志且未解析日志路径（LogPath 为空）时返回错误；Apply 会先解析默认位置再调用。
+// 站点能力（代理配置）先渲染为指令片段：http 上下文指令作为 Prelude 写在 server 块之前，
+// server 级与 location 级指令插入模板对应位置。
 // 站点设置了自定义配置时原样返回该内容，忽略自动生成的 server 块。
 func RenderWebsite(website types.Website) ([]byte, error) {
 	if HasCustomConfig(website) {
@@ -933,15 +1027,34 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 			Target: websiteRedirectTarget(redirect.Target, redirect.PreserveQuery),
 		})
 	}
+	settings := renderWebsiteSettings(website)
 	data := struct {
-		ServerNames string
-		ProxyHost   string
-		ProxyPass   string
-		Rewrites    []types.WebsiteRewrite
-		AccessLog   string
-		Locations   []websiteLocation
-		Redirects   []websiteRedirect
-	}{strings.Join(names, " "), website.ProxyHost, proxyPass, website.Rewrites, accessLog, locations, redirects}
+		Prelude            string
+		ServerNames        string
+		ProxyHost          string
+		ProxyPass          string
+		Rewrites           []types.WebsiteRewrite
+		AccessLog          string
+		ServerDirectives   []string
+		LocationDirectives []string
+		StaticPattern      string
+		StaticExpires      string
+		Locations          []websiteLocation
+		Redirects          []websiteRedirect
+	}{
+		Prelude:            settings.Prelude,
+		ServerNames:        strings.Join(names, " "),
+		ProxyHost:          website.ProxyHost,
+		ProxyPass:          proxyPass,
+		Rewrites:           website.Rewrites,
+		AccessLog:          accessLog,
+		ServerDirectives:   settings.Server,
+		LocationDirectives: settings.Location,
+		StaticPattern:      settings.StaticPattern,
+		StaticExpires:      settings.StaticExpires,
+		Locations:          locations,
+		Redirects:          redirects,
+	}
 	if err := websiteTemplate.Execute(&output, data); err != nil {
 		return nil, fmt.Errorf("render nginx config: %w", err)
 	}

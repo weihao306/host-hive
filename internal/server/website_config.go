@@ -241,6 +241,8 @@ func (s *Server) websiteConfigView(c *gin.Context, node types.Node, website type
 
 // websitePreview 渲染站点的期望配置内容。日志目录优先使用节点上报值；本机节点未上报时
 // 在同一台主机上解析 nginx -V，Agent 节点无法远程解析，只能依赖上报值。
+// 启用 HTTP 认证时还需要配置目录来展示认证密码文件的绝对路径：本机节点在本机解析，
+// Agent 节点不解析（预览中显示文件名，密码文件由 Agent 应用配置时写入自己的配置目录）。
 func (s *Server) websitePreview(ctx context.Context, node types.Node, website types.Website) (string, error) {
 	logDir := node.Nginx.LogDir
 	if logDir == "" && node.ConnectionType != "agent" {
@@ -250,5 +252,13 @@ func (s *Server) websitePreview(ctx context.Context, node types.Node, website ty
 		}
 		logDir = resolved
 	}
-	return system.PreviewWebsite(website, logDir)
+	configDir := ""
+	if website.Settings.Auth.Enabled && node.ConnectionType != "agent" {
+		resolved, err := s.websites.WebsiteConfigDir(ctx)
+		if err != nil {
+			return "", err
+		}
+		configDir = resolved
+	}
+	return system.PreviewWebsite(website, logDir, configDir)
 }

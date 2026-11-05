@@ -26,11 +26,14 @@ type Website struct {
 	// Proxies 是站点的路径级代理规则，与 rewrites 一样以 JSON 序列化保存。
 	Proxies []types.WebsiteProxy `gorm:"serializer:json;type:text;not null;default:'[]'"`
 	// Redirects 是站点的路径级重定向规则，与 proxies 一样以 JSON 序列化保存。
-	Redirects  []types.WebsiteRedirect `gorm:"serializer:json;type:text;not null;default:'[]'"`
-	Note       string                  `gorm:"size:1000;not null"`
-	LogEnabled bool                    `gorm:"column:log_enabled;not null;default:false"`
-	LogPath    string                  `gorm:"column:log_path;size:1024;not null;default:''"`
-	Enabled    bool                    `gorm:"not null;default:false"`
+	Redirects []types.WebsiteRedirect `gorm:"serializer:json;type:text;not null;default:'[]'"`
+	// Settings 是「代理配置」分区的站点能力设置（缓存、压缩、访问控制、认证、WebSocket），
+	// 整体以 JSON 序列化保存；零值表示全部关闭。
+	Settings   types.WebsiteSettings `gorm:"serializer:json;type:text;not null;default:'{}'"`
+	Note       string                `gorm:"size:1000;not null"`
+	LogEnabled bool                  `gorm:"column:log_enabled;not null;default:false"`
+	LogPath    string                `gorm:"column:log_path;size:1024;not null;default:''"`
+	Enabled    bool                  `gorm:"not null;default:false"`
 	// CustomConfig 是站点的自定义 Nginx 配置内容，为空表示按网站字段自动生成 server 块。
 	CustomConfig string `gorm:"column:custom_config;type:text;not null;default:''"`
 	State        string `gorm:"size:16;not null"`
@@ -75,6 +78,7 @@ func (s *Store) CreateWebsite(ctx context.Context, website types.Website) error 
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
 		Redirects: nonNilRedirects(website.Redirects),
+		Settings:  normalizeWebsiteSettings(website.Settings),
 		Note:      website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
@@ -93,6 +97,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
 		Redirects: nonNilRedirects(website.Redirects),
+		Settings:  normalizeWebsiteSettings(website.Settings),
 		Note:      website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
@@ -105,7 +110,7 @@ func (s *Store) UpdateWebsite(ctx context.Context, website types.Website) error 
 	// and pass a struct so GORM applies the JSON serializer to rewrites instead of binding NULL.
 	result := s.db.WithContext(ctx).Model(&Website{}).
 		Where("node_id = ? AND id = ?", website.NodeID, website.ID).
-		Select("domain", "target_type", "target", "proxy_host", "rewrites", "proxies", "redirects", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
+		Select("domain", "target_type", "target", "proxy_host", "rewrites", "proxies", "redirects", "settings", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 			"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 		Updates(record)
 	if result.Error != nil {
@@ -146,6 +151,7 @@ func (w Website) toType() types.Website {
 		Target: w.Target, ProxyHost: w.ProxyHost, Rewrites: nonNilRewrites(w.Rewrites),
 		Proxies: nonNilProxies(w.Proxies), Note: w.Note,
 		Redirects:  nonNilRedirects(w.Redirects),
+		Settings:   normalizeWebsiteSettings(w.Settings),
 		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
 		CustomConfig: w.CustomConfig,
 		Enabled:      w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
@@ -170,6 +176,32 @@ func nonNilRedirects(values []types.WebsiteRedirect) []types.WebsiteRedirect {
 		return []types.WebsiteRedirect{}
 	}
 	return values
+}
+
+// normalizeWebsiteSettings 把设置里的 nil 切片替换为空切片：JSON 序列化保存后重新读出的
+// 列表字段因此始终是数组，前端可以直接遍历，也不必区分「未设置」和「已清空」。
+// 认证密码文件路径由节点在应用配置时解析，既不入库也不下发，这里统一清空。
+func normalizeWebsiteSettings(settings types.WebsiteSettings) types.WebsiteSettings {
+	settings.Auth.FilePath = ""
+	if settings.Cache.IgnoreHeaders == nil {
+		settings.Cache.IgnoreHeaders = []string{}
+	}
+	if settings.Cache.StaticExtensions == nil {
+		settings.Cache.StaticExtensions = []string{}
+	}
+	if settings.Gzip.Types == nil {
+		settings.Gzip.Types = []string{}
+	}
+	if settings.Access.Deny == nil {
+		settings.Access.Deny = []string{}
+	}
+	if settings.Access.Allow == nil {
+		settings.Access.Allow = []string{}
+	}
+	if settings.Auth.Users == nil {
+		settings.Auth.Users = []types.WebsiteAuthUser{}
+	}
+	return settings
 }
 
 var ErrWebsiteNotFound = errors.New("website not found")
@@ -198,6 +230,8 @@ func (s *Store) QueueWebsiteCreate(ctx context.Context, nodeID string, website t
 	website.State, website.Error = types.WebsiteStatePending, ""
 	// 新建网站尚未探测，响应中显式返回 unknown，避免前端拿到空状态。
 	website.Reachability = types.WebsiteReachability{Status: types.WebsiteReachUnknown}
+	// 返回值与落库形态保持一致：认证密码文件路径由节点解析，不回传给调用方。
+	website.Settings = normalizeWebsiteSettings(website.Settings)
 	return website, task, nil
 }
 
@@ -232,6 +266,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 			TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 			Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
 			Redirects: nonNilRedirects(website.Redirects),
+			Settings:  normalizeWebsiteSettings(website.Settings),
 			Note:      website.Note, Enabled: website.Enabled,
 			LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 			CustomConfig: website.CustomConfig,
@@ -242,7 +277,7 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 		}
 		result := tx.Model(&Website{}).
 			Where("node_id = ? AND id = ?", nodeID, website.ID).
-			Select("domain", "aliases", "target_type", "target", "proxy_host", "rewrites", "proxies", "redirects", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
+			Select("domain", "aliases", "target_type", "target", "proxy_host", "rewrites", "proxies", "redirects", "settings", "note", "log_enabled", "log_path", "enabled", "custom_config", "state", "error",
 				"reachability_status", "reachability_error", "reachability_latency_ms", "reachability_checked_at", "updated_at").
 			Updates(record)
 		if result.Error != nil {
@@ -256,6 +291,8 @@ func (s *Store) QueueWebsiteUpdate(ctx context.Context, nodeID string, website t
 	website.State, website.Error = types.WebsiteStatePending, ""
 	// 代理目标可能已变更，旧探测结果作废，等 Agent 下一轮探测重新填充。
 	website.Reachability = types.WebsiteReachability{Status: types.WebsiteReachUnknown}
+	// 返回值与落库形态保持一致：认证密码文件路径由节点解析，不回传给调用方。
+	website.Settings = normalizeWebsiteSettings(website.Settings)
 	return website, task, nil
 }
 
@@ -280,6 +317,31 @@ func (s *Store) QueueWebsiteDelete(ctx context.Context, nodeID, websiteID string
 		return queueWebsiteApply(tx, nodeID, types.WebsiteTaskMethod(types.WebsiteOpDelete, record.Domain), &task)
 	})
 	return task, err
+}
+
+// QueueWebsiteCachePurge 排队一个清除站点缓存的即时任务，由 Agent 在自己的主机上删除
+// 站点缓存目录的内容。path 为空表示使用默认缓存目录（相对 Nginx prefix），由 Agent 解析；
+// 清除缓存不改变站点配置，因此不排队 website.apply，也不重置网站状态与探测结果。
+func (s *Store) QueueWebsiteCachePurge(ctx context.Context, nodeID, domain, path string) (AgentTask, error) {
+	payload, err := json.Marshal(types.WebsiteCachePurge{Domain: domain, Path: path})
+	if err != nil {
+		return AgentTask{}, err
+	}
+	task, err := newAgentTask(AgentTaskParams{NodeID: nodeID, Type: types.AgentTaskWebsiteCachePurge,
+		Method: types.WebsiteTaskMethod(types.WebsiteOpCachePurge, domain), Payload: string(payload)})
+	if err != nil {
+		return AgentTask{}, err
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := requireWebsiteApplyTarget(tx, nodeID); err != nil {
+			return err
+		}
+		return tx.Create(&task).Error
+	})
+	if err != nil {
+		return AgentTask{}, err
+	}
+	return task, nil
 }
 
 // requireWebsiteApplyTarget 复核节点是可用且已安装 Nginx 的 Agent 节点。
@@ -311,6 +373,7 @@ func createWebsiteApplyTask(tx *gorm.DB, nodeID string, website types.Website, t
 		TargetType: website.TargetType, Target: website.Target, ProxyHost: website.ProxyHost,
 		Rewrites: nonNilRewrites(website.Rewrites), Proxies: nonNilProxies(website.Proxies),
 		Redirects: nonNilRedirects(website.Redirects),
+		Settings:  normalizeWebsiteSettings(website.Settings),
 		Note:      website.Note, Enabled: website.Enabled,
 		LogEnabled: website.LogEnabled, LogPath: website.LogPath,
 		CustomConfig: website.CustomConfig,
@@ -349,15 +412,15 @@ func queueWebsiteApply(tx *gorm.DB, nodeID, method string, task *AgentTask) erro
 	return tx.Create(task).Error
 }
 
-// RecordLocalWebsiteTask 为本机节点同步执行的网站变更补写一条已结束的任务记录，
-// 让本机的添加、更新和删除也出现在任务日志中；applyErr 非空时记录为失败并携带错误信息。
-func (s *Store) RecordLocalWebsiteTask(ctx context.Context, nodeID, method string, applyErr error) error {
+// RecordLocalAgentTask 为本机节点同步执行的网站操作（配置应用、清除缓存）补写一条已结束的
+// 任务记录，让本机操作也出现在任务日志中；applyErr 非空时记录为失败并携带错误信息。
+func (s *Store) RecordLocalAgentTask(ctx context.Context, nodeID, taskType, method string, applyErr error) error {
 	id, err := randomCredential(32)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
-	task := AgentTask{ID: id, NodeID: nodeID, Type: types.AgentTaskWebsiteApply, Method: method, Dispatch: types.AgentTaskDispatchImmediate,
+	task := AgentTask{ID: id, NodeID: nodeID, Type: taskType, Method: method, Dispatch: types.AgentTaskDispatchImmediate,
 		Status: "succeeded", CreatedAt: now, StartedAt: &now, FinishedAt: &now}
 	if applyErr != nil {
 		message := applyErr.Error()
@@ -367,7 +430,7 @@ func (s *Store) RecordLocalWebsiteTask(ctx context.Context, nodeID, method strin
 		task.Status, task.Error = "failed", message
 	}
 	if err := s.db.WithContext(ctx).Create(&task).Error; err != nil {
-		return fmt.Errorf("record local website task: %w", err)
+		return fmt.Errorf("record local agent task: %w", err)
 	}
 	return nil
 }

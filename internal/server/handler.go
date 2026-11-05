@@ -236,6 +236,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.GET("/nodes/:id/websites/:websiteID", s.GetWebsite)
 	r.GET("/nodes/:id/websites/:websiteID/config", s.GetWebsiteConfig)
 	r.PUT("/nodes/:id/websites/:websiteID/config", s.SaveWebsiteConfig)
+	r.POST("/nodes/:id/websites/:websiteID/cache/purge", s.PurgeWebsiteCache)
 	r.GET("/nodes/:id/tasks", s.ListTasks)
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
 	r.GET("/nodes/:id/terminal/sessions", s.ListTerminalSessions)

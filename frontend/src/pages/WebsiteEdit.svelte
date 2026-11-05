@@ -5,17 +5,20 @@
   import {
     getWebsite,
     getWebsiteConfig,
+    purgeWebsiteCache,
     saveWebsiteConfig,
     updateWebsite,
   } from "../lib/api/websites";
   import type { Node } from "../lib/types/node";
   import type {
     Website,
+    WebsiteAuthUser,
     WebsiteConfig,
     WebsiteInput,
     WebsiteProxy,
     WebsiteRedirect,
     WebsiteRewrite,
+    WebsiteSettings,
   } from "../lib/types/website";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
 
@@ -25,16 +28,23 @@
   const pathNodeID = $derived(decodeURIComponent(nodeId || "local"));
   const pathWebsiteID = $derived(decodeURIComponent(websiteId || ""));
 
-  // 编辑器分区：当前实现基础配置、域名管理、URL 代理、配置文件和重定向，其余分区即将支持。
+  // 编辑器分区：当前实现基础配置、域名管理、URL 代理、代理配置、配置文件和重定向，
+  // 其余分区即将支持。
   const sections = [
     { key: "basic", label: "基础配置", available: true },
     { key: "domains", label: "域名管理", available: true },
     { key: "url-proxy", label: "URL 代理", available: true },
-    { key: "proxy", label: "代理配置", available: false },
+    { key: "proxy", label: "代理配置", available: true },
     { key: "config", label: "配置文件", available: true },
     { key: "redirect", label: "重定向", available: true },
   ];
-  type SectionKey = "basic" | "domains" | "url-proxy" | "config" | "redirect";
+  type SectionKey =
+    | "basic"
+    | "domains"
+    | "url-proxy"
+    | "proxy"
+    | "config"
+    | "redirect";
   // 分区选择同步到地址栏 ?tab=，刷新或分享链接后仍停留在当前分区。
   function initialSection(): SectionKey {
     if (typeof window === "undefined") return "basic";
@@ -42,11 +52,71 @@
     return tab === "config" ||
       tab === "domains" ||
       tab === "url-proxy" ||
+      tab === "proxy" ||
       tab === "redirect"
       ? tab
       : "basic";
   }
   let activeSection = $state<SectionKey>(initialSection());
+
+  // 代理配置分区的子面板：站点级能力各自一块，共用一份草稿和右上角的「保存配置」。
+  type SettingsPanel = "cache" | "gzip" | "deny" | "allow" | "auth" | "websocket";
+  const settingsPanels: Array<{
+    key: SettingsPanel;
+    label: string;
+    title: string;
+    desc: string;
+  }> = [
+    {
+      key: "cache",
+      label: "缓存",
+      title: "缓存策略",
+      desc: "缓存上游响应，减少回源；只缓存明确允许的响应，避免登录态和个性化内容被缓存。",
+    },
+    {
+      key: "gzip",
+      label: "内容压缩",
+      title: "内容压缩",
+      desc: "压缩文本类响应，减少传输体积；浏览器需要发送 Accept-Encoding: gzip。",
+    },
+    {
+      key: "deny",
+      label: "黑名单",
+      title: "黑名单",
+      desc: "拒绝指定 IP 或网段访问本站点，渲染为 deny 指令并排在白名单之前。",
+    },
+    {
+      key: "allow",
+      label: "白名单",
+      title: "白名单",
+      desc: "只允许指定 IP 或网段访问本站点，规则末尾自动追加 deny all。",
+    },
+    {
+      key: "auth",
+      label: "HTTP 认证",
+      title: "HTTP 认证",
+      desc: "为本站点开启 Basic 认证，密码以 $apr1$ 哈希保存在节点上的密码文件中。",
+    },
+    {
+      key: "websocket",
+      label: "WebSocket",
+      title: "WebSocket",
+      desc: "为代理请求附加升级头并延长读写超时，支持长连接与实时推送。",
+    },
+  ];
+  const settingsPanelMeta = $derived(
+    settingsPanels.find((panel) => panel.key === settingsPanel) ??
+      settingsPanels[0],
+  );
+  // 子面板同步到地址栏 ?panel=，与 ?tab=proxy 一起定位到具体能力。
+  function initialPanel(): SettingsPanel {
+    if (typeof window === "undefined") return "cache";
+    const panel = new URLSearchParams(window.location.search).get("panel");
+    return settingsPanels.some((item) => item.key === panel)
+      ? (panel as SettingsPanel)
+      : "cache";
+  }
+  let settingsPanel = $state<SettingsPanel>(initialPanel());
 
   let node = $state<Node | null>(null);
   let website = $state<Website | null>(null);
@@ -95,6 +165,54 @@
   let redirectError = $state("");
   let redirectNotice = $state("");
   let redirectSaving = $state(false);
+
+  // 「代理配置」分区草稿的默认取值，与服务端 pkg/types 的默认常量保持一致：
+  // 页面展示的就是保存后会渲染进 Nginx 的取值。
+  const gzipDefaultLevel = 5;
+  const webSocketDefaultTimeout = 3600;
+
+  // SettingsDraft 是「代理配置」分区的页面草稿：字段全部有定义值，输入框可以直接双向绑定；
+  // 提交时由 settingsPayload 转换回服务端的 WebsiteSettings（字段留空表示使用默认值）。
+  interface SettingsDraft {
+    cacheEnabled: boolean;
+    cacheKey: string;
+    cacheZoneSize: string;
+    cacheMaxSize: string;
+    cacheInactive: string;
+    cacheValid: string;
+    cachePath: string;
+    cacheStaticExpires: string;
+    gzipEnabled: boolean;
+    gzipLevel: number;
+    gzipMinLength: string;
+    authEnabled: boolean;
+    authRealm: string;
+    webSocketEnabled: boolean;
+    webSocketReadTimeout: number;
+    webSocketSendTimeout: number;
+  }
+
+  // AuthUserDraft 是页面编辑中的认证账号：密码框始终是字符串（空串表示沿用已保存的密码），
+  // has_password 来自服务端响应，用于提示该账号是否已设置密码。
+  interface AuthUserDraft {
+    username: string;
+    password: string;
+    has_password: boolean;
+  }
+
+  // 代理配置分区：六个子面板共用一份设置草稿，页面右上角的「保存配置」一次提交全部能力。
+  let settingsDraft = $state<SettingsDraft>(defaultSettingsDraft());
+  let authUsers = $state<AuthUserDraft[]>([]);
+  // 列表字段以文本形式编辑：缓存的短列表用 | 分隔，MIME 类型与访问控制列表每行一条。
+  let cacheIgnoreHeaders = $state("");
+  let cacheStaticExtensions = $state("");
+  let gzipTypes = $state("");
+  let accessDeny = $state("");
+  let accessAllow = $state("");
+  let settingsError = $state("");
+  let settingsNotice = $state("");
+  let savingSettings = $state(false);
+  let purgingCache = $state(false);
 
   // 配置文件分区：编辑站点配置文件原文，保存前由节点执行 nginx -t 校验。
   let configView = $state<WebsiteConfig | null>(null);
@@ -149,6 +267,8 @@
         return "域名管理";
       case "url-proxy":
         return "URL 代理";
+      case "proxy":
+        return "代理配置";
       case "redirect":
         return "重定向";
       default:
@@ -163,6 +283,8 @@
         return "NODE PANEL / WEBSITES / EDIT / DOMAINS";
       case "url-proxy":
         return "NODE PANEL / WEBSITES / EDIT / URL PROXY";
+      case "proxy":
+        return "NODE PANEL / WEBSITES / EDIT / CONFIGURATION";
       case "redirect":
         return "NODE PANEL / WEBSITES / EDIT / REDIRECT";
       default:
@@ -178,6 +300,10 @@
       case "url-proxy":
         return website
           ? `为 ${website.domain} 管理多个路径级反向代理规则`
+          : "正在读取网站配置…";
+      case "proxy":
+        return website
+          ? `为 ${website.domain} 设置缓存、压缩、访问控制与协议能力`
           : "正在读取网站配置…";
       case "redirect":
         return website
@@ -208,6 +334,30 @@
   const redirectEditorTitle = $derived(
     redirectEditorIndex >= 0 ? "编辑重定向规则" : "添加重定向规则",
   );
+
+  // 「代理配置」分区的占位提示：展示字段留空时节点使用的默认值，与 pkg/types 的默认常量一致。
+  const cacheKeyPlaceholder = "$scheme$proxy_host$request_uri";
+  const cacheZonePlaceholder = "10m";
+  const cacheMaxPlaceholder = "1g";
+  const cacheInactivePlaceholder = "10m";
+  const cacheValidPlaceholder = "留空表示只缓存上游允许缓存的响应";
+  const cacheExpiresPlaceholder = "7d";
+  const cacheIgnorePlaceholder = "Set-Cookie | Cache-Control | Expires";
+  const cacheExtensionsPlaceholder = "css | js | jpg | png | webp | svg | ico";
+  const gzipMinLengthPlaceholder = "1k";
+  const gzipTypesPlaceholder = "text/css\napplication/javascript\napplication/json";
+  const accessDenyPlaceholder = "203.0.113.7\n198.51.100.0/24";
+  const webSocketTimeoutPlaceholder = "3600";
+  const cachePathPlaceholder = $derived(
+    website
+      ? `留空默认使用 cache/host-hive/${website.domain}`
+      : "留空使用 Nginx prefix 下的默认缓存目录",
+  );
+  const authFileName = $derived(
+    website ? `host-hive-${website.domain}.htpasswd` : "host-hive-<域名>.htpasswd",
+  );
+  // 清除缓存作用于已保存的设置：草稿里刚打开、尚未保存的缓存开关不能作为清除依据。
+  const savedCacheEnabled = $derived(website?.settings?.cache?.enabled ?? false);
 
   // 使用自定义配置且配置里的 proxy_pass 与网站记录不同时，在代理目标下提示实际生效的地址，
   // 避免误以为修改此表单就能改变生效地址。
@@ -267,10 +417,134 @@
     formEnabled = site.enabled;
     formProxies = (site.proxies ?? []).map((rule) => ({ ...rule }));
     formRedirects = (site.redirects ?? []).map((rule) => ({ ...rule }));
+    fillSettings(site);
     formLogEnabled = site.log_enabled;
     // 已有自定义路径时视为用户输入，不再自动覆盖为默认值。
     formLogPath = site.log_path ?? "";
     formLogPathCustomized = formLogPath !== "";
+  }
+
+  // defaultSettingsDraft 返回全部能力关闭、数值字段取默认值的草稿：
+  // 此时渲染出的 Nginx 配置与未启用「代理配置」分区时完全一致。
+  function defaultSettingsDraft(): SettingsDraft {
+    return {
+      cacheEnabled: false,
+      cacheKey: "",
+      cacheZoneSize: "",
+      cacheMaxSize: "",
+      cacheInactive: "",
+      cacheValid: "",
+      cachePath: "",
+      cacheStaticExpires: "",
+      gzipEnabled: false,
+      gzipLevel: gzipDefaultLevel,
+      gzipMinLength: "",
+      authEnabled: false,
+      authRealm: "",
+      webSocketEnabled: false,
+      webSocketReadTimeout: webSocketDefaultTimeout,
+      webSocketSendTimeout: webSocketDefaultTimeout,
+    };
+  }
+
+  // fillSettings 从网站记录填充设置草稿：留空的数值字段填入实际生效的默认值，
+  // 列表字段展开为文本框内容；服务端不返回密码哈希，账号只保留用户名与
+  // 「是否已设置密码」，密码框始终为空（留空表示沿用已保存的密码）。
+  function fillSettings(site: Website) {
+    const cache = site.settings?.cache;
+    const gzip = site.settings?.gzip;
+    const access = site.settings?.access;
+    const auth = site.settings?.auth;
+    const webSocket = site.settings?.websocket;
+    settingsDraft = {
+      cacheEnabled: cache?.enabled ?? false,
+      cacheKey: cache?.key ?? "",
+      cacheZoneSize: cache?.zone_size ?? "",
+      cacheMaxSize: cache?.max_size ?? "",
+      cacheInactive: cache?.inactive ?? "",
+      cacheValid: cache?.valid ?? "",
+      cachePath: cache?.path ?? "",
+      cacheStaticExpires: cache?.static_expires ?? "",
+      gzipEnabled: gzip?.enabled ?? false,
+      gzipLevel: gzip?.level || gzipDefaultLevel,
+      gzipMinLength: gzip?.min_length ?? "",
+      authEnabled: auth?.enabled ?? false,
+      authRealm: auth?.realm ?? "",
+      webSocketEnabled: webSocket?.enabled ?? false,
+      webSocketReadTimeout: webSocket?.read_timeout || webSocketDefaultTimeout,
+      webSocketSendTimeout: webSocket?.send_timeout || webSocketDefaultTimeout,
+    };
+    authUsers = (auth?.users ?? []).map((user) => ({
+      username: user.username,
+      password: "",
+      has_password: user.has_password ?? false,
+    }));
+    cacheIgnoreHeaders = (cache?.ignore_headers ?? []).join(" | ");
+    cacheStaticExtensions = (cache?.static_extensions ?? []).join(" | ");
+    gzipTypes = (gzip?.types ?? []).join("\n");
+    accessDeny = (access?.deny ?? []).join("\n");
+    accessAllow = (access?.allow ?? []).join("\n");
+  }
+
+  // splitList 把文本框内容拆成列表：支持 |、逗号和换行分隔，去空白并丢弃空条目。
+  function splitList(value: string): string[] {
+    return value
+      .split(/[|\n,]/)
+      .map((item) => item.trim())
+      .filter((item) => item !== "");
+  }
+
+  // settingsPayload 把草稿转换为提交的设置对象：文本框拆回列表，认证账号只在新输入密码时
+  // 携带明文（留空表示沿用该用户名已保存的密码）；密码哈希与密码文件路径都不提交。
+  function settingsPayload(): WebsiteSettings {
+    return {
+      cache: {
+        enabled: settingsDraft.cacheEnabled,
+        key: settingsDraft.cacheKey.trim(),
+        zone_size: settingsDraft.cacheZoneSize.trim(),
+        max_size: settingsDraft.cacheMaxSize.trim(),
+        inactive: settingsDraft.cacheInactive.trim(),
+        valid: settingsDraft.cacheValid.trim(),
+        path: settingsDraft.cachePath.trim(),
+        static_expires: settingsDraft.cacheStaticExpires.trim(),
+        ignore_headers: splitList(cacheIgnoreHeaders),
+        static_extensions: splitList(cacheStaticExtensions),
+      },
+      gzip: {
+        enabled: settingsDraft.gzipEnabled,
+        level: settingsDraft.gzipLevel,
+        min_length: settingsDraft.gzipMinLength.trim(),
+        types: splitList(gzipTypes),
+      },
+      access: { deny: splitList(accessDeny), allow: splitList(accessAllow) },
+      auth: {
+        enabled: settingsDraft.authEnabled,
+        realm: settingsDraft.authRealm.trim(),
+        users: authUsers
+          .filter((user) => user.username.trim() !== "")
+          .map((user) =>
+            user.password === ""
+              ? { username: user.username.trim() }
+              : { username: user.username.trim(), password: user.password },
+          ),
+      },
+      websocket: {
+        enabled: settingsDraft.webSocketEnabled,
+        read_timeout: settingsDraft.webSocketReadTimeout,
+        send_timeout: settingsDraft.webSocketSendTimeout,
+      },
+    };
+  }
+
+  function addAuthUser() {
+    authUsers = [
+      ...authUsers,
+      { username: "", password: "", has_password: false },
+    ];
+  }
+
+  function removeAuthUser(index: number) {
+    authUsers = authUsers.filter((_, item) => item !== index);
   }
 
   async function load() {
@@ -452,6 +726,7 @@
     site: Website,
     proxies?: WebsiteProxy[],
     redirects?: WebsiteRedirect[],
+    settings?: WebsiteSettings,
   ): WebsiteInput {
     return {
       domain: site.domain,
@@ -465,6 +740,7 @@
       })),
       proxies,
       redirects,
+      settings,
       note: site.note,
       log_enabled: site.log_enabled,
       log_path: site.log_path ?? "",
@@ -534,6 +810,202 @@
     }
   }
 
+  // 「代理配置」分区的本地校验规则，与服务端 system.validateWebsiteSettings 保持一致；
+  // 页面先拦下明显错误，服务端仍会完整校验后才写入 Nginx。
+  const sizePattern = /^\d{1,8}[kKmMgG]?$/;
+  const timePattern = /^\d{1,8}(?:ms|[smhdwyM])?$/;
+  const mimePattern =
+    /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
+  const extensionPattern = /^[a-z0-9]{1,16}$/;
+  const usernamePattern = /^[A-Za-z0-9._@-]{1,64}$/;
+  const ignoreHeaderOptions = [
+    "X-Accel-Redirect",
+    "X-Accel-Expires",
+    "X-Accel-Limit-Rate",
+    "X-Accel-Buffering",
+    "X-Accel-Charset",
+    "Expires",
+    "Cache-Control",
+    "Set-Cookie",
+    "Vary",
+  ];
+
+  // validAccessEntry 轻量校验一条访问控制规则：IPv4 逐段检查，IPv6 只检查字符集，
+  // 严格校验由服务端完成。
+  function validAccessEntry(value: string): boolean {
+    const parts = value.split("/");
+    if (parts.length > 2) return false;
+    if (parts.length === 2 && !/^\d{1,3}$/.test(parts[1])) return false;
+    const address = parts[0];
+    if (address.includes(":")) return /^[0-9a-fA-F:.]+$/.test(address);
+    const segments = address.split(".");
+    return (
+      segments.length === 4 &&
+      segments.every(
+        (segment) => /^\d{1,3}$/.test(segment) && Number(segment) <= 255,
+      )
+    );
+  }
+
+  // validateSettingsDraft 返回第一条本地校验错误，全部通过时返回空串。
+  function validateSettingsDraft(): string {
+    const settings = settingsPayload();
+    const cache = settings.cache;
+    if (cache.enabled) {
+      const sizes: Array<[string, string]> = [
+        ["共享内存大小", cache.zone_size ?? ""],
+        ["容量上限", cache.max_size ?? ""],
+      ];
+      for (const [label, value] of sizes) {
+        if (value !== "" && !sizePattern.test(value))
+          return `缓存：${label}「${value}」无效，应形如 10m 或 1g。`;
+      }
+      const times: Array<[string, string]> = [
+        ["闲置过期时间", cache.inactive ?? ""],
+        ["缓存时长", cache.valid ?? ""],
+        ["浏览器缓存时长", cache.static_expires ?? ""],
+      ];
+      for (const [label, value] of times) {
+        if (value !== "" && !timePattern.test(value))
+          return `缓存：${label}「${value}」无效，应形如 10m、1h 或 7d。`;
+      }
+      if ((cache.path ?? "") !== "" && !cache.path!.startsWith("/"))
+        return "缓存：缓存目录必须是绝对路径，留空表示使用默认目录。";
+      const unknownHeader = (cache.ignore_headers ?? []).find(
+        (header) =>
+          !ignoreHeaderOptions.some(
+            (option) => option.toLowerCase() === header.toLowerCase(),
+          ),
+      );
+      if (unknownHeader) return `缓存：不支持忽略响应头「${unknownHeader}」。`;
+      // 服务端会先把后缀与 MIME 类型转小写再校验，这里同样按小写比较，
+      // 否则 CSS、Application/JSON 这类写法会在页面上被误拦。
+      const badExtension = (cache.static_extensions ?? []).find(
+        (item) => !extensionPattern.test(item.toLowerCase()),
+      );
+      if (badExtension)
+        return `缓存：静态资源后缀「${badExtension}」无效，应为不含点的字母或数字。`;
+    }
+    const gzip = settings.gzip;
+    if (gzip.enabled) {
+      const level = gzip.level ?? 0;
+      if (level < 0 || level > 9) return "压缩：压缩档位应在 1 到 9 之间。";
+      if ((gzip.min_length ?? "") !== "" && !sizePattern.test(gzip.min_length!))
+        return `压缩：最小压缩长度「${gzip.min_length}」无效，应形如 1k。`;
+      const badType = (gzip.types ?? []).find(
+        (item) => !mimePattern.test(item.toLowerCase()),
+      );
+      if (badType)
+        return `压缩：MIME 类型「${badType}」无效，应形如 application/json。`;
+    }
+    const lists: Array<[string, string[]]> = [
+      ["黑名单", settings.access.deny ?? []],
+      ["白名单", settings.access.allow ?? []],
+    ];
+    for (const [label, entries] of lists) {
+      const invalid = entries.find((entry) => !validAccessEntry(entry));
+      if (invalid) return `${label}：「${invalid}」不是有效的 IP 地址或网段。`;
+    }
+    const auth = settings.auth;
+    if (auth.enabled) {
+      // 已保存账号的密码不在页面中，是否已设置密码取自 has_password。
+      const users = authUsers
+        .map((user) => ({
+          username: user.username.trim(),
+          password: user.password,
+          has_password: user.has_password,
+        }))
+        .filter((user) => user.username !== "");
+      if (users.length === 0)
+        return "认证：启用 HTTP 认证时至少需要一个账号。";
+      for (const user of users) {
+        if (!usernamePattern.test(user.username))
+          return `认证：用户名「${user.username}」无效，只能包含字母、数字和 . _ @ -。`;
+        if (!user.password && !user.has_password)
+          return `认证：请为账号「${user.username}」设置密码。`;
+      }
+      const duplicate = users.find(
+        (user, index) =>
+          users.findIndex((item) => item.username === user.username) !== index,
+      );
+      if (duplicate) return `认证：用户名「${duplicate.username}」重复。`;
+      if ((auth.realm ?? "").includes('"'))
+        return "认证：领域名不能包含引号。";
+    }
+    const webSocket = settings.websocket;
+    if (webSocket.enabled) {
+      const timeouts: Array<[string, number]> = [
+        ["读取超时", webSocket.read_timeout ?? 0],
+        ["发送超时", webSocket.send_timeout ?? 0],
+      ];
+      for (const [label, value] of timeouts) {
+        if (value < 0 || value > 86400)
+          return `WebSocket：${label}应为 1 到 86400 之间的秒数。`;
+      }
+    }
+    return "";
+  }
+
+  // saveSettings 提交整个「代理配置」分区：本机节点执行 nginx -t 并 reload，
+  // Agent 节点排队 website.apply；成功后用服务端返回的记录刷新草稿。
+  async function saveSettings() {
+    if (!website || savingSettings) return;
+    const message = validateSettingsDraft();
+    settingsNotice = "";
+    if (message !== "") {
+      settingsError = message;
+      return;
+    }
+    settingsError = "";
+    savingSettings = true;
+    try {
+      const updated = await updateWebsite(
+        pathNodeID,
+        website.id,
+        websiteInputFrom(website, undefined, undefined, settingsPayload()),
+      );
+      website = updated;
+      fillSettings(updated);
+      settingsNotice = updated.task_id
+        ? "已排队配置下发任务，Agent 受理后应用。"
+        : "设置已通过 nginx -t 校验并应用。";
+      // 自动生成的配置内容已变化，丢弃配置文件分区的缓存，下次进入时重新读取。
+      configView = null;
+      configLoadError = "";
+    } catch (error) {
+      settingsError =
+        error instanceof Error ? error.message : "保存代理配置失败。";
+    } finally {
+      savingSettings = false;
+    }
+  }
+
+  // purgeCache 清除已保存站点的代理缓存：本机节点立即执行，Agent 节点排队任务。
+  async function purgeCache() {
+    if (!website || purgingCache) return;
+    if (
+      !window.confirm(
+        `清除 ${website.domain} 的代理缓存？缓存目录内的文件会全部删除。`,
+      )
+    ) {
+      return;
+    }
+    settingsError = "";
+    settingsNotice = "";
+    purgingCache = true;
+    try {
+      const result = await purgeWebsiteCache(pathNodeID, website.id);
+      settingsNotice = result.task_id
+        ? "已排队清除缓存任务，Agent 受理后执行。"
+        : `已删除 ${result.removed} 个缓存文件。`;
+    } catch (error) {
+      settingsError =
+        error instanceof Error ? error.message : "清除缓存失败。";
+    } finally {
+      purgingCache = false;
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!website || saving) return;
@@ -568,6 +1040,7 @@
       key !== "basic" &&
       key !== "domains" &&
       key !== "url-proxy" &&
+      key !== "proxy" &&
       key !== "config" &&
       key !== "redirect"
     ) {
@@ -579,6 +1052,18 @@
     const url = new URL(window.location.href);
     if (key === "basic") url.searchParams.delete("tab");
     else url.searchParams.set("tab", key);
+    // 子面板只属于「代理配置」分区，离开时一并清掉。
+    if (key !== "proxy") url.searchParams.delete("panel");
+    window.history.replaceState({}, "", url);
+  }
+
+  // switchPanel 切换「代理配置」的子面板并同步到地址栏 ?panel=。
+  function switchPanel(key: SettingsPanel) {
+    if (settingsPanel === key) return;
+    settingsPanel = key;
+    const url = new URL(window.location.href);
+    if (key === "cache") url.searchParams.delete("panel");
+    else url.searchParams.set("panel", key);
     window.history.replaceState({}, "", url);
   }
 
@@ -816,6 +1301,15 @@
         onclick={() => openRedirectEditor(-1)}
       >
         ＋ 添加重定向
+      </button>
+    {:else if activeSection === "proxy" && website !== null}
+      <button
+        type="button"
+        class="save-button"
+        disabled={savingSettings}
+        onclick={() => void saveSettings()}
+      >
+        {savingSettings ? "正在保存…" : "保存配置"}
       </button>
     {:else}
       <a class="back-button" href={websitesURL}>
@@ -1392,6 +1886,541 @@
           {redirectError}
         </p>
       </section>
+    {:else if activeSection === "proxy"}
+      <section class="editor-card settings-card" aria-label="代理配置">
+        <header class="card-heading">
+          <h2>{settingsPanelMeta.title}</h2>
+          <p>{settingsPanelMeta.desc}</p>
+        </header>
+
+        {#if website.custom_config}
+          <p class="custom-config-note" role="note">
+            该站点正在使用「配置文件」分区保存的自定义配置；设置会保存到网站记录，
+            但在配置文件分区恢复自动生成前不会写入 Nginx。
+            <button
+              type="button"
+              class="link-button"
+              onclick={() => switchSection("config")}>前往配置文件</button
+            >
+          </p>
+        {/if}
+
+        <div class="settings-tabs" role="tablist" aria-label="代理配置子面板">
+          {#each settingsPanels as panel (panel.key)}
+            <button
+              type="button"
+              role="tab"
+              class="settings-tab"
+              class:active={settingsPanel === panel.key}
+              aria-selected={settingsPanel === panel.key}
+              aria-controls="settings-panel-{panel.key}"
+              onclick={() => switchPanel(panel.key)}>{panel.label}</button
+            >
+          {/each}
+        </div>
+
+        {#if settingsPanel === "cache"}
+          <div
+            class="settings-panel"
+            id="settings-panel-cache"
+            role="tabpanel"
+            aria-label="缓存"
+          >
+            <div class="settings-field">
+              <span class="settings-label" id="cache-enabled-label">缓存开关</span>
+              <div class="settings-control">
+                <div class="settings-switch">
+                  <button
+                    type="button"
+                    class="switch"
+                    class:on={settingsDraft.cacheEnabled}
+                    role="switch"
+                    aria-checked={settingsDraft.cacheEnabled}
+                    aria-labelledby="cache-enabled-label"
+                    onclick={() =>
+                      (settingsDraft.cacheEnabled = !settingsDraft.cacheEnabled)}
+                  >
+                    <span class="knob"></span>
+                  </button>
+                  <span class="enabled-label"
+                    >{settingsDraft.cacheEnabled ? "已开启" : "已关闭"}</span
+                  >
+                  <button
+                    type="button"
+                    class="ghost-button"
+                    disabled={!savedCacheEnabled || purgingCache}
+                    title={savedCacheEnabled
+                      ? "删除缓存目录内的全部文件"
+                      : "该站点尚未保存并启用代理缓存"}
+                    onclick={() => void purgeCache()}
+                  >
+                    {purgingCache ? "正在清除…" : "清除缓存"}
+                  </button>
+                </div>
+                <small
+                  >关闭时不渲染任何缓存指令。清除缓存作用于已保存的缓存目录，保留目录本身。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <label for="cache-key">缓存键</label>
+              <div class="settings-control">
+                <input
+                  id="cache-key"
+                  class="mono"
+                  placeholder={cacheKeyPlaceholder}
+                  disabled={!settingsDraft.cacheEnabled}
+                  bind:value={settingsDraft.cacheKey}
+                />
+                <small>只能使用普通字符和 $变量；留空表示使用默认缓存键。</small>
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <span class="settings-label">缓存容量</span>
+              <div class="settings-control">
+                <div class="settings-grid">
+                  <div class="settings-cell">
+                    <label for="cache-zone-size">共享内存</label>
+                    <input
+                      id="cache-zone-size"
+                      class="mono"
+                      placeholder={cacheZonePlaceholder}
+                      disabled={!settingsDraft.cacheEnabled}
+                      bind:value={settingsDraft.cacheZoneSize}
+                    />
+                  </div>
+                  <div class="settings-cell">
+                    <label for="cache-max-size">磁盘上限</label>
+                    <input
+                      id="cache-max-size"
+                      class="mono"
+                      placeholder={cacheMaxPlaceholder}
+                      disabled={!settingsDraft.cacheEnabled}
+                      bind:value={settingsDraft.cacheMaxSize}
+                    />
+                  </div>
+                </div>
+                <small>写法形如 10m、1g；超出磁盘上限后按 LRU 淘汰最久未使用的缓存。</small>
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <span class="settings-label">过期策略</span>
+              <div class="settings-control">
+                <div class="settings-grid">
+                  <div class="settings-cell">
+                    <label for="cache-inactive">闲置过期</label>
+                    <input
+                      id="cache-inactive"
+                      class="mono"
+                      placeholder={cacheInactivePlaceholder}
+                      disabled={!settingsDraft.cacheEnabled}
+                      bind:value={settingsDraft.cacheInactive}
+                    />
+                  </div>
+                  <div class="settings-cell">
+                    <label for="cache-valid">缓存时长</label>
+                    <input
+                      id="cache-valid"
+                      class="mono"
+                      placeholder={cacheValidPlaceholder}
+                      disabled={!settingsDraft.cacheEnabled}
+                      bind:value={settingsDraft.cacheValid}
+                    />
+                  </div>
+                </div>
+                <small
+                  >缓存时长留空表示只缓存上游明确允许缓存的响应（200、301、302）。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <label for="cache-path">缓存目录</label>
+              <div class="settings-control">
+                <input
+                  id="cache-path"
+                  class="mono"
+                  placeholder={cachePathPlaceholder}
+                  disabled={!settingsDraft.cacheEnabled}
+                  bind:value={settingsDraft.cachePath}
+                />
+                <small
+                  >留空使用 Nginx prefix 下按域名派生的目录；填写时必须是节点上的绝对路径。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <label for="cache-ignore-headers">忽略响应头</label>
+              <div class="settings-control">
+                <input
+                  id="cache-ignore-headers"
+                  class="mono"
+                  placeholder={cacheIgnorePlaceholder}
+                  disabled={!settingsDraft.cacheEnabled}
+                  bind:value={cacheIgnoreHeaders}
+                />
+                <small
+                  >用 | 分隔，最多 16 个。可选值：X-Accel-Redirect、X-Accel-Expires、X-Accel-Limit-Rate、X-Accel-Buffering、X-Accel-Charset、Expires、Cache-Control、Set-Cookie、Vary。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <span class="settings-label">静态资源</span>
+              <div class="settings-control">
+                <input
+                  id="cache-static-extensions"
+                  class="mono"
+                  placeholder={cacheExtensionsPlaceholder}
+                  disabled={!settingsDraft.cacheEnabled}
+                  aria-label="静态资源后缀"
+                  bind:value={cacheStaticExtensions}
+                />
+                <div class="settings-grid settings-grid-tight">
+                  <div class="settings-cell">
+                    <label for="cache-static-expires">浏览器缓存</label>
+                    <input
+                      id="cache-static-expires"
+                      class="mono"
+                      placeholder={cacheExpiresPlaceholder}
+                      disabled={!settingsDraft.cacheEnabled}
+                      bind:value={settingsDraft.cacheStaticExpires}
+                    />
+                  </div>
+                </div>
+                <small
+                  >后缀不含点，用 | 分隔；非空时生成一个按扩展名匹配的 location 并下发 expires。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-warning" role="note">
+              <strong>安全提示</strong>
+              <p>开启缓存前请确认上游不会返回用户私密数据；缓存内容对所有命中同一缓存键的请求可见。</p>
+            </div>
+          </div>
+        {:else if settingsPanel === "gzip"}
+          <div
+            class="settings-panel"
+            id="settings-panel-gzip"
+            role="tabpanel"
+            aria-label="内容压缩"
+          >
+            <div class="settings-field">
+              <span class="settings-label" id="gzip-enabled-label">压缩开关</span>
+              <div class="settings-control">
+                <div class="settings-switch">
+                  <button
+                    type="button"
+                    class="switch"
+                    class:on={settingsDraft.gzipEnabled}
+                    role="switch"
+                    aria-checked={settingsDraft.gzipEnabled}
+                    aria-labelledby="gzip-enabled-label"
+                    onclick={() =>
+                      (settingsDraft.gzipEnabled = !settingsDraft.gzipEnabled)}
+                  >
+                    <span class="knob"></span>
+                  </button>
+                  <span class="enabled-label"
+                    >{settingsDraft.gzipEnabled ? "已开启" : "已关闭"}</span
+                  >
+                </div>
+                <small>只压缩代理响应（gzip_proxied any）；text/html 由 Nginx 始终压缩。</small>
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <span class="settings-label">压缩参数</span>
+              <div class="settings-control">
+                <div class="settings-grid">
+                  <div class="settings-cell">
+                    <label for="gzip-level">压缩档位</label>
+                    <select
+                      id="gzip-level"
+                      disabled={!settingsDraft.gzipEnabled}
+                      bind:value={settingsDraft.gzipLevel}
+                    >
+                      {#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as level (level)}
+                        <option value={level}>{level}</option>
+                      {/each}
+                    </select>
+                  </div>
+                  <div class="settings-cell">
+                    <label for="gzip-min-length">最小长度</label>
+                    <input
+                      id="gzip-min-length"
+                      class="mono"
+                      placeholder={gzipMinLengthPlaceholder}
+                      disabled={!settingsDraft.gzipEnabled}
+                      bind:value={settingsDraft.gzipMinLength}
+                    />
+                  </div>
+                </div>
+                <small>档位 1 最快、9 压缩比最高；最小长度留空使用默认的 1k，短于该长度的响应不压缩。</small>
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <label for="gzip-types">MIME 类型</label>
+              <div class="settings-control">
+                <textarea
+                  id="gzip-types"
+                  class="settings-textarea"
+                  rows="6"
+                  placeholder={gzipTypesPlaceholder}
+                  disabled={!settingsDraft.gzipEnabled}
+                  bind:value={gzipTypes}
+                ></textarea>
+                <small>每行一个，最多 64 个；留空使用默认列表：text/css、text/plain、text/xml、application/javascript、application/json、application/xml、image/svg+xml。</small>
+              </div>
+            </div>
+          </div>
+        {:else if settingsPanel === "deny" || settingsPanel === "allow"}
+          <div
+            class="settings-panel"
+            id="settings-panel-{settingsPanel}"
+            role="tabpanel"
+            aria-label={settingsPanelMeta.title}
+          >
+            <div class="settings-field settings-field-top">
+              <label for="access-deny">拒绝访问</label>
+              <div class="settings-control">
+                <textarea
+                  id="access-deny"
+                  class="settings-textarea"
+                  rows="6"
+                  placeholder={accessDenyPlaceholder}
+                  bind:value={accessDeny}
+                ></textarea>
+                <small>每行一个 IP 地址或网段（如 203.0.113.7、198.51.100.0/24），最多 128 条。</small>
+              </div>
+            </div>
+
+            <div class="settings-field settings-field-top">
+              <label for="access-allow">允许访问</label>
+              <div class="settings-control">
+                <textarea
+                  id="access-allow"
+                  class="settings-textarea"
+                  rows="6"
+                  placeholder="192.0.2.0/24&#10;2001:db8::/32"
+                  bind:value={accessAllow}
+                ></textarea>
+                <small>非空时在规则末尾追加 deny all，只有列出的地址可以访问。</small>
+              </div>
+            </div>
+
+            <div class="settings-warning" role="note">
+              <strong>匹配顺序</strong>
+              <p>deny 规则先于 allow 规则渲染；Nginx 按书写顺序匹配，先命中先生效。</p>
+            </div>
+          </div>
+        {:else if settingsPanel === "auth"}
+          <div
+            class="settings-panel"
+            id="settings-panel-auth"
+            role="tabpanel"
+            aria-label="HTTP 认证"
+          >
+            <div class="settings-field">
+              <span class="settings-label" id="auth-enabled-label">认证开关</span>
+              <div class="settings-control">
+                <div class="settings-switch">
+                  <button
+                    type="button"
+                    class="switch"
+                    class:on={settingsDraft.authEnabled}
+                    role="switch"
+                    aria-checked={settingsDraft.authEnabled}
+                    aria-labelledby="auth-enabled-label"
+                    onclick={() =>
+                      (settingsDraft.authEnabled = !settingsDraft.authEnabled)}
+                  >
+                    <span class="knob"></span>
+                  </button>
+                  <span class="enabled-label"
+                    >{settingsDraft.authEnabled ? "已开启" : "已关闭"}</span
+                  >
+                </div>
+                <small
+                  >密码文件由节点在应用配置时写入：<span class="mono">{authFileName}</span>。页面不保存明文密码，服务端哈希后丢弃。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <label for="auth-realm">领域名</label>
+              <div class="settings-control">
+                <input
+                  id="auth-realm"
+                  placeholder="Restricted"
+                  disabled={!settingsDraft.authEnabled}
+                  bind:value={settingsDraft.authRealm}
+                />
+                <small>浏览器认证弹窗显示的提示文字；留空使用默认值，不能包含引号。</small>
+              </div>
+            </div>
+
+            <div class="settings-field settings-field-top">
+              <span class="settings-label">认证账号</span>
+              <div class="settings-control">
+                <div class="settings-users">
+                  {#each authUsers as user, index (index)}
+                    <div class="settings-user-row">
+                      <div class="settings-user-head">
+                        <span>账号 {index + 1}</span>
+                        <button
+                          type="button"
+                          class="danger-link"
+                          disabled={!settingsDraft.authEnabled}
+                          onclick={() => removeAuthUser(index)}>移除</button
+                        >
+                      </div>
+                      <div class="settings-grid">
+                        <div class="settings-cell">
+                          <label for="auth-username-{index}">用户名</label>
+                          <input
+                            id="auth-username-{index}"
+                            placeholder="ops"
+                            disabled={!settingsDraft.authEnabled}
+                            bind:value={user.username}
+                          />
+                        </div>
+                        <div class="settings-cell">
+                          <label for="auth-password-{index}">密码</label>
+                          <input
+                            id="auth-password-{index}"
+                            type="password"
+                            autocomplete="new-password"
+                            placeholder={user.has_password
+                              ? "已设置密码，留空表示不修改"
+                              : "输入新密码"}
+                            disabled={!settingsDraft.authEnabled}
+                            bind:value={user.password}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
+                  {#if authUsers.length === 0}
+                    <div class="settings-empty">尚未添加认证账号</div>
+                  {/if}
+                </div>
+                <button
+                  type="button"
+                  class="link-button"
+                  disabled={!settingsDraft.authEnabled || savingSettings}
+                  onclick={addAuthUser}>＋ 添加账号</button
+                >
+                <small>用户名只能包含字母、数字和 . _ @ -，最多 32 个账号且不能重复。</small>
+              </div>
+            </div>
+          </div>
+        {:else}
+          <div
+            class="settings-panel"
+            id="settings-panel-websocket"
+            role="tabpanel"
+            aria-label="WebSocket"
+          >
+            <div class="settings-field">
+              <span class="settings-label" id="websocket-enabled-label"
+                >WebSocket 支持</span
+              >
+              <div class="settings-control">
+                <div class="settings-switch">
+                  <button
+                    type="button"
+                    class="switch"
+                    class:on={settingsDraft.webSocketEnabled}
+                    role="switch"
+                    aria-checked={settingsDraft.webSocketEnabled}
+                    aria-labelledby="websocket-enabled-label"
+                    onclick={() =>
+                      (settingsDraft.webSocketEnabled =
+                        !settingsDraft.webSocketEnabled)}
+                  >
+                    <span class="knob"></span>
+                  </button>
+                  <span class="enabled-label"
+                    >{settingsDraft.webSocketEnabled ? "已开启" : "已关闭"}</span
+                  >
+                </div>
+                <small
+                  >开启后为每个代理 location 附加 Upgrade / Connection
+                  头，并把 HTTP 版本提升到 1.1。</small
+                >
+              </div>
+            </div>
+
+            <div class="settings-field">
+              <span class="settings-label">连接超时</span>
+              <div class="settings-control">
+                <div class="settings-grid">
+                  <div class="settings-cell">
+                    <label for="websocket-read-timeout">读取超时（秒）</label>
+                    <input
+                      id="websocket-read-timeout"
+                      type="number"
+                      min="0"
+                      max="86400"
+                      placeholder={webSocketTimeoutPlaceholder}
+                      disabled={!settingsDraft.webSocketEnabled}
+                      bind:value={settingsDraft.webSocketReadTimeout}
+                    />
+                  </div>
+                  <div class="settings-cell">
+                    <label for="websocket-send-timeout">发送超时（秒）</label>
+                    <input
+                      id="websocket-send-timeout"
+                      type="number"
+                      min="0"
+                      max="86400"
+                      placeholder={webSocketTimeoutPlaceholder}
+                      disabled={!settingsDraft.webSocketEnabled}
+                      bind:value={settingsDraft.webSocketSendTimeout}
+                    />
+                  </div>
+                </div>
+                <small
+                  >填 0 表示使用默认值 {webSocketTimeoutPlaceholder}
+                  秒；取值范围 0 到 86400，空闲超过该时长的连接会被断开。</small
+                >
+              </div>
+            </div>
+          </div>
+        {/if}
+
+        <div class="proxy-hint" role="note">
+          <strong>应用方式</strong>
+          <p>
+            设置随站点配置一起校验并应用：字段留空时使用默认值，关闭的能力不产生任何指令。
+          </p>
+          <p>
+            {#if remoteAgent}
+              Agent 节点：保存后排队 website.apply，由 Agent 在本机执行 nginx -t 并
+              reload；写入缓存目录与密码文件需要 Agent 以 root 运行。
+            {:else}
+              本机节点：nginx -t 通过后 reload；失败时保留原配置并显示错误位置。
+            {/if}
+            {#if website && !website.enabled}
+              站点已停用：保存的设置暂不写入 Nginx，重新启用后才会应用与校验。
+            {/if}
+          </p>
+        </div>
+
+        <p class="proxy-status" role="status" hidden={settingsNotice === ""}>
+          {settingsNotice}
+        </p>
+        <p class="form-error" role="alert" hidden={settingsError === ""}>
+          {settingsError}
+        </p>
+      </section>
     {:else}
       <form onsubmit={submitConfig}>
         <section class="editor-card config-card" aria-label="站点配置文件">
@@ -1630,6 +2659,38 @@
   .redirect-options-label { color: #38534c; font-size: 12px; font-weight: 600; }
   .redirect-checks { display: flex; flex-wrap: wrap; gap: 0 22px; }
   @media (max-width: 760px) { .redirect-card { padding: 18px; } .redirect-row { grid-template-columns: minmax(80px, 0.9fr) minmax(120px, 1.4fr) 110px; gap: 6px; padding: 8px 10px; } .redirect-row > :nth-child(1), .redirect-row > :nth-child(4), .redirect-row > :nth-child(5) { display: none; } }
+
+  /* 「代理配置」分区：子面板标签 + 统一的字段行布局。 */
+  .settings-card { padding: 26px 32px; }
+  .settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 20px; padding: 4px; border-radius: 8px; background: #f4f8f6; }
+  .settings-tab { padding: 7px 15px; border: 0; border-radius: 6px; background: transparent; color: #527168; font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+  .settings-tab.active { background: #228365; color: #f2fbf8; font-weight: 600; box-shadow: inset 0 -2px 0 #27b98f; }
+  .settings-panel { margin-top: 22px; }
+  .settings-field { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: start; gap: 16px; margin-top: 20px; }
+  .settings-field:first-child { margin-top: 0; }
+  .settings-field-top { align-items: start; }
+  .settings-field > label, .settings-label { padding-top: 9px; color: #38534c; font-size: 13px; font-weight: 600; }
+  .settings-control { min-width: 0; }
+  .settings-control small { display: block; margin-top: 7px; color: #82928f; font-size: 11px; line-height: 1.6; }
+  .settings-control input, .settings-control select, .settings-control textarea { width: 100%; padding: 10px 11px; border: 1px solid #d2ded8; border-radius: 7px; background: #fafcfa; color: inherit; font: inherit; font-size: 12px; }
+  .settings-control input:disabled, .settings-control select:disabled, .settings-control textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+  .settings-control .mono, .settings-control input.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .settings-control input:focus, .settings-control select:focus, .settings-control textarea:focus { border-color: #54d6b0; outline: none; background: #fff; }
+  .settings-textarea { resize: vertical; line-height: 1.7; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .settings-switch { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .settings-grid-tight { max-width: 240px; margin-top: 12px; }
+  .settings-cell label { display: block; margin-bottom: 6px; color: #82928f; font-size: 10px; font-weight: 500; }
+  .settings-users { display: flex; flex-direction: column; gap: 12px; }
+  .settings-user-row { padding: 14px 16px; border: 1px solid #e2ebe7; border-radius: 8px; background: #fafcfa; }
+  .settings-user-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: #527168; font-size: 11px; font-weight: 600; }
+  .settings-empty { padding: 16px 18px; border: 1px dashed #dce6e1; border-radius: 8px; background: #fafcfa; color: #82928f; font-size: 12px; }
+  .settings-warning { margin-top: 22px; padding: 14px 18px; border: 1px solid #f2dfc0; border-radius: 8px; background: #fff8eb; }
+  .settings-warning strong { color: #a36c1b; font-size: 12px; }
+  .settings-warning p { margin: 8px 0 0; color: #8a6a33; font-size: 12px; line-height: 1.6; }
+  .ghost-button { padding: 6px 14px; border: 1px solid #cfe0d8; border-radius: 7px; background: #fff; color: #38534c; font: inherit; font-size: 11px; cursor: pointer; }
+  .ghost-button:disabled { opacity: 0.55; cursor: not-allowed; }
+  @media (max-width: 760px) { .settings-card { padding: 18px; } .settings-field { grid-template-columns: minmax(0, 1fr); gap: 8px; } .settings-field > label, .settings-label { padding-top: 0; } }
 
   .section-tab {
     padding: 5px 14px;
@@ -2487,6 +3548,73 @@
     background: #1a2522;
     border-color: #33423d;
     color: #e0c79c;
+  }
+
+  :global(html[data-theme="dark"]) .settings-tabs {
+    background: #16302c;
+  }
+
+  :global(html[data-theme="dark"]) .settings-tab {
+    color: #9aaba5;
+  }
+
+  :global(html[data-theme="dark"]) .settings-tab.active {
+    background: #1d6f57;
+    color: #eafff7;
+    box-shadow: inset 0 -2px 0 #2f9f7d;
+  }
+
+  :global(html[data-theme="dark"]) .settings-field > label,
+  :global(html[data-theme="dark"]) .settings-label {
+    color: #cfe0da;
+  }
+
+  :global(html[data-theme="dark"]) .settings-control small,
+  :global(html[data-theme="dark"]) .settings-cell label {
+    color: #7f928c;
+  }
+
+  :global(html[data-theme="dark"]) .settings-control input,
+  :global(html[data-theme="dark"]) .settings-control select,
+  :global(html[data-theme="dark"]) .settings-control textarea {
+    border-color: #2c4a44;
+    background: #10231f;
+  }
+
+  :global(html[data-theme="dark"]) .settings-control input:focus,
+  :global(html[data-theme="dark"]) .settings-control select:focus,
+  :global(html[data-theme="dark"]) .settings-control textarea:focus {
+    border-color: #2f9f7d;
+    background: #0d1c19;
+  }
+
+  :global(html[data-theme="dark"]) .settings-user-row,
+  :global(html[data-theme="dark"]) .settings-empty {
+    border-color: #26423c;
+    background: #122723;
+  }
+
+  :global(html[data-theme="dark"]) .settings-empty {
+    border-style: dashed;
+  }
+
+  :global(html[data-theme="dark"]) .settings-warning {
+    border-color: #4a3c1f;
+    background: #2a2113;
+  }
+
+  :global(html[data-theme="dark"]) .settings-warning strong {
+    color: #f0c67a;
+  }
+
+  :global(html[data-theme="dark"]) .settings-warning p {
+    color: #bda87f;
+  }
+
+  :global(html[data-theme="dark"]) .ghost-button {
+    border-color: #2c4a44;
+    background: #122723;
+    color: #cfe0da;
   }
 
   :global(html[data-theme="dark"]) .reset-button {

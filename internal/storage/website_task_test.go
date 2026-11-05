@@ -197,7 +197,7 @@ func TestQueueWebsiteUpdateAndDelete(t *testing.T) {
 	}
 }
 
-func TestRecordLocalWebsiteTask(t *testing.T) {
+func TestRecordLocalAgentTask(t *testing.T) {
 	ctx := context.Background()
 	store, _ := openTestStore(t)
 	if err := store.SaveNode(ctx, testNode()); err != nil {
@@ -205,11 +205,11 @@ func TestRecordLocalWebsiteTask(t *testing.T) {
 	}
 
 	// 成功的本机变更写入已完成任务，Method 记录操作和域名。
-	if err := store.RecordLocalWebsiteTask(ctx, "local", types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test"), nil); err != nil {
+	if err := store.RecordLocalAgentTask(ctx, "local", types.AgentTaskWebsiteApply, types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test"), nil); err != nil {
 		t.Fatalf("record success task: %v", err)
 	}
 	// 失败的本机变更写入失败任务并携带错误信息。
-	if err := store.RecordLocalWebsiteTask(ctx, "local", types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test"), errors.New("nginx -t failed")); err != nil {
+	if err := store.RecordLocalAgentTask(ctx, "local", types.AgentTaskWebsiteCachePurge, types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test"), errors.New("nginx -t failed")); err != nil {
 		t.Fatalf("record failed task: %v", err)
 	}
 
@@ -219,10 +219,12 @@ func TestRecordLocalWebsiteTask(t *testing.T) {
 	}
 	failed, succeeded := tasks[0], tasks[1]
 	if failed.Status != "failed" || failed.Error != "nginx -t failed" ||
+		failed.Type != types.AgentTaskWebsiteCachePurge ||
 		failed.Method != types.WebsiteTaskMethod(types.WebsiteOpDelete, "local.test") {
 		t.Fatalf("failed task = %#v", failed)
 	}
 	if succeeded.Status != "succeeded" || succeeded.Error != "" ||
+		succeeded.Type != types.AgentTaskWebsiteApply ||
 		succeeded.Method != types.WebsiteTaskMethod(types.WebsiteOpCreate, "local.test") {
 		t.Fatalf("succeeded task = %#v", succeeded)
 	}

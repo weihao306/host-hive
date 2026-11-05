@@ -176,24 +176,24 @@ func TestWebsiteConfigPathAndRead(t *testing.T) {
 func TestPreviewWebsite(t *testing.T) {
 	custom := testSite("custom.test")
 	custom.CustomConfig = "server { listen 8080; }\r\n"
-	got, err := PreviewWebsite(custom, "")
+	got, err := PreviewWebsite(custom, "", "")
 	if err != nil || got != "server { listen 8080; }\n" {
 		t.Fatalf("PreviewWebsite(custom) = %q, %v", got, err)
 	}
 
 	generated := testSite("plain.test")
-	got, err = PreviewWebsite(generated, "")
+	got, err = PreviewWebsite(generated, "", "")
 	if err != nil || !strings.Contains(got, "proxy_pass http://127.0.0.1:3000;") {
 		t.Fatalf("PreviewWebsite(generated) = %q, %v", got, err)
 	}
 
 	logged := testSite("log.test")
 	logged.LogEnabled = true
-	got, err = PreviewWebsite(logged, "/var/log/nginx/")
+	got, err = PreviewWebsite(logged, "/var/log/nginx/", "")
 	if err != nil || !strings.Contains(got, "access_log /var/log/nginx/log.test.log;") {
 		t.Fatalf("PreviewWebsite(logged) = %q, %v", got, err)
 	}
-	if _, err := PreviewWebsite(logged, ""); err == nil {
+	if _, err := PreviewWebsite(logged, "", ""); err == nil {
 		t.Fatal("PreviewWebsite without log dir error = nil")
 	}
 }

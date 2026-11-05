@@ -1,5 +1,10 @@
 import { apiFetch } from "./client";
-import type { Website, WebsiteConfig, WebsiteInput } from "../types/website";
+import type {
+  Website,
+  WebsiteCachePurgeResult,
+  WebsiteConfig,
+  WebsiteInput,
+} from "../types/website";
 
 function base(nodeId: string): string {
   return `/api/nodes/${encodeURIComponent(nodeId)}/websites`;
@@ -72,5 +77,17 @@ export async function saveWebsiteConfig(
   return apiFetch<WebsiteConfig>(
     `${base(nodeId)}/${encodeURIComponent(websiteId)}/config`,
     { method: "PUT", body: { content } },
+  );
+}
+
+// 清除站点的代理缓存：删除缓存目录内的全部内容，保留目录本身。
+// 本机节点同步执行并返回删除的文件数；Agent 节点排队 website.cache_purge 任务并返回 task_id。
+export async function purgeWebsiteCache(
+  nodeId: string,
+  websiteId: string,
+): Promise<WebsiteCachePurgeResult> {
+  return apiFetch<WebsiteCachePurgeResult>(
+    `${base(nodeId)}/${encodeURIComponent(websiteId)}/cache/purge`,
+    { method: "POST" },
   );
 }

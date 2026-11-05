@@ -44,7 +44,7 @@ func (s *Server) ListWebsites(c *gin.Context) {
 	// 列表展示实际生效的转发地址：使用自定义配置的站点取自配置中的 proxy_pass，
 	// 而不是网站记录里已经不再写入 Nginx 的 target。
 	for index := range websites {
-		websites[index] = system.EffectiveWebsite(websites[index])
+		websites[index] = websiteResponse(websites[index])
 	}
 	c.JSON(http.StatusOK, websites)
 }
@@ -53,7 +53,9 @@ func (s *Server) ListWebsites(c *gin.Context) {
 //
 // @Summary 获取网站详情
 // @Description 返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、
-// @Description 路径级重定向规则、日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。
+// @Description 路径级重定向规则、代理配置（缓存、压缩、访问控制、认证、WebSocket）、日志设置、
+// @Description 自定义配置、实际生效转发地址和连通性探测结果。认证账号只返回 has_password，
+// @Description 不返回密码哈希。需要管理员会话。
 // @Tags 网站
 // @Produce json
 // @Param id path string true "节点 ID"
@@ -77,7 +79,7 @@ func (s *Server) GetWebsite(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
 		return
 	}
-	c.JSON(http.StatusOK, system.EffectiveWebsite(website))
+	c.JSON(http.StatusOK, websiteResponse(website))
 }
 
 // CreateWebsite 创建反向代理站点。
@@ -86,7 +88,10 @@ func (s *Server) GetWebsite(c *gin.Context) {
 // @Description 创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；
 // @Description Agent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。
 // @Description 节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复，redirects
-// @Description 中源路径或目标非法、状态码不是 301/302，或 log_path 非绝对路径返回 400。需要管理员会话。
+// @Description 中源路径或目标非法、状态码不是 301/302，log_path 非绝对路径，或 settings 中容量/时长
+// @Description 写法非法、忽略响应头不在支持列表、访问控制条目不是 IP 或网段、启用认证但账号缺少密码
+// @Description 返回 400。settings 中的明文密码由服务端哈希为 $apr1$ 后保存，响应只返回 has_password。
+// @Description 需要管理员会话。
 // @Tags 网站
 // @Accept json
 // @Produce json
@@ -117,7 +122,12 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 		return
 	}
-	website := websiteFromInput(nodeID, input)
+	website, err := websiteFromInput(nodeID, input, nil)
+	if err != nil {
+		s.logger.Error("normalize website input", "node_id", nodeID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法处理认证账号密码"})
+		return
+	}
 	if err := validateWebsiteInput(website); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -131,14 +141,14 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 		stored.TaskID = task.ID
 		// 任务已落库，按下发方式唤醒长轮询中的 Agent，页面不必等待下一个心跳周期。
 		s.notifyAgentTask(task)
-		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
+		c.JSON(http.StatusAccepted, websiteResponse(stored))
 		return
 	}
 	stored, err := s.applyWebsiteChange(c, website, false)
 	if err != nil {
 		return
 	}
-	c.JSON(http.StatusCreated, system.EffectiveWebsite(stored))
+	c.JSON(http.StatusCreated, websiteResponse(stored))
 }
 
 // UpdateWebsite 更新网站或启停网站。
@@ -147,6 +157,9 @@ func (s *Server) CreateWebsite(c *gin.Context) {
 // @Description 更新站点配置并重新应用。更新请求中省略 proxies 或 redirects 字段表示保留现有的
 // @Description 路径级代理规则和重定向规则，提交空数组表示清空；基础配置表单不修改自定义配置，
 // @Description 配置文件接口是唯一的修改入口。
+// @Description settings 字段语义相同：省略表示保留「代理配置」分区的现有设置（缓存、压缩、
+// @Description 访问控制、认证、WebSocket），提交对象表示整体替换；认证账号未重新输入密码时
+// @Description 按用户名沿用已保存的密码哈希。
 // @Description 本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。
 // @Description 需要管理员会话。
 // @Tags 网站
@@ -189,7 +202,12 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 		return
 	}
-	website := websiteFromInput(nodeID, input)
+	website, err := websiteFromInput(nodeID, input, &current.Settings)
+	if err != nil {
+		s.logger.Error("normalize website input", "node_id", nodeID, "website_id", id, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法处理认证账号密码"})
+		return
+	}
 	website.ID = id
 	if input.Enabled == nil {
 		website.Enabled = current.Enabled
@@ -206,6 +224,10 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 	if input.Redirects == nil {
 		website.Redirects = current.Redirects
 	}
+	// settings 字段同理：省略表示不修改「代理配置」分区的站点能力，提交对象表示整体替换。
+	if input.Settings == nil {
+		website.Settings = current.Settings
+	}
 	if err := validateWebsiteInput(website); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -217,14 +239,14 @@ func (s *Server) UpdateWebsite(c *gin.Context) {
 		}
 		stored.TaskID = task.ID
 		s.notifyAgentTask(task)
-		c.JSON(http.StatusAccepted, system.EffectiveWebsite(stored))
+		c.JSON(http.StatusAccepted, websiteResponse(stored))
 		return
 	}
 	stored, err := s.applyWebsiteChange(c, website, true)
 	if err != nil {
 		return
 	}
-	c.JSON(http.StatusOK, system.EffectiveWebsite(stored))
+	c.JSON(http.StatusOK, websiteResponse(stored))
 }
 
 // DeleteWebsite 删除网站并重新应用配置。
@@ -308,7 +330,10 @@ func (s *Server) websiteNode(c *gin.Context, id string) (types.Node, bool) {
 	return node, true
 }
 
-func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
+// websiteFromInput 把请求体转换为待保存的网站记录：字段去空白、列表规范化，
+// 「代理配置」分区的设置（含认证账号的密码哈希）由 normalizeWebsiteSettings 处理。
+// current 是站点已保存的设置，用于沿用未重新输入密码的账号哈希；新建站点传 nil。
+func websiteFromInput(nodeID string, input types.WebsiteInput, current *types.WebsiteSettings) (types.Website, error) {
 	var randomID [6]byte
 	_, _ = rand.Read(randomID[:])
 	proxyHost := strings.TrimSpace(input.ProxyHost)
@@ -324,15 +349,34 @@ func websiteFromInput(nodeID string, input types.WebsiteInput) types.Website {
 	if !input.LogEnabled {
 		logPath = ""
 	}
+	settings, err := normalizeWebsiteSettings(input.Settings, current)
+	if err != nil {
+		return types.Website{}, err
+	}
 	return types.Website{ID: "site_" + hex.EncodeToString(randomID[:]), NodeID: nodeID,
 		Domain: strings.ToLower(strings.TrimSpace(input.Domain)), Aliases: normalizeAliases(input.Aliases), TargetType: strings.TrimSpace(input.TargetType), Target: strings.TrimSpace(input.Target),
 		ProxyHost: proxyHost, Rewrites: input.Rewrites, Note: strings.TrimSpace(input.Note),
 		Proxies:    normalizeWebsiteProxies(input.Proxies),
 		Redirects:  normalizeWebsiteRedirects(input.Redirects),
+		Settings:   settingsOrDefault(settings),
 		LogEnabled: input.LogEnabled, LogPath: logPath,
 		Enabled: enabled, State: types.WebsiteStateApplied, UpdatedAt: time.Now().UTC(),
 		// 连通性由探测填充，新网站先返回 unknown，避免响应中出现空状态。
-		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}
+		Reachability: types.WebsiteReachability{Status: types.WebsiteReachUnknown}}, nil
+}
+
+// settingsOrDefault 把「未提交设置」的 nil 指针转换为零值：所有能力关闭，
+// 渲染出的配置与未启用该分区时完全一致。
+func settingsOrDefault(settings *types.WebsiteSettings) types.WebsiteSettings {
+	if settings == nil {
+		return types.WebsiteSettings{}
+	}
+	return *settings
+}
+
+// websiteResponse 组装返回给管理端的网站视图：填充实际生效的转发地址，并隐藏认证密码哈希。
+func websiteResponse(website types.Website) types.Website {
+	return system.RedactedWebsite(system.EffectiveWebsite(website))
 }
 
 // normalizeWebsiteProxies 清理路径级代理规则：逐字段去掉首尾空白，未指定目标类型时按 URL 处理，
@@ -411,8 +455,13 @@ func validateWebsiteInput(website types.Website) error {
 
 // recordLocalWebsiteTask 尽力把本机网站变更写入任务日志；记录失败只记日志，不影响已生效的配置。
 func (s *Server) recordLocalWebsiteTask(c *gin.Context, nodeID, method string, applyErr error) {
-	if err := s.store.RecordLocalWebsiteTask(c.Request.Context(), nodeID, method, applyErr); err != nil {
-		s.logger.Error("record local website task", "node_id", nodeID, "error", err)
+	s.recordLocalAgentTask(c, nodeID, types.AgentTaskWebsiteApply, method, applyErr)
+}
+
+// recordLocalAgentTask 按任务类型补写本机操作的任务记录。
+func (s *Server) recordLocalAgentTask(c *gin.Context, nodeID, taskType, method string, applyErr error) {
+	if err := s.store.RecordLocalAgentTask(c.Request.Context(), nodeID, taskType, method, applyErr); err != nil {
+		s.logger.Error("record local agent task", "node_id", nodeID, "task_type", taskType, "error", err)
 	}
 }
 

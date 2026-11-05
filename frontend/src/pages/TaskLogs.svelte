@@ -39,13 +39,15 @@
     "nginx.reload": "重载 Nginx 配置",
     "nginx.uninstall": "卸载 Nginx",
     "website.apply": "应用网站配置",
+    "website.cache_purge": "清除网站缓存",
   };
-  // website.apply 任务的 method 记录操作来源（"<操作>:<域名>"），用于展示中文任务名。
+  // 网站任务的 method 记录操作来源（"<操作>:<域名>"），用于展示中文任务名。
   const websiteOpLabels: Record<string, string> = {
     create: "添加网站",
     update: "更新网站",
     delete: "删除网站",
     config: "编辑配置文件",
+    purge: "清除缓存",
   };
 
   const filters: Array<{ status: string; label: string }> = [
@@ -130,7 +132,11 @@
   }
 
   function typeLabel(task: Task): string {
-    if (task.type === "website.apply" && task.method) {
+    // 网站类任务的 method 都记录 "<操作>:<域名>"，优先按操作展示中文任务名。
+    if (
+      (task.type === "website.apply" || task.type === "website.cache_purge") &&
+      task.method
+    ) {
       const sep = task.method.indexOf(":");
       const op = sep >= 0 ? task.method.slice(0, sep) : task.method;
       const domain = sep >= 0 ? task.method.slice(sep + 1) : "";

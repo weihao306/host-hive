@@ -2237,7 +2237,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；\nAgent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。\n节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复，redirects\n中源路径或目标非法、状态码不是 301/302，或 log_path 非绝对路径返回 400。需要管理员会话。",
+                "description": "创建站点并在目标节点上应用 Nginx 配置。本机节点先执行 nginx -t 并 reload，成功后返回 201；\nAgent 节点返回 202 和带 task_id 的待生效网站，由 Agent 拉取 website.apply 任务应用。\n节点未安装 Nginx 返回 422；域名重复返回 409；proxies 中路径非法、重复，redirects\n中源路径或目标非法、状态码不是 301/302，log_path 非绝对路径，或 settings 中容量/时长\n写法非法、忽略响应头不在支持列表、访问控制条目不是 IP 或网段、启用认证但账号缺少密码\n返回 400。settings 中的明文密码由服务端哈希为 $apr1$ 后保存，响应只返回 has_password。\n需要管理员会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2326,7 +2326,7 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/websites/{websiteID}": {
             "get": {
-                "description": "返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、\n路径级重定向规则、日志设置、自定义配置、实际生效转发地址和连通性探测结果。需要管理员会话。",
+                "description": "返回一个反向代理站点的完整配置，包括域名、别名、代理目标、重写、路径级代理规则、\n路径级重定向规则、代理配置（缓存、压缩、访问控制、认证、WebSocket）、日志设置、\n自定义配置、实际生效转发地址和连通性探测结果。认证账号只返回 has_password，\n不返回密码哈希。需要管理员会话。",
                 "produces": [
                     "application/json"
                 ],
@@ -2378,7 +2378,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "更新站点配置并重新应用。更新请求中省略 proxies 或 redirects 字段表示保留现有的\n路径级代理规则和重定向规则，提交空数组表示清空；基础配置表单不修改自定义配置，\n配置文件接口是唯一的修改入口。\n本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。\n需要管理员会话。",
+                "description": "更新站点配置并重新应用。更新请求中省略 proxies 或 redirects 字段表示保留现有的\n路径级代理规则和重定向规则，提交空数组表示清空；基础配置表单不修改自定义配置，\n配置文件接口是唯一的修改入口。\nsettings 字段语义相同：省略表示保留「代理配置」分区的现有设置（缓存、压缩、\n访问控制、认证、WebSocket），提交对象表示整体替换；认证账号未重新输入密码时\n按用户名沿用已保存的密码哈希。\n本机节点先 nginx -t 后 reload 并返回 200；Agent 节点返回 202 和 task_id。\n需要管理员会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2514,6 +2514,72 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "无法删除网站或应用 Nginx 配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/websites/{websiteID}/cache/purge": {
+            "post": {
+                "description": "删除站点缓存目录内的全部内容，保留目录本身（Nginx 的缓存管理进程持有该目录）。\n缓存目录取自站点设置，留空表示默认目录（Nginx prefix 下 cache/host-hive/\u003c域名\u003e）。\n站点未启用代理缓存返回 422。本机节点同步执行并返回 200 与删除的文件数；\nAgent 节点排队 website.cache_purge 即时任务并返回 202 与 task_id，\n删除数量写在任务日志中。清除缓存不改变站点配置，不触发 nginx -t 与 reload。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "网站"
+                ],
+                "summary": "清除网站缓存",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "网站 ID",
+                        "name": "websiteID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "本机节点已删除缓存",
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteCachePurgeResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Agent 节点已排队清除任务，task_id 为受理的任务",
+                        "schema": {
+                            "$ref": "#/definitions/types.WebsiteCachePurgeResult"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "请先安装 Nginx 或该站点未启用代理缓存",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法清除缓存或创建清除任务",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -3492,6 +3558,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/types.WebsiteRewrite"
                     }
                 },
+                "settings": {
+                    "description": "Settings 是「代理配置」分区管理的站点级能力：缓存、压缩、访问控制、认证与 WebSocket。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.WebsiteSettings"
+                        }
+                    ]
+                },
                 "state": {
                     "type": "string"
                 },
@@ -3506,6 +3580,128 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteAccessSettings": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "description": "Allow 是白名单：非空时列表内地址放行，其余全部拒绝（渲染为末尾的 deny all）。\n黑名单先于白名单渲染，因此同时出现在两个列表中的地址仍被拒绝。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "deny": {
+                    "description": "Deny 是黑名单：命中的 IP 或网段返回 403。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.WebsiteAuthSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "file_path": {
+                    "description": "FilePath 是节点上密码文件的绝对路径，由节点在应用配置时解析，不持久化、不由调用方指定。",
+                    "type": "string"
+                },
+                "realm": {
+                    "description": "Realm 是认证弹窗显示的领域名；留空使用 WebsiteAuthDefaultRealm。",
+                    "type": "string"
+                },
+                "users": {
+                    "description": "Users 是允许访问的账号；启用认证但列表为空时校验失败，避免把站点锁死。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.WebsiteAuthUser"
+                    }
+                }
+            }
+        },
+        "types.WebsiteAuthUser": {
+            "type": "object",
+            "properties": {
+                "has_password": {
+                    "description": "HasPassword 只在响应中出现：表示该账号已保存密码哈希。管理端响应不带 Hash，\n页面据此提示「已设置密码，留空表示不修改」。",
+                    "type": "boolean"
+                },
+                "hash": {
+                    "description": "Hash 是已保存的 $apr1$ 密码哈希（Apache MD5-crypt，Nginx 原生支持）。\n更新请求中留空且未提供 Password 时，服务端按用户名沿用现有哈希。",
+                    "type": "string"
+                },
+                "password": {
+                    "description": "Password 只在请求中携带新设置的明文密码，服务端哈希后保存，不落库、不返回。",
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteCachePurgeResult": {
+            "type": "object",
+            "properties": {
+                "removed": {
+                    "type": "integer"
+                },
+                "task_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteCacheSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "description": "Enabled 为 false 时其余字段只保存不生效，不渲染任何缓存指令。",
+                    "type": "boolean"
+                },
+                "ignore_headers": {
+                    "description": "IgnoreHeaders 是 proxy_ignore_headers 的响应头名，例如 Set-Cookie、Cache-Control。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "inactive": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "Key 是 proxy_cache_key；留空使用 WebsiteCacheDefaultKey。",
+                    "type": "string"
+                },
+                "max_size": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path 是缓存目录；留空使用 WebsiteCacheDefaultDir 下按域名派生的子目录。",
+                    "type": "string"
+                },
+                "static_expires": {
+                    "description": "StaticExpires 是静态资源下发给浏览器的缓存时长（expires 指令），留空使用默认值。",
+                    "type": "string"
+                },
+                "static_extensions": {
+                    "description": "StaticExtensions 是静态资源后缀（不含点）；非空时生成一个按扩展名匹配的正则 location，\n命中后走站点根代理目标并额外下发浏览器缓存时长。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "valid": {
+                    "description": "Valid 是 proxy_cache_valid 的时长：留空表示只缓存上游明确允许缓存的响应\n（带 Cache-Control/Expires），设置后 200/301/302 响应一律按该时长缓存。",
+                    "type": "string"
+                },
+                "zone_size": {
+                    "description": "ZoneSize 是缓存键索引的共享内存大小，MaxSize 是磁盘容量上限，\nInactive 是缓存项未被访问时的过期时间，留空使用默认值。",
                     "type": "string"
                 }
             }
@@ -3557,6 +3753,28 @@ const docTemplate = `{
                 }
             }
         },
+        "types.WebsiteGzipSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "level": {
+                    "description": "Level 是压缩档位 1-9，MinLength 是触发压缩的最小响应长度（如 1k）；0 与空值使用默认。",
+                    "type": "integer"
+                },
+                "min_length": {
+                    "type": "string"
+                },
+                "types": {
+                    "description": "Types 是参与压缩的 MIME 类型；留空使用 WebsiteGzipDefaultTypes。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "types.WebsiteInput": {
             "type": "object",
             "properties": {
@@ -3604,6 +3822,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.WebsiteRewrite"
                     }
+                },
+                "settings": {
+                    "description": "Settings 为 nil 表示调用方不修改站点能力（例如基础配置、URL 代理分区），\n提交对象表示整体替换「代理配置」分区的全部设置。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.WebsiteSettings"
+                        }
+                    ]
                 },
                 "target": {
                     "type": "string"
@@ -3697,6 +3923,41 @@ const docTemplate = `{
                 },
                 "to": {
                     "type": "string"
+                }
+            }
+        },
+        "types.WebsiteSettings": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "$ref": "#/definitions/types.WebsiteAccessSettings"
+                },
+                "auth": {
+                    "$ref": "#/definitions/types.WebsiteAuthSettings"
+                },
+                "cache": {
+                    "$ref": "#/definitions/types.WebsiteCacheSettings"
+                },
+                "gzip": {
+                    "$ref": "#/definitions/types.WebsiteGzipSettings"
+                },
+                "websocket": {
+                    "$ref": "#/definitions/types.WebsiteWebSocketSettings"
+                }
+            }
+        },
+        "types.WebsiteWebSocketSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "read_timeout": {
+                    "description": "ReadTimeout 与 SendTimeout 是 proxy_read_timeout/proxy_send_timeout 的秒数，\n0 表示使用 WebsiteWebSocketDefaultTimeout。",
+                    "type": "integer"
+                },
+                "send_timeout": {
+                    "type": "integer"
                 }
             }
         }
