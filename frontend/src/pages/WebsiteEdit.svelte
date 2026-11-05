@@ -247,6 +247,12 @@
     ),
   );
   const highlightedConfig = $derived(highlightNginx(configContent));
+  // 编辑区高度随内容行数自适应：内容不足 16 行时保持最小高度，超出后按行高整页展开，
+  // 避免内容在固定高度的中途被截断、剩余区域留白。
+  const configAreaPadding = 24;
+  const configAreaHeight = $derived(
+    Math.max(382, configLineCount * 22 + configAreaPadding),
+  );
   const configSourceLabel = $derived.by(() => {
     switch (configView?.source) {
       case "file":
@@ -2482,7 +2488,10 @@
                   >
                 {/each}
               </div>
-              <div class="code-area">
+              <div
+                class="code-area"
+                style="--code-area-height: {configAreaHeight}px"
+              >
                 <pre
                   class="code-highlight"
                   bind:this={configHighlightEl}
@@ -3186,7 +3195,8 @@
   .code-area {
     position: relative;
     min-width: 0;
-    height: 382px;
+    /* 高度由内容行数决定（组件内联设置 --code-area-height），窄屏回退到较小的最小值。 */
+    height: max(var(--code-area-height, 382px), 320px);
   }
 
   .code-highlight,
@@ -3670,7 +3680,7 @@
     }
 
     .code-area {
-      height: 320px;
+      min-height: 320px;
     }
 
     .code-highlight,

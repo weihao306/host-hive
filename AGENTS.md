@@ -121,9 +121,9 @@ git diff --check
 提交信息必须使用 Conventional Commits 风格，并以明确的主题开头：
 
 ```text
-<type>: <简短说明>
+<type>: <简短说明：english>
 
-<详细说明，按行说明提交内容>
+<详细说明，按行说明提交内容: chinese>
 ```
 
 常用主题：
