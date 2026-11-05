@@ -31,13 +31,14 @@
     <text x="59" y="251" class="sans side" font-size="13">概览</text>
     <rect x="12" y="276" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="276" width="3" height="44" rx="1.5" fill="#54D6B0"/>
     <text x="59" y="303" class="sans side-on" font-size="13">网站</text>
-    <text x="59" y="355" class="sans side" font-size="13">任务日志</text>
-    <text x="59" y="407" class="sans side" font-size="13">终端</text>
-    <text x="59" y="459" class="sans side" font-size="13">数据库</text><text x="158" y="459" class="sans side-muted" font-size="10">即将支持</text>
-    <text x="59" y="511" class="sans side" font-size="13">文件</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
-    <text x="59" y="563" class="sans side" font-size="13">监控</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
-    <text x="59" y="615" class="sans side" font-size="13">计划任务</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
-    <text x="59" y="667" class="sans side" font-size="13">安全</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="355" class="sans side" font-size="13">SSL 证书</text>
+    <text x="59" y="407" class="sans side" font-size="13">任务日志</text>
+    <text x="59" y="459" class="sans side" font-size="13">终端</text>
+    <text x="59" y="511" class="sans side" font-size="13">数据库</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="563" class="sans side" font-size="13">文件</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="615" class="sans side" font-size="13">监控</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
 
     <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
     <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">生产 API 节点</text><text x="509" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="529" y="40" class="sans text" font-size="12" font-weight="600">网站</text>

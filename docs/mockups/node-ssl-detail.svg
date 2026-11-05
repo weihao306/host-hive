@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+    </linearGradient>
+    <linearGradient id="life" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#18B890"/><stop offset="1" stop-color="#62DDBB"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+      .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+      .text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}.medium{font-size:15px}
+      .title{font-size:25px;font-weight:700;letter-spacing:-.5px}.card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}
+      .side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}
+    </style>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- Independent node-console navigation -->
+  <rect width="250" height="1000" fill="#142A29"/>
+  <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+  <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+  <text x="70" y="39" class="sans" fill="#F2FBF8" font-size="17" font-weight="700">Host Hive</text>
+  <text x="70" y="54" class="sans" fill="#86A19A" font-size="9" letter-spacing="1.3">NODE PANEL</text>
+
+  <!-- Current node selector -->
+  <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+  <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+  <g stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="39" y="116" width="20" height="17" rx="2"/><path d="M43 120h12m-12 4h12m-8 4h5M49 133v4m-5 0h10"/></g>
+  <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">本机节点</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">连接稳定 · 192.168.10.2</text>
+  <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+
+  <!-- Overview -->
+  <svg x="29" y="237" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="59" y="251" class="sans side" font-size="13">概览</text>
+
+  <!-- Website -->
+  <svg x="29" y="289" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/></svg>
+  <text x="59" y="303" class="sans side" font-size="13">网站</text>
+
+  <!-- SSL certificates, active -->
+  <rect x="12" y="328" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="328" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+  <svg x="29" y="341" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="11" rx="2"/><path d="M8 7h8M8 11h5"/><circle cx="12" cy="18" r="3.4"/></svg>
+  <text x="59" y="355" class="sans side-on" font-size="13">SSL 证书</text>
+
+  <!-- Task logs -->
+  <svg x="29" y="393" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+  <text x="59" y="407" class="sans side" font-size="13">任务日志</text>
+
+  <!-- Terminal -->
+  <svg x="29" y="445" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 4 5-4 5M11 17h8"/></svg>
+  <text x="59" y="459" class="sans side" font-size="13">终端</text>
+
+  <!-- Future menus -->
+  <svg x="29" y="497" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/></svg>
+  <text x="59" y="511" class="sans side" font-size="13">数据库</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="549" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/></svg>
+  <text x="59" y="563" class="sans side" font-size="13">文件</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="601" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></svg>
+  <text x="59" y="615" class="sans side" font-size="13">监控</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="653" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/></svg>
+  <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="705" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v19M5 9l7 7 7-7M3 21h18"/></svg>
+  <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+
+  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text>
+  <text x="29" y="925" class="sans side" font-size="12">⚙</text><text x="53" y="925" class="sans side" font-size="12">设置</text>
+  <circle cx="34" cy="962" r="16" fill="#29413D"/><text x="60" y="960" class="sans" fill="#E1EEEA" font-size="11" font-weight="600">管理员</text><text x="60" y="976" class="sans" fill="#79928C" font-size="9">本地控制中心</text><text x="211" y="969" fill="#78918A" font-size="18">···</text>
+
+  <!-- Node-console top bar -->
+  <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+  <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">本机节点</text><text x="470" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="490" y="40" class="sans muted" font-size="12">SSL 证书</text><text x="562" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="582" y="40" class="sans text" font-size="12" font-weight="600">app.example.com</text>
+  <rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/><circle cx="885" cy="36" r="4" fill="#27B98F"/><text x="896" y="40" class="sans" fill="#54716A" font-size="11">控制中心正常</text>
+  <rect x="1000" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7"/><path d="M1017 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round"/><path d="M1023 28v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><text x="1035" y="40" class="sans" fill="#526662" font-size="10">刷新</text>
+  <!-- Theme control -->
+  <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/>
+  <rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1109" y="41" class="sans" fill="#176D56" font-size="10" font-weight="600">◐ 自动</text>
+  <text x="1171" y="41" class="sans" fill="#54716A" font-size="10">☀ 白天</text>
+  <text x="1233" y="41" class="sans" fill="#54716A" font-size="10">☾ 黑夜</text>
+  <circle cx="1322" cy="36" r="16" fill="#EAF4F0"/><path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Page title -->
+  <text x="284" y="113" class="sans" fill="#7D9690" font-size="9" font-weight="700" letter-spacing="1.5">NODE PANEL　/　SSL CERTIFICATES　/　DETAIL</text>
+  <text x="284" y="149" class="sans title text">app.example.com</text><text x="284" y="176" class="sans muted body">SSL 证书 · 本机节点 hive-control · 2026-10-12 签发</text>
+  <rect x="1146" y="116" width="104" height="38" rx="9" fill="#FFFFFF" stroke="#D2DED8"/><text x="1198" y="140" text-anchor="middle" class="sans" fill="#228365" font-size="12" font-weight="600">立即续期</text>
+  <rect x="1260" y="116" width="146" height="38" rx="9" fill="#173E37"/><text x="1333" y="140" text-anchor="middle" class="sans" fill="#F4FFFC" font-size="12" font-weight="600">重新签发</text>
+
+  <!-- Certificate summary card -->
+  <g filter="url(#shadow)"><rect x="284" y="202" width="1122" height="126" rx="14" class="card"/></g>
+  <rect x="304" y="222" width="50" height="50" rx="13" fill="#EAF7F2"/>
+  <g fill="none" stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="317" y="233" width="24" height="17" rx="2.5"/><path d="M322 239h14M322 244h9"/><circle cx="329" cy="257" r="5.4"/></g>
+  <text x="369" y="239" class="sans text medium" font-weight="700">app.example.com</text>
+  <rect x="369" y="250" width="48" height="20" rx="10" fill="#E7F7F0"/><circle cx="381" cy="260" r="3" fill="#27B98F"/><text x="390" y="264" class="sans" fill="#228365" font-size="10" font-weight="600">有效</text>
+  <rect x="425" y="250" width="86" height="20" rx="10" fill="#EAF4F8"/><text x="468" y="264" text-anchor="middle" class="sans" fill="#47879A" font-size="10" font-weight="600">自动续期 已启用</text>
+  <text x="304" y="301" class="sans muted small">证书机构</text><text x="368" y="301" class="sans text small">Let's Encrypt</text><text x="470" y="301" class="sans muted small">验证方式</text><text x="534" y="301" class="sans text small">DNS · dns_ali</text><text x="648" y="301" class="sans muted small">密钥类型</text><text x="712" y="301" class="sans text small">ECDSA P-256</text>
+  <line x1="820" y1="222" x2="820" y2="306" class="line"/>
+  <text x="850" y="240" class="sans muted tiny">到期时间</text>
+  <text x="850" y="268" class="sans text" font-size="20" font-weight="700">66<tspan font-size="12" font-weight="500" fill="#71837F"> 天后到期</tspan></text>
+  <text x="850" y="290" class="sans muted tiny">2027-01-10 09:12 · 计划 2026-12-11 00:32 续期</text>
+  <rect x="850" y="300" width="220" height="5" rx="2.5" fill="#EDF2F0"/><rect x="850" y="300" width="60" height="5" rx="2.5" fill="url(#life)"/>
+  <line x1="1120" y1="222" x2="1120" y2="306" class="line"/>
+  <text x="1150" y="240" class="sans muted tiny">部署网站</text>
+  <text x="1150" y="268" class="sans text" font-size="20" font-weight="700">1<tspan font-size="12" font-weight="500" fill="#71837F"> 个网站</tspan></text>
+  <text x="1150" y="290" class="sans muted tiny">app.example.com · 443 已启用</text>
+  <text x="1150" y="308" class="sans" fill="#278D6E" font-size="10" font-weight="600">管理部署 ›</text>
+
+  <!-- Certificate detail panel -->
+  <g filter="url(#shadow)"><rect x="284" y="352" width="694" height="558" rx="14" class="card"/></g>
+  <text x="308" y="389" class="sans text" font-size="16" font-weight="700">证书信息</text><text x="308" y="411" class="sans muted tiny">解析节点上的证书文件得到，随每次采样刷新</text>
+  <line x1="308" y1="430" x2="954" y2="430" class="line"/>
+  <g class="sans"><g class="muted tiny"><text x="308" y="456">主域名</text><text x="308" y="488">备用域名</text><text x="308" y="520">证书机构</text><text x="308" y="552">序列号</text><text x="308" y="584">公钥算法</text><text x="308" y="616">生效时间</text><text x="308" y="648">到期时间</text><text x="308" y="680">SHA-256 指纹</text><text x="308" y="712">验证方式</text><text x="308" y="744">自动续期</text></g>
+  <g class="text small"><text x="430" y="456">app.example.com</text><text x="430" y="488">www.app.example.com（SAN 共 2 个）</text><text x="430" y="520">Let's Encrypt · E5（ISRG Root X1）</text><text x="430" y="584">ECDSA P-256 · ecdsa-with-SHA384</text><text x="430" y="616">2026-10-12 09:12:44</text><text x="430" y="648">2027-01-10 09:12:43 · 剩余 66 天</text><text x="430" y="712">DNS · dns_ali（阿里云）· 挑战别名 未设置</text><text x="430" y="744">已启用 · 每天 00:32 检查 · 到期前 30 天续期</text></g>
+  <text x="430" y="552" class="sans mono text" font-size="11">04:3A:9C:1F:77:D2:5B:8E:41:6C:A0:2F</text>
+  <text x="430" y="680" class="sans mono text" font-size="11">8F:2C:41:9D:07:BB:53:C2:6A:4E:70:15</text></g>
+  <line x1="308" y1="768" x2="954" y2="768" class="line"/>
+  <text x="308" y="796" class="sans text small" font-weight="700">证书文件（节点路径）</text>
+  <g class="sans mono" font-size="11" fill="#385E52"><text x="308" y="822">fullchain.cer</text><text x="430" y="822">/root/.acme.sh/app.example.com_ecc/fullchain.cer</text><text x="880" y="822" fill="#82928F">3.2 KB · 0644</text>
+  <text x="308" y="844">private key</text><text x="430" y="844">/root/.acme.sh/app.example.com_ecc/app.example.com.key</text><text x="880" y="844" fill="#82928F">340 B · 0600</text>
+  <text x="308" y="866">ca.cer</text><text x="430" y="866">/root/.acme.sh/app.example.com_ecc/ca.cer</text><text x="880" y="866" fill="#82928F">1.9 KB · 0644</text></g>
+  <text x="308" y="890" class="sans muted" font-size="10">私钥只保留在节点上，控制面板不读取也不回传私钥内容；下载仅包含证书链。</text>
+  <text x="742" y="890" class="sans" fill="#278D6E" font-size="10" font-weight="600">下载 fullchain.cer</text><text x="874" y="890" class="sans" fill="#278D6E" font-size="10" font-weight="600">下载 ca.cer</text>
+
+  <!-- Deployment and history panel -->
+  <g filter="url(#shadow)"><rect x="994" y="352" width="412" height="558" rx="14" class="card"/></g>
+  <text x="1018" y="389" class="sans text" font-size="16" font-weight="700">部署目标</text><text x="1018" y="411" class="sans muted tiny">部署会写入站点配置并 reload Nginx</text>
+  <line x1="1018" y1="430" x2="1382" y2="430" class="line"/>
+  <rect x="1018" y="444" width="364" height="58" rx="8" fill="#F8FAF9"/>
+  <circle cx="1042" cy="473" r="12" fill="#E8F7F1"/><path d="m1038 473 3 3 5-6" stroke="#2AAA84" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1062" y="468" class="sans text small" font-weight="600">app.example.com</text><text x="1062" y="486" class="sans muted" font-size="10">443 已启用 · 10-12 09:14 部署 · reload 成功</text>
+  <rect x="1318" y="456" width="52" height="20" rx="10" fill="#E7F7F0"/><text x="1344" y="470" text-anchor="middle" class="sans" fill="#228365" font-size="10" font-weight="600">已部署</text>
+  <text x="1370" y="494" text-anchor="end" class="sans" fill="#B45F58" font-size="10">取消部署</text>
+  <text x="1018" y="526" class="sans muted" font-size="10">可部署到其他网站（勾选后部署，站点不能使用自定义配置文件）</text>
+  <rect x="1018" y="536" width="16" height="16" rx="4" fill="#173E37"/><path d="m1021.8 543.8 2.6 2.6 5.6-6.1" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1044" y="549" class="sans" fill="#38534C" font-size="12">admin.example.com</text><text x="1044" y="565" class="sans muted" font-size="10">站点已启用 · 监听 80 · 尚未部署证书</text>
+  <rect x="1018" y="580" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#C9D4D0"/>
+  <text x="1044" y="593" class="sans" fill="#879691" font-size="12">api.example.com</text><text x="1044" y="609" class="sans muted" font-size="10">使用自定义配置文件 · 需要手工引用证书路径</text>
+  <rect x="1018" y="622" width="140" height="30" rx="7" fill="#173E37"/><text x="1088" y="642" text-anchor="middle" class="sans" fill="#F4FFFC" font-size="11" font-weight="600">部署所选网站</text>
+  <text x="1170" y="642" class="sans muted" font-size="10">本机节点同步执行，Agent 节点排队 ssl.deploy</text>
+
+  <line x1="1018" y1="668" x2="1382" y2="668" class="line"/>
+  <text x="1018" y="694" class="sans text" font-size="16" font-weight="700">最近任务</text><text x="1018" y="712" class="sans muted tiny">完整输出见「任务日志」</text>
+  <circle cx="1030" cy="734" r="9" fill="#E7F7F0"/><path d="m1026 734 3 3 5-6" stroke="#27B98F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1048" y="732" class="sans text small" font-weight="600">部署证书</text><text x="1048" y="749" class="sans muted" font-size="10">ssl.deploy · 2026-10-12 09:14 · 成功</text>
+  <circle cx="1030" cy="768" r="9" fill="#E7F7F0"/><path d="m1026 768 3 3 5-6" stroke="#27B98F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1048" y="766" class="sans text small" font-weight="600">签发证书</text><text x="1048" y="783" class="sans muted" font-size="10">ssl.issue · 2026-10-12 09:13 · DNS 验证通过</text>
+  <circle cx="1030" cy="802" r="9" fill="#EAF4F8"/><path d="M1030 797v5l3 2" stroke="#4D98AF" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="1048" y="800" class="sans text small" font-weight="600">续期证书</text><text x="1048" y="817" class="sans muted" font-size="10">ssl.renew · 计划 2026-12-11 00:32 自动执行</text>
+
+  <line x1="1018" y1="836" x2="1382" y2="836" class="line"/>
+  <text x="1018" y="858" class="sans" fill="#B45F58" font-size="12" font-weight="700">危险操作</text>
+  <rect x="1018" y="866" width="104" height="30" rx="7" fill="#FFFFFF" stroke="#EADADA"/><text x="1070" y="886" text-anchor="middle" class="sans" fill="#B45F58" font-size="11">吊销证书</text>
+  <rect x="1132" y="866" width="104" height="30" rx="7" fill="#FFFFFF" stroke="#EADADA"/><text x="1184" y="886" text-anchor="middle" class="sans" fill="#B45F58" font-size="11">删除记录</text>
+  <text x="1250" y="886" class="sans muted" font-size="10">吊销不可撤销；删除只清理记录与文件</text>
+
+  <text x="284" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · SSL 证书 · 详情</text><text x="1406" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">重新签发使用原有验证方式与凭据，受 CA 速率限制。</text>
+</svg>

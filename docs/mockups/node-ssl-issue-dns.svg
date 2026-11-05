@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="25" flood-color="#000000" flood-opacity=".25"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}
+      .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+      .text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}
+      .card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}.side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}
+    </style>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- Dimmed SSL certificate page behind the modal -->
+  <g opacity=".9">
+    <rect width="250" height="1000" fill="#142A29"/>
+    <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+    <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+    <text x="70" y="39" class="sans" fill="#F2FBF8" font-size="17" font-weight="700">Host Hive</text>
+    <text x="70" y="54" class="sans" fill="#86A19A" font-size="9" letter-spacing="1.3">NODE PANEL</text>
+    <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+    <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+    <text x="81" y="119" class="sans" fill="#F1FFFA" font-size="13" font-weight="700">本机节点</text>
+    <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" class="sans" fill="#9EE4CE" font-size="10">连接稳定 · 192.168.10.2</text>
+    <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+    <text x="59" y="251" class="sans side" font-size="13">概览</text>
+    <text x="59" y="303" class="sans side" font-size="13">网站</text>
+    <rect x="12" y="328" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="328" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+    <text x="59" y="355" class="sans side-on" font-size="13">SSL 证书</text>
+    <text x="59" y="407" class="sans side" font-size="13">任务日志</text>
+    <text x="59" y="459" class="sans side" font-size="13">终端</text>
+    <text x="59" y="511" class="sans side" font-size="13">数据库</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="563" class="sans side" font-size="13">文件</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="615" class="sans side" font-size="13">监控</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+
+    <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+    <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">本机节点</text><text x="495" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="515" y="40" class="sans text" font-size="12" font-weight="600">SSL 证书</text>
+    <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/><rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+    <text x="1109" y="41" class="sans" fill="#176D56" font-size="10" font-weight="600">◐ 自动</text><text x="1171" y="41" class="sans" fill="#54716A" font-size="10">☀ 白天</text><text x="1233" y="41" class="sans" fill="#54716A" font-size="10">☾ 黑夜</text>
+
+    <text x="284" y="149" class="sans text" font-size="25" font-weight="700">SSL 证书</text><text x="284" y="176" class="sans muted body">本机节点 · hive-control</text>
+    <rect x="1260" y="116" width="146" height="38" rx="9" fill="#173E37"/><text x="1300" y="140" class="sans" fill="#F4FFFC" font-size="12" font-weight="600">申请证书</text>
+    <rect x="284" y="202" width="1122" height="54" rx="11" class="card"/>
+    <rect x="284" y="278" width="265" height="88" rx="13" class="card"/><rect x="565" y="278" width="265" height="88" rx="13" class="card"/><rect x="846" y="278" width="265" height="88" rx="13" class="card"/><rect x="1127" y="278" width="279" height="88" rx="13" class="card"/>
+    <rect x="284" y="390" width="1122" height="62" rx="11" class="card"/>
+    <rect x="284" y="476" width="1122" height="434" rx="14" class="card"/>
+  </g>
+  <rect width="1440" height="1000" fill="#0A1211" opacity=".64"/>
+
+  <!-- Issue certificate modal: DNS validation selected, wildcard certificate -->
+  <g filter="url(#shadow)"><rect x="360" y="96" width="720" height="812" rx="12" fill="#FFFFFF" stroke="#D7E2DD"/></g>
+  <text x="380" y="132" class="sans text" font-size="15" font-weight="600">申请证书</text>
+  <text x="1050" y="134" text-anchor="middle" class="sans" fill="#82928F" font-size="23">×</text>
+  <line x1="360" y1="152" x2="1080" y2="152" stroke="#E0E9E5"/>
+
+  <!-- Primary domain -->
+  <text x="380" y="182" class="sans" fill="#38534C" font-size="13">主域名</text>
+  <rect x="520" y="160" width="540" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="184" class="sans text mono" font-size="12">*.example.com</text>
+  <text x="520" y="212" class="sans" fill="#71817C" font-size="10">泛域名只能使用 DNS 验证；主域名与附加域名会写入同一张证书</text>
+
+  <!-- Subject alternative names -->
+  <text x="380" y="244" class="sans" fill="#38534C" font-size="13">附加域名</text>
+  <rect x="520" y="222" width="540" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="246" class="sans text mono" font-size="12">example.com</text>
+  <text x="520" y="274" class="sans" fill="#71817C" font-size="10">每行一个，最多 100 个；泛域名通常与其根域名放在同一张证书中</text>
+
+  <!-- Validation method -->
+  <text x="380" y="306" class="sans" fill="#38534C" font-size="13">验证方式</text>
+  <rect x="520" y="316" width="264" height="64" rx="9" fill="#FAFCFA" stroke="#D2DED8"/>
+  <circle cx="540" cy="336" r="7" stroke="#C6D2CE" stroke-width="1.5"/>
+  <text x="556" y="340" class="sans text" font-size="12" font-weight="600">HTTP 验证</text>
+  <text x="536" y="360" class="sans muted" font-size="10">通过 /.well-known/acme-challenge/ 校验</text>
+  <text x="536" y="374" class="sans muted" font-size="10">需要域名指向本节点且 80 端口公网可达</text>
+  <rect x="796" y="316" width="264" height="64" rx="9" fill="#F4FBF8" stroke="#27B98F"/>
+  <circle cx="816" cy="336" r="7" stroke="#27B98F" stroke-width="1.5"/><circle cx="816" cy="336" r="3.4" fill="#27B98F"/>
+  <text x="832" y="340" class="sans text" font-size="12" font-weight="700">DNS 验证</text>
+  <text x="812" y="360" class="sans muted" font-size="10">自动写入 TXT 记录，支持泛域名</text>
+  <text x="812" y="374" class="sans muted" font-size="10">无需开放 80 端口，需要 DNS API 凭据</text>
+
+  <!-- DNS provider -->
+  <text x="380" y="412" class="sans" fill="#38534C" font-size="13">DNS 服务商</text>
+  <rect x="520" y="390" width="540" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="414" class="sans text" font-size="12">dns_ali · 阿里云 DNS（acme.sh 插件）</text>
+  <path d="m1036 408 5 5 5-5" stroke="#82928F" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="520" y="442" class="sans" fill="#71817C" font-size="10">常用 dns_ali、dns_dp、dns_cf、dns_he；插件由节点上的 acme.sh 版本决定，未列出时可选手动 TXT</text>
+
+  <!-- API credentials -->
+  <text x="380" y="495" class="sans" fill="#38534C" font-size="13">API 凭据</text>
+  <text x="520" y="466" class="sans muted" font-size="10">Ali_Key（Access Key ID）</text>
+  <rect x="520" y="472" width="264" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="496" class="sans text mono" font-size="12">LTAI5tQ7********</text>
+  <text x="770" y="496" text-anchor="end" class="sans" fill="#4C8878" font-size="10" font-weight="600">显示</text>
+  <text x="796" y="466" class="sans muted" font-size="10">Ali_Secret（Access Key Secret）</text>
+  <rect x="796" y="472" width="264" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="810" y="496" class="sans text" font-size="12" letter-spacing="1">••••••••••••••••</text>
+  <text x="1046" y="496" text-anchor="end" class="sans" fill="#4C8878" font-size="10" font-weight="600">显示</text>
+  <text x="520" y="524" class="sans" fill="#71817C" font-size="10">凭据加密保存在控制中心，签发时随任务下发；为了到期自动续期，凭据会写入节点 ~/.acme.sh/account.conf</text>
+  <text x="520" y="540" class="sans" fill="#71817C" font-size="10">建议创建只含 DNS 解析编辑权限的最小权限密钥，删除凭据不会影响已签发的证书</text>
+
+  <!-- TXT record mode -->
+  <text x="380" y="578" class="sans" fill="#38534C" font-size="13">TXT 记录</text>
+  <rect x="520" y="556" width="200" height="34" rx="8" fill="#F4FBF8" stroke="#27B98F"/>
+  <circle cx="538" cy="573" r="6.5" stroke="#27B98F" stroke-width="1.5"/><circle cx="538" cy="573" r="3.2" fill="#27B98F"/>
+  <text x="552" y="577" class="sans text" font-size="12" font-weight="600">自动添加（推荐）</text>
+  <rect x="732" y="556" width="200" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <circle cx="750" cy="573" r="6.5" stroke="#C6D2CE" stroke-width="1.5"/>
+  <text x="764" y="577" class="sans text" font-size="12" font-weight="600">手动添加 TXT</text>
+  <text x="520" y="606" class="sans" fill="#71817C" font-size="10">自动模式用服务商 API 写入 _acme-challenge.example.com 的 TXT 记录，校验完成后自动删除</text>
+  <text x="520" y="622" class="sans" fill="#71817C" font-size="10">手动模式展示 TXT 值，添加并等待生效后点击「继续签发」，30 分钟内未确认则本次签发作废</text>
+
+  <!-- Challenge alias -->
+  <text x="380" y="654" class="sans" fill="#38534C" font-size="13">挑战别名</text>
+  <rect x="520" y="632" width="540" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="656" class="sans text mono" font-size="12">_acme-challenge.example.net</text>
+  <text x="520" y="684" class="sans" fill="#71817C" font-size="10">主域名区域禁止写 TXT 时使用，留空则与主域名一致</text>
+
+  <!-- CA and key type -->
+  <text x="380" y="716" class="sans" fill="#38534C" font-size="13">证书机构</text>
+  <rect x="520" y="694" width="264" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="534" y="718" class="sans text" font-size="12">Let's Encrypt</text>
+  <path d="m760 712 5 5 5-5" stroke="#82928F" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="796" y="688" class="sans muted" font-size="10">密钥类型</text>
+  <rect x="796" y="694" width="264" height="38" rx="8" fill="#FAFCFA" stroke="#D2DED8"/>
+  <text x="810" y="718" class="sans text" font-size="12">ECDSA P-256（推荐）</text>
+  <path d="m1036 712 5 5 5-5" stroke="#82928F" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="520" y="746" class="sans" fill="#71817C" font-size="10">泛域名需要 CA 支持 DNS-01 校验；Let's Encrypt 与 ZeroSSL 均支持，ZeroSSL 需要先配置 EAB</text>
+
+  <!-- Deployment and renewal -->
+  <text x="380" y="773" class="sans" fill="#38534C" font-size="13">部署</text>
+  <rect x="520" y="760" width="16" height="16" rx="4" fill="#173E37"/>
+  <path d="m523.8 767.8 2.6 2.6 5.6-6.1" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="546" y="773" class="sans" fill="#38534C" font-size="12">签发成功后自动部署到网站 example.com 并启用 HTTPS（443）</text>
+  <text x="380" y="801" class="sans" fill="#38534C" font-size="13">续期</text>
+  <rect x="520" y="788" width="16" height="16" rx="4" fill="#173E37"/>
+  <path d="m523.8 795.8 2.6 2.6 5.6-6.1" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="546" y="801" class="sans" fill="#38534C" font-size="12">启用自动续期：到期前 30 天由 acme.sh --cron 用同一套凭据续期并重新部署</text>
+
+  <!-- Notes -->
+  <text x="380" y="830" class="sans" fill="#71817C" font-size="11">TXT 记录生效时间取决于服务商 TTL，签发通常需要 30 秒到 5 分钟；Agent 节点通过 <tspan class="mono" fill="#4C8878">ssl.issue</tspan> 任务下发凭据并执行。</text>
+
+  <line x1="360" y1="846" x2="1080" y2="846" stroke="#E0E9E5"/>
+  <rect x="856" y="856" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8"/><text x="900" y="880" text-anchor="middle" class="sans" fill="#38534C" font-size="13">取消</text>
+  <rect x="952" y="856" width="108" height="38" rx="8" fill="#173E37"/><text x="1006" y="880" text-anchor="middle" class="sans" fill="#F4FFFC" font-size="13" font-weight="600">开始签发</text>
+
+  <text x="360" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · SSL 证书 · 申请证书（DNS 验证）</text>
+  <text x="1080" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">缺少必填凭据或域名非法时禁用「开始签发」并在对应字段下方给出原因。</text>
+</svg>
