@@ -219,6 +219,11 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 			continue
 		}
 		backoff = time.Second
+		// 控制中心的证书文件查看/下载请求随任务长轮询的唤醒一起送达：
+		// 每轮领取返回后（含被唤醒但无任务时）拉取并回报一次，页面不必等待心跳周期。
+		if fileErr := drainAgentSSLFiles(ctx, client, base, credential); fileErr != nil {
+			logger.Warn("ssl file request drain failed", "error", fileErr)
+		}
 		if task == nil {
 			if waited < agentTaskWait/2 {
 				agentSleep(ctx, agentTaskFallbackPoll)

@@ -184,5 +184,5 @@
 
   <line x1="308" y1="878" x2="1382" y2="878" class="line"/><text x="308" y="899" class="sans muted tiny">共 4 张证书</text><text x="1382" y="899" text-anchor="end" class="sans muted tiny">证书文件保存在节点 /root/.acme.sh/&lt;域名&gt;[_ecc]/ 目录，签发、续期与部署记录见「任务日志」。</text>
 
-  <text x="284" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · SSL 证书</text><text x="1406" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">证书由节点上的 acme.sh 申请，控制面板不保存私钥明文。</text>
+  <text x="284" y="958" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · SSL 证书</text><text x="1406" y="958" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">证书由节点上的 acme.sh 申请；文件内容按需从节点读取，控制中心不保存。</text>
 </svg>

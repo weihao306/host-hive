@@ -518,6 +518,27 @@ type AgentSSLCertRef struct {
 	CertDir string `json:"cert_dir,omitempty"`
 }
 
+// AgentSSLFileRequest 是控制中心下发给 Agent 的证书文件读取请求。
+// Path 是证书记录中上报的节点绝对路径，为空时由 Agent 按 CertDir/File 解析。
+type AgentSSLFileRequest struct {
+	ID      string `json:"id"`
+	CertID  string `json:"cert_id"`
+	Domain  string `json:"domain"`
+	ECC     bool   `json:"ecc"`
+	CertDir string `json:"cert_dir,omitempty"`
+	File    string `json:"file"`
+	Path    string `json:"path,omitempty"`
+}
+
+// AgentSSLFileResult 是 Agent 读取证书文件的回报；Found 为 false 时文件不存在或不可读，
+// Content 为文件原文（PEM 私钥等敏感内容只在内存中转，不落库）。
+type AgentSSLFileResult struct {
+	ID      string `json:"id"`
+	Found   bool   `json:"found"`
+	Content string `json:"content,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
 // AgentSSLCertStatus 是 Agent 解析证书文件后上报的状态；Found 为 false 表示
 // 节点上不存在证书文件（尚未签发成功或已被清理）。ChallengeRecords 非空时表示
 // DNS 手动验证第一阶段产生的待添加 TXT 记录。

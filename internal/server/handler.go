@@ -38,6 +38,11 @@ type Server struct {
 	// sslCancels 登记本机正在执行的 SSL 任务句柄，供取消操作中断执行。
 	sslCancelMu sync.Mutex
 	sslCancels  map[string]context.CancelFunc
+	// sslFiles 登记进行中的 Agent 证书文件读取请求（只在内存中转，不落库），
+	// sslFileWait 是等待 Agent 回报的超时，测试中可缩短，0 表示使用默认值。
+	sslFileMu   sync.Mutex
+	sslFiles    map[string]*sslFileRequest
+	sslFileWait time.Duration
 	// probeWebsites 探测网站代理目标的连通性，默认使用 system.ProbeWebsites；测试中可替换。
 	probeWebsites                 func(context.Context, []types.Website) []types.WebsiteReachabilityReport
 	allowInsecureAgentConnections bool
@@ -261,6 +266,7 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.POST("/nodes/:id/ssl/preflight", s.SSLPreflight)
 	r.POST("/nodes/:id/ssl/certificates", s.IssueSSLCertificate)
 	r.GET("/nodes/:id/ssl/certificates/:certID", s.GetSSLCertificate)
+	r.GET("/nodes/:id/ssl/certificates/:certID/file", s.GetSSLCertificateFile)
 	r.POST("/nodes/:id/ssl/certificates/:certID/renew", s.RenewSSLCertificate)
 	r.POST("/nodes/:id/ssl/certificates/:certID/reissue", s.ReissueSSLCertificate)
 	r.POST("/nodes/:id/ssl/certificates/:certID/continue", s.ContinueSSLCertificate)

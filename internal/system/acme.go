@@ -572,7 +572,7 @@ func tailOutput(output string, limit int) string {
 }
 
 // ParseCertificateFiles 解析证书目录中的证书文件，返回证书详情。
-// fullchain.cer 的第一张证书是终端实体证书；key/ca 文件只统计大小。
+// fullchain.cer 的第一张证书是终端实体证书；目录内的其他 .cer/.key 文件只统计大小。
 func ParseCertificateFiles(certDir string) (types.AgentSSLCertStatus, error) {
 	status := types.AgentSSLCertStatus{CertDir: certDir}
 	fullchain := filepath.Join(certDir, "fullchain.cer")
@@ -616,7 +616,10 @@ func ParseCertificateFiles(certDir string) (types.AgentSSLCertStatus, error) {
 	if entries, err := os.ReadDir(certDir); err == nil {
 		for _, entry := range entries {
 			name := entry.Name()
-			if entry.IsDir() || (!strings.HasSuffix(name, ".key") && name != "ca.cer") {
+			// 只登记证书与密钥文件（.cer/.key），conf、csr 等辅助文件不进入列表；
+			// fullchain.cer 已在上方单独登记，跳过避免重复。
+			if entry.IsDir() || name == "fullchain.cer" ||
+				(!strings.HasSuffix(name, ".key") && !strings.HasSuffix(name, ".cer")) {
 				continue
 			}
 			if info, err := entry.Info(); err == nil {

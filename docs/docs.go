@@ -220,6 +220,86 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/agent/ssl/files": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点进行中的证书文件读取请求；Agent 在每轮任务长轮询返回后\n和每次心跳后拉取，读取本机文件后用结果接口回报。请求只存在于控制中心内存，\n超时后自动作废，不产生任务记录。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 读取证书文件请求",
+                "responses": {
+                    "200": {
+                        "description": "待读取的证书文件请求列表",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSLFileListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 读取本机证书文件后批量回报内容；控制中心把内容转交给等待中的\n查看/下载请求，只在内存中转，不写数据库。ID 不存在或已超时的结果被忽略。\n单次最多 50 条，单条内容上限 1 MiB。只能回报凭据所属节点的请求。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报证书文件内容",
+                "parameters": [
+                    {
+                        "description": "文件读取结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSLFileReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的结果列表，或超出数量/大小限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/tasks/next": {
             "get": {
                 "security": [
@@ -2423,6 +2503,85 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/ssl/certificates/{certID}/file": {
+            "get": {
+                "description": "按文件列表中的名称读取节点上的证书文件并直接返回：download=1 时作为附件下载，\n否则以 text/plain 返回原文供页面查看。可读取节点已上报的全部文件\n（fullchain.cer、\u003c域名\u003e.cer、ca.cer 与私钥 .key），内容按需从节点读取，\n控制中心不保存。本机节点同步读取；Agent 节点下发读取请求并等待回报，\nAgent 离线或超时返回 504。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "查看/下载证书文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件名，必须是证书文件列表中已上报的名称",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "传 1 时以附件形式下载",
+                        "name": "download",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文件原文（PEM/KEY 文本）",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "缺少 name 参数",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、证书或文件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "读取文件失败或文件过大",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/ssl/certificates/{certID}/reissue": {
             "post": {
                 "description": "复用证书记录保存的签发参数重新排队 ssl.issue 任务，记录回到 issuing 状态。\n重复签发受 CA 速率限制（Let's Encrypt 同域名重复证书每周 5 张）。需要管理员会话。",
@@ -4046,6 +4205,28 @@ const docTemplate = `{
                 }
             }
         },
+        "server.agentSSLFileListResponse": {
+            "type": "object",
+            "properties": {
+                "requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSLFileRequest"
+                    }
+                }
+            }
+        },
+        "server.agentSSLFileReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSLFileResult"
+                    }
+                }
+            }
+        },
         "server.agentTaskLogRequest": {
             "type": "object",
             "properties": {
@@ -4799,6 +4980,49 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "serial": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentSSLFileRequest": {
+            "type": "object",
+            "properties": {
+                "cert_dir": {
+                    "type": "string"
+                },
+                "cert_id": {
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "ecc": {
+                    "type": "boolean"
+                },
+                "file": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentSSLFileResult": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "found": {
+                    "type": "boolean"
+                },
+                "id": {
                     "type": "string"
                 }
             }

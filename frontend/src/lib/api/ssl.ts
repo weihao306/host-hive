@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 import type {
   DNSProvider,
   SSLAcmeInstallInput,
@@ -234,4 +234,47 @@ export async function listDNSProviders(
   signal?: AbortSignal,
 ): Promise<DNSProvider[]> {
   return apiFetch<DNSProvider[]>("/api/ssl/dns-providers", { signal });
+}
+
+// 证书文件下载直链：会话 Cookie 随导航请求发送，浏览器按附件保存。
+export function sslCertFileHref(
+  nodeId: string,
+  certId: string,
+  name: string,
+): string {
+  return `${certs(nodeId)}/${encodeURIComponent(certId)}/file?name=${encodeURIComponent(name)}&download=1`;
+}
+
+// 查看证书文件：接口返回 text/plain 原文，Agent 节点需要等待节点回报，耗时可能数秒。
+export async function getSSLCertFile(
+  nodeId: string,
+  certId: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await fetch(
+    `${certs(nodeId)}/${encodeURIComponent(certId)}/file?name=${encodeURIComponent(name)}`,
+    {
+      headers: { Origin: window.location.origin },
+      credentials: "same-origin",
+      signal,
+    },
+  );
+  if (response.status === 401 && window.location.pathname !== "/login") {
+    window.location.assign("/login");
+    throw new ApiError(401, "登录状态已失效，请重新登录");
+  }
+  if (!response.ok) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const data = (await response.json()) as { error?: unknown };
+      if (typeof data.error === "string" && data.error !== "") {
+        message = data.error;
+      }
+    } catch {
+      // 响应不是 JSON 时使用默认错误消息。
+    }
+    throw new ApiError(response.status, message);
+  }
+  return response.text();
 }

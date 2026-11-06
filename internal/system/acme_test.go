@@ -779,6 +779,10 @@ func TestParseCertificateFilesECC(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ca.cer"), []byte("ca"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// 终端实体证书（<域名>.cer）也进入列表，供页面查看与下载。
+	if err := os.WriteFile(filepath.Join(dir, "example.test.cer"), pemBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// 无关文件不进入列表。
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -815,7 +819,8 @@ func TestParseCertificateFilesECC(t *testing.T) {
 		t.Errorf("fingerprint = %q", status.Fingerprint)
 	}
 	wantFiles := map[string]int64{
-		"ca.cer": 2, "example.test.key": int64(len("private-key")), "fullchain.cer": int64(len(pemBytes)),
+		"ca.cer": 2, "example.test.cer": int64(len(pemBytes)),
+		"example.test.key": int64(len("private-key")), "fullchain.cer": int64(len(pemBytes)),
 	}
 	if len(status.Files) != len(wantFiles) {
 		t.Fatalf("files = %#v", status.Files)
@@ -829,8 +834,9 @@ func TestParseCertificateFilesECC(t *testing.T) {
 			t.Fatalf("file = %#v, want size %d", file, want)
 		}
 	}
-	// 按文件名排序。
-	if status.Files[0].Name != "ca.cer" || status.Files[1].Name != "example.test.key" || status.Files[2].Name != "fullchain.cer" {
+	// 按文件名排序，fullchain.cer 不重复登记。
+	if status.Files[0].Name != "ca.cer" || status.Files[1].Name != "example.test.cer" ||
+		status.Files[2].Name != "example.test.key" || status.Files[3].Name != "fullchain.cer" {
 		t.Fatalf("files order = %#v", status.Files)
 	}
 }

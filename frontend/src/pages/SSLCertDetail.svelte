@@ -8,10 +8,12 @@
     continueSSLCertificate,
     deleteSSLCertificate,
     deploySSLCertificate,
+    getSSLCertFile,
     getSSLCertificate,
     renewSSLCertificate,
     reissueSSLCertificate,
     revokeSSLCertificate,
+    sslCertFileHref,
     undeploySSLCertificate,
   } from "../lib/api/ssl";
   import type { SSLCertificate, SSLDeployment } from "../lib/types/ssl";
@@ -360,6 +362,63 @@
       (site) => deploymentFor(site.id) === undefined && !site.custom_config,
     ),
   );
+
+  /* ---------------- 证书文件查看与下载 ---------------- */
+
+  let viewingFile = $state("");
+  let fileContent = $state("");
+  let fileLoading = $state(false);
+  let fileError = $state("");
+  let copied = $state(false);
+  let fileAbort: AbortController | null = null;
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function closeFile() {
+    fileAbort?.abort();
+    fileAbort = null;
+    viewingFile = "";
+    fileContent = "";
+    fileError = "";
+  }
+
+  async function viewFile(name: string) {
+    if (viewingFile === name) {
+      closeFile();
+      return;
+    }
+    fileAbort?.abort();
+    fileAbort = new AbortController();
+    viewingFile = name;
+    fileContent = "";
+    fileError = "";
+    fileLoading = true;
+    try {
+      fileContent = await getSSLCertFile(
+        pathNodeID,
+        pathCertID,
+        name,
+        fileAbort.signal,
+      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      fileError = error instanceof Error ? error.message : "无法读取文件内容";
+    } finally {
+      fileLoading = false;
+    }
+  }
+
+  async function copyFileContent() {
+    try {
+      await navigator.clipboard.writeText(fileContent);
+      copied = true;
+      if (copyTimer !== null) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copied = false;
+      }, 1500);
+    } catch {
+      // 剪贴板不可用时静默失败，用户可手动选择文本复制。
+    }
+  }
 </script>
 
 <NodeShell
@@ -564,7 +623,7 @@
     </section>
 
     <section class="card">
-      <h2>证书文件（节点路径）</h2>
+      <h2>证书文件（节点路径 · 可查看与下载）</h2>
       {#if (cert.files?.length ?? 0) === 0}
         <p class="hint">
           {cert.status === "issuing"
@@ -573,40 +632,55 @@
           证书目录：{cert.cert_dir || "—"}
         </p>
       {:else}
+        <p class="hint">
+          文件内容按需从节点读取并直接返回浏览器，控制中心不保存；私钥文件仅管理员会话可查看与下载，请妥善保管。
+        </p>
         <ul class="file-list">
           {#each cert.files ?? [] as file (file.path)}
             <li>
               <b>{file.name}</b>
               <code>{file.path}</code>
+              <span class="file-ops">
+                <button
+                  class="link"
+                  type="button"
+                  disabled={fileLoading && viewingFile !== file.name}
+                  onclick={() => void viewFile(file.name)}
+                  >{viewingFile === file.name ? "收起" : "查看"}</button
+                >
+                <a
+                  class="link"
+                  href={sslCertFileHref(pathNodeID, pathCertID, file.name)}
+                  download={file.name}>下载</a
+                >
+              </span>
               <small
-                >{formatBytes(file.size)}{file.name.includes("key")
+                >{formatBytes(file.size)}{file.name.endsWith(".key")
                   ? " · 0600"
                   : " · 0644"}</small
               >
             </li>
           {/each}
         </ul>
-        <p class="hint">
-          私钥只保留在节点上，控制面板不读取也不回传私钥内容；下载仅包含证书链。
-        </p>
-        <div class="file-actions">
-          <button
-            class="ghost"
-            type="button"
-            disabled
-            title="证书文件下载即将支持，请先在节点上按上述路径获取"
-          >
-            下载 fullchain.cer
-          </button>
-          <button
-            class="ghost"
-            type="button"
-            disabled
-            title="证书文件下载即将支持，请先在节点上按上述路径获取"
-          >
-            下载 ca.cer
-          </button>
-        </div>
+        {#if viewingFile !== ""}
+          <div class="pem-box">
+            <div class="pem-head">
+              <b>{viewingFile} · 文件内容</b>
+              {#if fileContent !== ""}
+                <button class="link" type="button" onclick={() => void copyFileContent()}
+                  >{copied ? "已复制" : "复制"}</button
+                >
+              {/if}
+            </div>
+            {#if fileLoading}
+              <p class="hint">正在从节点读取…Agent 节点需要在线，可能需要数秒。</p>
+            {:else if fileError !== ""}
+              <p class="issue-error">{fileError}</p>
+            {:else}
+              <pre class="pem">{fileContent}</pre>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </section>
 
@@ -985,7 +1059,7 @@
   }
 
   .file-list li {
-    grid-template-columns: 130px 1fr;
+    grid-template-columns: 170px 1fr auto;
     align-items: baseline;
     gap: 10px;
   }
@@ -998,6 +1072,59 @@
     grid-column: 2;
     color: #82928f;
     font-size: 10px;
+  }
+
+  .file-ops {
+    display: flex;
+    gap: 12px;
+    flex: none;
+  }
+
+  .link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: #278d6e;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .link:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .pem-box {
+    margin-top: 4px;
+    padding: 12px 14px;
+    border: 1px solid #ecf1ef;
+    border-radius: 10px;
+    background: #f8faf9;
+  }
+
+  .pem-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .pem-head b {
+    font-size: 12px;
+  }
+
+  .pem {
+    margin: 0;
+    max-height: 260px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #385e52;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .file-actions,
@@ -1124,5 +1251,14 @@
     background: #1d5c4d;
     border: 0;
     color: #f1fffa;
+  }
+
+  :global(html[data-theme="dark"]) .pem-box {
+    background: #1b2724;
+    border-color: #364640;
+  }
+
+  :global(html[data-theme="dark"]) .pem {
+    color: #b7cdc5;
   }
 </style>

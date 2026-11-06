@@ -85,7 +85,9 @@ SSL 证书基于 acme.sh 签发和管理，支持本机节点和已接纳的 Age
 
 DNS 提供商凭据：签发 DNS 自动验证时可直接提交凭据值（自动创建以域名命名的加密凭据），也可预先在凭据页创建。凭据值以 AES-256-GCM 加密存储，密钥保存在数据库同目录的 `<数据库文件>.secret` 文件中（权限 `0600`），API 永远不回显明文；凭据只在任务于本机执行或被 Agent 领取的瞬间解密注入到环境变量，任务载荷和日志中只出现凭据 ID。凭据列表支持重命名和删除，不支持查看或修改已保存的值（编辑时只能改名，需要改值须删除后重建）。
 
-当前限制：证书文件不支持下载；页面上的证书内容查看未提供；acme.sh 安装需要节点能访问 GitHub 和 CA/ACME 服务，离线环境只能在部署前预先安装 acme.sh；手动 TXT 验证暂停期间管理员需自行在 DNS 服务商处完成记录添加。
+当前限制：acme.sh 安装需要节点能访问 GitHub 和 CA/ACME 服务，离线环境只能在部署前预先安装 acme.sh；手动 TXT 验证暂停期间管理员需自行在 DNS 服务商处完成记录添加。
+
+证书文件查看与下载：证书详情页可按需查看和下载节点上报的证书文件（`fullchain.cer`、`<域名>.cer`、`ca.cer` 和私钥 `<域名>.key`），内容按需从节点读取并直接返回浏览器（查看为 `text/plain`，下载为附件，单个文件上限 1 MiB）。本机节点同步读盘；Agent 节点通过内存中的读取请求通道完成（任务长轮询唤醒后 Agent 拉取并回报，等待上限 20 秒，超时返回 `504`），内容不在控制中心落库、不写任务日志；私钥文件同样仅凭管理员会话可查看与下载，请妥善保管。
 
 ## 构建与 RPM 打包
 
@@ -170,6 +172,7 @@ make rpm SAVE_IMAGE=1
 | `POST` | `/api/nodes/:id/ssl/preflight` | 预检：验证域名可绑定到该节点的网站、DNS 提供商可用性等，返回问题列表，不创建任何记录 |
 | `POST` | `/api/nodes/:id/ssl/certificates` | 签发证书：请求含 `domain`、`key_type`、验证模式（`http_auto`/`webroot`/`standalone`/`dns_auto`/`dns_manual`）、SAN 域名、部署网站 ID 列表和可选 DNS 凭据 ID 或 `credential_values`（自动创建加密凭据）。本机节点后台异步执行返回 `201`；Agent 节点排队 `ssl.issue` 任务返回 `202`；`dns_manual` 首阶段返回 TXT 挑战记录 |
 | `GET` | `/api/nodes/:id/ssl/certificates/:certID` | 证书详情（元数据、状态、剩余有效期、部署网站列表）；证书或节点不存在返回 `404` |
+| `GET` | `/api/nodes/:id/ssl/certificates/:certID/file` | 查看/下载证书目录中的一个文件：`name` 为文件列表中已上报的名称，`download=1` 时以附件返回。内容按需从节点读取（Agent 节点等待回报，超时 `504`，文件不存在 `404`），单文件上限 1 MiB |
 | `POST` | `/api/nodes/:id/ssl/certificates/:certID/renew` | 触发续期（`ssl.renew` 任务）；仅 `active` 状态可续期 |
 | `POST` | `/api/nodes/:id/ssl/certificates/:certID/reissue` | 重新签发（`ssl.issue` 任务，沿用原配置）；可重试 `failed`/`revoked` 证书 |
 | `POST` | `/api/nodes/:id/ssl/certificates/:certID/continue` | 手动 TXT 验证第二阶段：管理员添加 DNS 记录后恢复签发（`ssl.issue` 任务 `ManualContinue`） |
@@ -201,6 +204,8 @@ make rpm SAVE_IMAGE=1
 | `PUT` | `/api/agent/websites/reachability` | Agent 上报在自己主机上的探测结果，请求 `{"results":[{"id":"site_x","status":"ok","latency_ms":3}]}`；只能写入凭证所属节点自己的网站，未知网站 ID 被忽略，单次超过 500 条返回 `413`，请求体格式错误返回 `400` |
 | `GET` | `/api/agent/ssl/certificates` | Agent 使用节点凭证获取本节点应上报的证书列表（`{"certificates":[{"id","domain"}]}`） |
 | `PUT` | `/api/agent/ssl/certificates` | Agent 上报本地证书文件的实际状态（`not_after`、指纹、状态），用于校对控制中心的记录；只能写入凭证所属节点自己的证书 |
+| `GET` | `/api/agent/ssl/files` | Agent 获取本节点进行中的证书文件读取请求（管理员在页面查看/下载时登记，只在内存中，超时自动作废，不产生任务记录） |
+| `PUT` | `/api/agent/ssl/files` | Agent 批量回报证书文件内容（单次最多 50 条，单条上限 1 MiB），控制中心转交给等待中的请求后即丢弃 |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |
 | `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |

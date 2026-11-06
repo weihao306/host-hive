@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -243,4 +244,70 @@ func reportAgentSSLCertificates(ctx context.Context, client *http.Client, base, 
 		return fmt.Errorf("report ssl certificate statuses: %w", err)
 	}
 	return nil
+}
+
+// maxAgentSSLFileSize 是允许回报的单个证书文件大小上限，与控制中心的限制一致。
+const maxAgentSSLFileSize = 1 << 20
+
+// drainAgentSSLFiles 拉取控制中心进行中的证书文件读取请求，读取本机文件后回报内容，
+// 供管理员在页面查看/下载证书文件（含私钥）。请求只存在于控制中心内存并会超时作废，
+// 因此失败只返回错误由调用方记录；每轮任务长轮询返回后触发一次。
+func drainAgentSSLFiles(ctx context.Context, client *http.Client, base, credential string) error {
+	var response struct {
+		Requests []types.AgentSSLFileRequest `json:"requests"`
+	}
+	if err := getAgentJSON(ctx, client, base+"/api/agent/ssl/files", credential, &response); err != nil {
+		return fmt.Errorf("fetch ssl file requests: %w", err)
+	}
+	if len(response.Requests) == 0 {
+		return nil
+	}
+	home := system.DetectAcmeHome()
+	results := make([]types.AgentSSLFileResult, 0, len(response.Requests))
+	for _, request := range response.Requests {
+		results = append(results, readAgentSSLFile(request, home))
+	}
+	if err := postAgentJSON(ctx, client, base+"/api/agent/ssl/files", credential,
+		map[string]any{"results": results}, nil); err != nil {
+		return fmt.Errorf("report ssl file results: %w", err)
+	}
+	return nil
+}
+
+// readAgentSSLFile 读取单个证书文件：优先使用控制中心下发的路径（来自本节点此前上报的
+// 文件列表），其次证书目录 + 文件名，最后按 acme home 与目录规则推导。
+func readAgentSSLFile(request types.AgentSSLFileRequest, home string) types.AgentSSLFileResult {
+	result := types.AgentSSLFileResult{ID: request.ID}
+	if request.File == "" || strings.ContainsAny(request.File, `/\`) || strings.Contains(request.File, "..") {
+		result.Error = "文件名无效"
+		return result
+	}
+	path := request.Path
+	if path == "" && request.CertDir != "" {
+		path = filepath.Join(request.CertDir, request.File)
+	}
+	if path == "" && home != "" {
+		path = filepath.Join(home, types.AcmeCertDirName(request.Domain, request.ECC), request.File)
+	}
+	if path == "" {
+		result.Error = "证书目录未知"
+		return result
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		result.Error = "文件不存在或不可读"
+		return result
+	}
+	if info.Size() > maxAgentSSLFileSize {
+		result.Error = "文件超出大小限制"
+		return result
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		result.Error = "文件不存在或不可读"
+		return result
+	}
+	result.Found = true
+	result.Content = string(data)
+	return result
 }

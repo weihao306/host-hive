@@ -31,6 +31,9 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	// Agent 在自己的主机上解析 SSL 证书文件，读取待解析列表并回报结果。
 	r.GET("/api/agent/ssl/certificates", s.listAgentSSLCertificates)
 	r.PUT("/api/agent/ssl/certificates", s.reportAgentSSLCertificates)
+	// Agent 按控制中心的读取请求回传证书文件内容（查看/下载），只读且不写任务日志。
+	r.GET("/api/agent/ssl/files", s.listAgentSSLFiles)
+	r.PUT("/api/agent/ssl/files", s.reportAgentSSLFiles)
 }
 
 func bearer(c *gin.Context) string {
