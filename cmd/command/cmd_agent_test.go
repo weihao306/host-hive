@@ -288,6 +288,122 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 	}
 }
 
+// TestRunAgentWokenClaimDrainsFilesWithoutFallbackPoll 验证被非任务唤醒的领取语义：
+// 服务端因证书文件读取请求返回 task:null + wake:true 时，Agent 立即拉取并回报文件请求，
+// 然后不经过 5 秒回退轮询间隔直接重新领取（wake 标记表明服务端支持长轮询）。
+func TestRunAgentWokenClaimDrainsFilesWithoutFallbackPoll(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ca.cer"), []byte("ca-pem"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		mu         sync.Mutex
+		claims     []time.Time
+		fileReport *types.AgentSSLFileResult
+		filesDone  = make(chan struct{})
+	)
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/agent/tasks/next":
+			if r.URL.Query().Get("wait") == "" {
+				t.Errorf("task claim did not request a long poll: %q", r.URL.RawQuery)
+			}
+			mu.Lock()
+			claims = append(claims, time.Now())
+			count := len(claims)
+			mu.Unlock()
+			if count >= 2 {
+				_, _ = w.Write([]byte(`{"task":null,"wake":true}`))
+				if cancel != nil {
+					time.AfterFunc(100*time.Millisecond, cancel)
+				}
+				return
+			}
+			// 模拟控制中心因证书文件读取请求唤醒长轮询：无任务，带 wake 标记返回。
+			_, _ = w.Write([]byte(`{"task":null,"wake":true}`))
+		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
+			mu.Lock()
+			done := fileReport != nil
+			mu.Unlock()
+			if done {
+				_, _ = w.Write([]byte(`{"requests":[]}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"requests": []types.AgentSSLFileRequest{
+				{ID: "req_wake", Domain: "wake.test", ECC: true, CertDir: dir, File: "ca.cer"},
+			}})
+		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodPut:
+			var report struct {
+				Results []types.AgentSSLFileResult `json:"results"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusOK)
+			mu.Lock()
+			if len(report.Results) > 0 && fileReport == nil {
+				result := report.Results[0]
+				fileReport = &result
+				close(filesDone)
+			}
+			mu.Unlock()
+		case r.URL.Path == "/api/agent/heartbeat":
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == "/api/agent/websites":
+			_, _ = w.Write([]byte(`{"websites":[]}`))
+		case r.URL.Path == "/api/agent/ssl/certificates" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"certificates":[]}`))
+		default:
+			// 心跳循环的探测/上报失败只记日志，这里放行避免干扰任务循环断言。
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer server.Close()
+
+	configPath := filepath.Join(t.TempDir(), "agent.json")
+	if err := writeAgentConfig(configPath, agentConfig{
+		Server:     strings.TrimRight(server.URL, "/"),
+		NodeID:     "agent_wake",
+		Credential: "secret-credential",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	collect := func() (types.Node, error) {
+		return types.Node{ID: "agent_wake", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
+			Nginx: types.Nginx{Installed: true, Running: true}}, nil
+	}
+	if err := runAgent(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-filesDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("agent did not drain ssl file requests after woken claim")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if fileReport == nil || !fileReport.Found || fileReport.Content != "ca-pem" {
+		t.Fatalf("file report = %#v", fileReport)
+	}
+	if len(claims) < 2 {
+		t.Fatalf("claims = %d, want re-claim after woken null", len(claims))
+	}
+	// wake 标记跳过了 5 秒回退轮询：两次领取之间只有 drain 的耗时。
+	if gap := claims[1].Sub(claims[0]); gap > 2*time.Second {
+		t.Fatalf("re-claim happened %v after woken null, want no fallback poll sleep", gap)
+	}
+}
+
 func TestRunAgentTaskAppliesWebsites(t *testing.T) {
 	var result map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

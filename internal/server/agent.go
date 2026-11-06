@@ -346,11 +346,16 @@ func (s *Server) updateAgentTask(c *gin.Context) {
 // 带 ?wait=<秒> 时为长轮询：没有任务就挂起，直到该节点有新任务入队或等待超时才返回 {"task": null}，
 // 使网站编辑等操作的等待时间取决于 Agent 的执行耗时，而不是心跳周期。
 // 不带 wait 参数时保持原有一次性查询行为。
+// 唤醒也可能来自非任务事件（证书文件读取请求）：被唤醒后重新查询仍无任务时立即返回
+// {"task": null, "wake": true}，Agent 在每轮领取返回后会拉取文件读取请求，
+// 不必等到长轮询超时；wake 标记同时让 Agent 知晓服务端支持长轮询，跳过回退轮询间隔。
 //
 // @Summary Agent 领取下一个任务
 // @Description 领取凭据所属节点的下一个待执行任务并置为 running；即时任务优先于后台任务，
 // @Description 到期的定时任务也可被领取（目前没有创建入口）。没有任务时 task 为 null。
-// @Description 带 wait 参数时为长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时；
+// @Description 带 wait 参数时为长轮询：没有可领取任务则挂起，直到即时任务入队、发生非任务唤醒
+// @Description （如证书文件读取请求）或等待超时；因非任务唤醒而返回空结果时携带 wake 为 true，
+// @Description Agent 据此立即拉取证书文件读取请求并跳过回退轮询间隔。
 // @Description wait 上限 55 秒，缺省和非法值按不等待处理。反向代理的读超时必须大于该等待时间
 // @Description （Nginx 默认 proxy_read_timeout 为 60 秒）。Agent 执行完一个即时任务后会连续清空可领取队列。
 // @Tags Agent 上报
@@ -370,6 +375,10 @@ func (s *Server) claimAgentTask(c *gin.Context) {
 	}
 	wakes := s.agentTaskWakes()
 	deadline := time.Now().Add(agentTaskWait(c.Query("wait")))
+	// woken 记录本次请求曾被唤醒：唤醒来自即时任务入队或证书文件读取等事件。
+	// 被唤醒后重新查询仍无任务时立即返回空结果（带 wake 标记），让 Agent 有机会
+	// 拉取文件读取请求；否则唤醒信号会被吞掉，文件请求只能等到长轮询超时才被处理。
+	woken := false
 	for {
 		if ctx.Err() != nil {
 			return
@@ -389,6 +398,11 @@ func (s *Server) claimAgentTask(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"task": task})
 			return
 		}
+		if woken {
+			wakes.unsubscribe(nodeID, wake)
+			c.JSON(http.StatusOK, gin.H{"task": nil, "wake": true})
+			return
+		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			wakes.unsubscribe(nodeID, wake)
@@ -401,6 +415,7 @@ func (s *Server) claimAgentTask(c *gin.Context) {
 			wakes.unsubscribe(nodeID, wake)
 			return
 		case <-wake:
+			woken = true
 		case <-time.After(remaining):
 		}
 		wakes.unsubscribe(nodeID, wake)

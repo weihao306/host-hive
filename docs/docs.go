@@ -307,7 +307,7 @@ const docTemplate = `{
                         "AgentBearer": []
                     }
                 ],
-                "description": "领取凭据所属节点的下一个待执行任务并置为 running；即时任务优先于后台任务，\n到期的定时任务也可被领取（目前没有创建入口）。没有任务时 task 为 null。\n带 wait 参数时为长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时；\nwait 上限 55 秒，缺省和非法值按不等待处理。反向代理的读超时必须大于该等待时间\n（Nginx 默认 proxy_read_timeout 为 60 秒）。Agent 执行完一个即时任务后会连续清空可领取队列。",
+                "description": "领取凭据所属节点的下一个待执行任务并置为 running；即时任务优先于后台任务，\n到期的定时任务也可被领取（目前没有创建入口）。没有任务时 task 为 null。\n带 wait 参数时为长轮询：没有可领取任务则挂起，直到即时任务入队、发生非任务唤醒\n（如证书文件读取请求）或等待超时；因非任务唤醒而返回空结果时携带 wake 为 true，\nAgent 据此立即拉取证书文件读取请求并跳过回退轮询间隔。\nwait 上限 55 秒，缺省和非法值按不等待处理。反向代理的读超时必须大于该等待时间\n（Nginx 默认 proxy_read_timeout 为 60 秒）。Agent 执行完一个即时任务后会连续清空可领取队列。",
                 "produces": [
                     "application/json"
                 ],
@@ -4241,6 +4241,9 @@ const docTemplate = `{
             "properties": {
                 "task": {
                     "$ref": "#/definitions/storage.AgentTask"
+                },
+                "wake": {
+                    "type": "boolean"
                 }
             }
         },

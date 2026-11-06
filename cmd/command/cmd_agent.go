@@ -201,12 +201,14 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 
 // runAgentTaskLoop 长轮询领取任务并串行执行：控制中心在任务入队后立即唤醒请求，
 // 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
+// 非任务唤醒（证书文件读取请求）也会让领取立即返回空结果（wake 标记），
+// 每轮返回后先拉取并回报文件读取请求，再决定是否需要回退轮询间隔。
 func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), logger *slog.Logger) {
 	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
 	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
 	backoff := time.Second
 	for ctx.Err() == nil {
-		task, waited, err := claimAgentTask(ctx, taskClient, base, credential, agentTaskWait)
+		task, woken, waited, err := claimAgentTask(ctx, taskClient, base, credential, agentTaskWait)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -225,7 +227,10 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 			logger.Warn("ssl file request drain failed", "error", fileErr)
 		}
 		if task == nil {
-			if waited < agentTaskWait/2 {
+			// woken 表示服务端支持长轮询且因证书文件请求主动唤醒，
+			// drain 已在上面完成，立即重新领取即可，不需要回退轮询间隔。
+			// 仅当服务端疑似不支持长轮询（返回过快且非唤醒）时才退避轮询。
+			if !woken && waited < agentTaskWait/2 {
 				agentSleep(ctx, agentTaskFallbackPoll)
 			}
 			continue
@@ -247,9 +252,11 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 	}
 }
 
-// claimAgentTask 领取下一个待执行任务，同时返回本次请求实际等待的时长，
+// claimAgentTask 领取下一个待执行任务，同时返回本次请求实际等待的时长与唤醒标记，
 // 供调用方判断服务端是否支持长轮询；没有任务时返回 nil。
-func claimAgentTask(ctx context.Context, client *http.Client, base, credential string, wait time.Duration) (*agentTask, time.Duration, error) {
+// woken 为 true 表示服务端因非任务事件（证书文件读取请求）唤醒后返回空结果，
+// 调用方应立即拉取文件请求并重新领取，不需要回退轮询间隔。
+func claimAgentTask(ctx context.Context, client *http.Client, base, credential string, wait time.Duration) (task *agentTask, woken bool, waited time.Duration, err error) {
 	endpoint := base + "/api/agent/tasks/next"
 	if wait > 0 {
 		endpoint += "?wait=" + strconv.Itoa(int(wait/time.Second))
@@ -257,11 +264,12 @@ func claimAgentTask(ctx context.Context, client *http.Client, base, credential s
 	started := time.Now()
 	var response struct {
 		Task *agentTask `json:"task"`
+		Wake bool       `json:"wake"`
 	}
 	if err := getAgentJSON(ctx, client, endpoint, credential, &response); err != nil {
-		return nil, time.Since(started), err
+		return nil, false, time.Since(started), err
 	}
-	return response.Task, time.Since(started), nil
+	return response.Task, response.Wake, time.Since(started), nil
 }
 
 // agentSleep 等待 d 或 ctx 取消；返回 false 表示已取消，调用方应退出循环。

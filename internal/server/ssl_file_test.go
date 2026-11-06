@@ -234,3 +234,64 @@ func countAgentSSLFileRequests(t *testing.T, router http.Handler, credential str
 	}
 	return len(body.Requests)
 }
+
+// TestSSLCertFileRequestWakesPendingClaim 回归：证书文件读取请求在领取长轮询挂起期间下发时，
+// 长轮询应立即返回 task:null 且 wake:true（Agent 据此拉取文件请求并回报），
+// 而不是挂起到超时，导致控制中心等待 20 秒后返回 504。
+func TestSSLCertFileRequestWakesPendingClaim(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	nodeID, credential := enrollSSLAgent(t, s, router)
+	certDir := "/home/agent/.acme.sh/wake.test_ecc"
+	cert := seedSSLCert(t, s, types.SSLCertificate{
+		NodeID: nodeID, Domain: "wake.test", Status: types.SSLCertActive, CertDir: certDir,
+		Files: []types.SSLCertFile{{Name: "fullchain.cer", Path: certDir + "/fullchain.cer", Size: 10}},
+	})
+
+	claimDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		claimDone <- agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next?wait=10", credential, "")
+	}()
+	registered := false
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		s.taskWake.mu.Lock()
+		registered = len(s.taskWake.waiters[nodeID]) == 1
+		s.taskWake.mu.Unlock()
+		if registered {
+			break
+		}
+	}
+	if !registered {
+		t.Fatal("claim long poll did not register a waiter")
+	}
+
+	viewDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		viewDone <- consoleRequest(t, router, http.MethodGet,
+			"/api/nodes/"+nodeID+"/ssl/certificates/"+cert.ID+"/file?name=fullchain.cer", "")
+	}()
+
+	var claim *httptest.ResponseRecorder
+	select {
+	case claim = <-claimDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("file request did not wake the pending claim")
+	}
+	if claim.Code != http.StatusOK || !strings.Contains(claim.Body.String(), `"wake":true`) {
+		t.Fatalf("woken claim status=%d body=%s", claim.Code, claim.Body)
+	}
+
+	request := awaitAgentSSLFileRequest(t, router, credential)
+	report := agentRequest(t, router, http.MethodPut, "/api/agent/ssl/files", credential,
+		`{"results":[{"id":"`+request.ID+`","found":true,"content":"-----BEGIN CERTIFICATE-----"}]}`)
+	if report.Code != http.StatusOK {
+		t.Fatalf("report status=%d body=%s", report.Code, report.Body)
+	}
+	select {
+	case view := <-viewDone:
+		if view.Code != http.StatusOK || view.Body.String() != "-----BEGIN CERTIFICATE-----" {
+			t.Fatalf("view status=%d body=%s", view.Code, view.Body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("view request did not return after agent report")
+	}
+}

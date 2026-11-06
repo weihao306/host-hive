@@ -87,7 +87,7 @@ DNS 提供商凭据：签发 DNS 自动验证时可直接提交凭据值（自�
 
 当前限制：acme.sh 安装需要节点能访问 GitHub 和 CA/ACME 服务，离线环境只能在部署前预先安装 acme.sh；手动 TXT 验证暂停期间管理员需自行在 DNS 服务商处完成记录添加。
 
-证书文件查看与下载：证书详情页可按需查看和下载节点上报的证书文件（`fullchain.cer`、`<域名>.cer`、`ca.cer` 和私钥 `<域名>.key`），内容按需从节点读取并直接返回浏览器（查看为 `text/plain`，下载为附件，单个文件上限 1 MiB）。本机节点同步读盘；Agent 节点通过内存中的读取请求通道完成（任务长轮询唤醒后 Agent 拉取并回报，等待上限 20 秒，超时返回 `504`），内容不在控制中心落库、不写任务日志；私钥文件同样仅凭管理员会话可查看与下载，请妥善保管。
+证书文件查看与下载：证书详情页可按需查看和下载节点上报的证书文件（`fullchain.cer`、`<域名>.cer`、`ca.cer` 和私钥 `<域名>.key`），内容按需从节点读取并直接返回浏览器（查看为 `text/plain`，下载为附件，单个文件上限 1 MiB）。本机节点同步读盘；Agent 节点通过内存中的读取请求通道完成（下发请求时唤醒该节点挂起的任务长轮询，Agent 拉取并回报，等待上限 20 秒，超时返回 `504`），内容不在控制中心落库、不写任务日志；私钥文件同样仅凭管理员会话可查看与下载，请妥善保管。
 
 ## 构建与 RPM 打包
 
@@ -199,7 +199,7 @@ make rpm SAVE_IMAGE=1
 | `DELETE` | `/api/agents/pending/:id` | 管理员会话拒绝待审批节点并撤销其凭证 |
 | `POST` | `/api/agent/enroll` | 以注册凭据注册；请求包含 `token` 与 `node`，响应仅一次返回节点凭证 |
 | `PUT` | `/api/agent/heartbeat` | 使用 `Authorization: Bearer <credential>` 提交节点 JSON（含最新 metrics）；节点 ID 必须与凭证绑定节点一致 |
-| `GET` | `/api/agent/tasks/next` | Agent 领取本节点下一个待执行任务，响应 `{"task":{...}}`，没有任务时为 `{"task":null}`。任务响应含 `dispatch` 和 `run_at`。即时任务优先且会唤醒挂起请求；后台任务不主动唤醒，待自然轮询领取；到期的定时任务可被领取，但目前没有创建入口或调度器。带 `?wait=<秒>` 时长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时（上限 55 秒，缺省和非法值按不等待处理），反向代理的读超时必须大于该等待时间（Nginx 默认 60 秒）；不带 `wait` 时保持一次性查询语义 |
+| `GET` | `/api/agent/tasks/next` | Agent 领取本节点下一个待执行任务，响应 `{"task":{...}}`，没有任务时为 `{"task":null}`。任务响应含 `dispatch` 和 `run_at`。即时任务优先且会唤醒挂起请求；后台任务不主动唤醒，待自然轮询领取；到期的定时任务可被领取，但目前没有创建入口或调度器。带 `?wait=<秒>` 时长轮询：没有可领取任务则挂起，直到即时任务入队、非任务唤醒（如证书文件读取请求下发）或等待超时（上限 55 秒，缺省和非法值按不等待处理）；因非任务唤醒返回空结果时携带 `"wake":true`，Agent 据此立即拉取证书文件读取请求并重新领取；反向代理的读超时必须大于该等待时间（Nginx 默认 60 秒）；不带 `wait` 时保持一次性查询语义 |
 | `GET` | `/api/agent/websites` | Agent 使用节点凭证获取本节点待探测连通性的网站目标，响应 `{"websites":[{"id","target_type","target"}]}` |
 | `PUT` | `/api/agent/websites/reachability` | Agent 上报在自己主机上的探测结果，请求 `{"results":[{"id":"site_x","status":"ok","latency_ms":3}]}`；只能写入凭证所属节点自己的网站，未知网站 ID 被忽略，单次超过 500 条返回 `413`，请求体格式错误返回 `400` |
 | `GET` | `/api/agent/ssl/certificates` | Agent 使用节点凭证获取本节点应上报的证书列表（`{"certificates":[{"id","domain"}]}`） |
@@ -239,7 +239,7 @@ Agent 同样支持 JSON5 配置文件：可提供 `server`、`token`、`name`。
 
 安装 `host-hive-agent` RPM 后，编辑 `/etc/host-hive/agent.json` 设置 `server`、`token` 和可选 `name`，然后执行 `systemctl enable --now host-hive-agent`。首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
 
-Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 并行运行两个循环：心跳、网站连通性探测和证书文件状态上报每 30 秒一轮，任务领取用长轮询（服务端最多挂起 25 秒后返回空结果，任务入队时立即被唤醒），因此任务延迟只取决于执行耗时；网络或采集失败时按指数退避重试，最长 30 秒，收到 SIGINT/SIGTERM 后两个循环一起退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
+Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 并行运行两个循环：心跳、网站连通性探测和证书文件状态上报每 30 秒一轮，任务领取用长轮询（服务端最多挂起 25 秒后返回空结果，任务入队或证书文件读取请求下发时立即被唤醒，后者以 `wake` 标记返回并触发文件请求拉取），因此任务延迟只取决于执行耗时；网络或采集失败时按指数退避重试，最长 30 秒，收到 SIGINT/SIGTERM 后两个循环一起退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
 
 ## 开发与测试
 

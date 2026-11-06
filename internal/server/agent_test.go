@@ -208,6 +208,64 @@ func TestAgentTaskClaimLongPoll(t *testing.T) {
 	}
 }
 
+// TestAgentTaskClaimReturnsOnNonTaskWake 验证非任务唤醒的长轮询语义：
+// 挂起的领取请求被唤醒（如证书文件读取请求下发）且重新查询后仍无任务时，
+// 立即返回 task:null 且 wake:true，而不是继续挂起到超时；登记簿不残留等待者。
+func TestAgentTaskClaimReturnsOnNonTaskWake(t *testing.T) {
+	s, router := newWebsiteTestRouter(t)
+	if err := s.store.CreateEnrollment(t.Context(), "website-enroll", "batch", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	nodeID, credential := enrollWebsiteAgent(t, router, true)
+
+	results := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		results <- agentRequest(t, router, http.MethodGet, "/api/agent/tasks/next?wait=10", credential, "")
+	}()
+	// 轮询等待者登记，确认请求已挂起后再发送非任务唤醒，覆盖唤醒路径。
+	registered := false
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		s.taskWake.mu.Lock()
+		registered = len(s.taskWake.waiters[nodeID]) == 1
+		s.taskWake.mu.Unlock()
+		if registered {
+			break
+		}
+	}
+	if !registered {
+		t.Fatal("long poll did not register a waiter")
+	}
+	started := time.Now()
+	s.wakeAgentTasks(nodeID)
+	var response *httptest.ResponseRecorder
+	select {
+	case response = <-results:
+	case <-time.After(3 * time.Second):
+		t.Fatal("claim did not return after a non-task wake")
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("claim returned %v after wake, want it to return immediately", elapsed)
+	}
+	if response.Code != http.StatusOK {
+		t.Fatalf("woken claim status=%d body=%s", response.Code, response.Body)
+	}
+	var claimed struct {
+		Task *struct {
+			ID string `json:"id"`
+		} `json:"task"`
+		Wake bool `json:"wake"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &claimed); err != nil {
+		t.Fatalf("decode woken claim body=%s: %v", response.Body, err)
+	}
+	if claimed.Task != nil || !claimed.Wake {
+		t.Fatalf("woken claim task=%#v wake=%v body=%s", claimed.Task, claimed.Wake, response.Body)
+	}
+	if len(s.taskWake.waiters) != 0 {
+		t.Fatalf("waiter registry leaked after woken poll: %#v", s.taskWake.waiters)
+	}
+}
+
 // TestNotifyAgentTaskOnlyWakesImmediate 验证按任务下发方式决定是否唤醒长轮询：
 // 即时任务入队后立即唤醒该节点的等待者；后台任务不唤醒，等 Agent 的轮询周期自然领取。
 func TestNotifyAgentTaskOnlyWakesImmediate(t *testing.T) {

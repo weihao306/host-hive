@@ -128,8 +128,11 @@ type taskAcceptedResponse struct {
 }
 
 // agentTaskResponse 是任务领取接口的响应；没有可领取任务时 task 为 null。
+// Wake 为 true 表示长轮询因非任务事件（如证书文件读取请求）被唤醒后返回空结果，
+// Agent 应立即拉取证书文件读取请求并重新领取，不必等待回退轮询间隔。
 type agentTaskResponse struct {
 	Task *storage.AgentTask `json:"task"`
+	Wake bool               `json:"wake,omitempty"`
 }
 
 // taskListStats 是节点全部任务的状态统计，不受分页和筛选条件影响。
