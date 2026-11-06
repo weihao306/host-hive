@@ -40,6 +40,15 @@
     "nginx.uninstall": "卸载 Nginx",
     "website.apply": "应用网站配置",
     "website.cache_purge": "清除网站缓存",
+    "acme.install": "安装 acme.sh",
+    "acme.upgrade": "升级 acme.sh",
+    "acme.renew_check": "acme.sh 续期检查",
+    "acme.settings": "应用 ACME 设置",
+    "ssl.issue": "签发证书",
+    "ssl.renew": "续期证书",
+    "ssl.revoke": "吊销证书",
+    "ssl.delete": "删除证书",
+    "ssl.deploy": "部署证书",
   };
   // 网站任务的 method 记录操作来源（"<操作>:<域名>"），用于展示中文任务名。
   const websiteOpLabels: Record<string, string> = {
@@ -48,6 +57,16 @@
     delete: "删除网站",
     config: "编辑配置文件",
     purge: "清除缓存",
+  };
+  // SSL 任务的 method 同样记录 "<操作>:<域名>"；acme.* 任务的域名占位为 acme.sh。
+  const sslOpLabels: Record<string, string> = {
+    issue: "签发证书",
+    reissue: "重新签发证书",
+    renew: "续期证书",
+    revoke: "吊销证书",
+    delete: "删除证书",
+    deploy: "部署证书",
+    undeploy: "取消部署证书",
   };
 
   const filters: Array<{ status: string; label: string }> = [
@@ -141,6 +160,14 @@
       const op = sep >= 0 ? task.method.slice(0, sep) : task.method;
       const domain = sep >= 0 ? task.method.slice(sep + 1) : "";
       const label = websiteOpLabels[op];
+      if (label) return domain ? `${label} ${domain}` : label;
+    }
+    // SSL 任务的 method 记录 "<操作>:<域名>"，域名部分拼接到中文任务名后。
+    if (task.type.startsWith("ssl.") && task.method) {
+      const sep = task.method.indexOf(":");
+      const op = sep >= 0 ? task.method.slice(0, sep) : task.method;
+      const domain = sep >= 0 ? task.method.slice(sep + 1) : "";
+      const label = sslOpLabels[op];
       if (label) return domain ? `${label} ${domain}` : label;
     }
     return typeLabels[task.type] || task.type;

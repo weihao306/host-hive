@@ -65,6 +65,7 @@ func LocalNode() (Node, error) {
 		Arch:           runtime.GOARCH,
 		Capabilities:   []string{"metrics"},
 		Nginx:          detectNginx(),
+		Acme:           AcmeManager{}.DetectAcme(),
 		Metrics: types.Metrics{
 			CPUCount:      runtime.NumCPU(),
 			CPUModel:      cpuModel,

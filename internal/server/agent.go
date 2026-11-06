@@ -28,6 +28,9 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	// Agent 在自己的主机上探测网站代理目标的连通性，读取目标列表并回报结果。
 	r.GET("/api/agent/websites", s.listAgentWebsites)
 	r.PUT("/api/agent/websites/reachability", s.reportAgentWebsiteReachability)
+	// Agent 在自己的主机上解析 SSL 证书文件，读取待解析列表并回报结果。
+	r.GET("/api/agent/ssl/certificates", s.listAgentSSLCertificates)
+	r.PUT("/api/agent/ssl/certificates", s.reportAgentSSLCertificates)
 }
 
 func bearer(c *gin.Context) string {
@@ -329,6 +332,10 @@ func (s *Server) updateAgentTask(c *gin.Context) {
 	if err := s.store.CompleteWebsiteApply(c.Request.Context(), nodeID, c.Param("taskID")); err != nil {
 		s.logger.Error("complete website apply task", "node_id", nodeID, "task_id", c.Param("taskID"), "error", err)
 	}
+	// ssl.*/acme.* 任务结束后回写证书与部署状态；失败不影响任务上报本身。
+	if err := s.store.CompleteSSLTask(c.Request.Context(), nodeID, c.Param("taskID")); err != nil {
+		s.logger.Error("complete ssl task", "node_id", nodeID, "task_id", c.Param("taskID"), "error", err)
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
@@ -374,6 +381,8 @@ func (s *Server) claimAgentTask(c *gin.Context) {
 		}
 		if task != nil {
 			wakes.unsubscribe(nodeID, wake)
+			// ssl.*/acme.* 载荷中的敏感值（DNS 凭据、EAB）不落库，领取时注入。
+			s.injectSSLTaskSecrets(ctx, nodeID, task)
 			c.JSON(http.StatusOK, gin.H{"task": task})
 			return
 		}

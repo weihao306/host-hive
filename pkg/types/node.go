@@ -15,7 +15,9 @@ type Node struct {
 	Capabilities   []string `json:"capabilities"`
 	Metrics        Metrics  `json:"metrics"`
 	Nginx          Nginx    `json:"nginx"`
-	LastSeenAt     string   `json:"last_seen_at,omitempty"`
+	// Acme 是节点上 acme.sh 环境的检测结果，SSL 证书功能依赖它。
+	Acme       AcmeStatus `json:"acme"`
+	LastSeenAt string     `json:"last_seen_at,omitempty"`
 }
 
 // Nginx describes Nginx availability on a node.

@@ -235,6 +235,11 @@ type Website struct {
 	// CustomConfig 是站点的自定义 Nginx 配置内容，原样写入该站点的配置文件；
 	// 为空表示由 Host Hive 按网站字段自动生成 server 块。
 	CustomConfig string `json:"custom_config,omitempty"`
+	// SSL 是站点部署的 HTTPS 证书配置；Enabled 为 true 时渲染 443 监听与证书指令。
+	SSL WebsiteSSL `json:"ssl"`
+	// ChallengeRoot 非空时在 server 块写入 ACME HTTP 挑战的静态 location
+	//（签发期间临时注入，不持久化到数据库）。
+	ChallengeRoot string `json:"challenge_root,omitempty"`
 	// EffectiveTargetType 与 EffectiveTarget 是站点实际生效的转发地址：使用自定义配置时为
 	// 从配置内容中解析出的第一个 proxy_pass，否则与 target_type/target 相同。两者只用于展示
 	// 与连通性探测，不持久化，由服务端在返回网站时填充。

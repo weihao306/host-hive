@@ -22,6 +22,8 @@ export interface Nginx {
   install_methods: string[];
 }
 
+import type { AcmeStatus } from "./ssl";
+
 export interface Node {
   id: string;
   name: string;
@@ -35,5 +37,7 @@ export interface Node {
   capabilities: string[];
   metrics: Metrics;
   nginx: Nginx;
+  // 节点上 acme.sh 环境的检测结果，SSL 证书功能依赖它。
+  acme: AcmeStatus;
   last_seen_at?: string;
 }

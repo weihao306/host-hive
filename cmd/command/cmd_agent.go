@@ -176,6 +176,9 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 				if probeErr := probeAgentWebsites(ctx, client, base, credential); probeErr != nil {
 					logger.Warn("website reachability probe failed", "error", probeErr)
 				}
+				if certErr := reportAgentSSLCertificates(ctx, client, base, credential); certErr != nil {
+					logger.Warn("ssl certificate report failed", "error", certErr)
+				}
 			}
 		}
 		if err == nil {
@@ -229,6 +232,12 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 		// 页面不必等到下一轮心跳才刷新结果。
 		if err := probeAgentWebsites(ctx, client, base, credential); err != nil {
 			logger.Warn("website reachability probe failed", "error", err)
+		}
+		// ssl.*/acme.* 任务可能签发、续期或删除了证书文件，立即重新解析并上报。
+		if isSSLCertTask(task.Type) {
+			if err := reportAgentSSLCertificates(ctx, client, base, credential); err != nil {
+				logger.Warn("ssl certificate report failed", "error", err)
+			}
 		}
 	}
 }

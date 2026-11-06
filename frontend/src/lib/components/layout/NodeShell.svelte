@@ -15,7 +15,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "tasks" | "terminal";
+    active: "overview" | "websites" | "ssl" | "tasks" | "terminal";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -27,7 +27,7 @@
   } = $props();
 
   interface NodeNavItem {
-    key: "overview" | "websites" | "tasks" | "terminal";
+    key: "overview" | "websites" | "ssl" | "tasks" | "terminal";
     label: string;
     href: string;
     icon: string;
@@ -45,6 +45,12 @@
       label: "网站",
       href: `/nodes/${encodeURIComponent(nodeId)}/websites`,
       icon: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/>',
+    },
+    {
+      key: "ssl",
+      label: "SSL 证书",
+      href: `/nodes/${encodeURIComponent(nodeId)}/ssl`,
+      icon: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
     },
     {
       key: "tasks",

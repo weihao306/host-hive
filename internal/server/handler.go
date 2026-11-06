@@ -31,6 +31,13 @@ type Server struct {
 	serviceNginx func(context.Context, string) error
 	localNode    func() (system.Node, error)
 	websites     system.WebsiteManager
+	// acme 是本机节点执行 acme.*/ssl.* 任务时使用的 acme.sh 管理器。
+	acme system.AcmeManager
+	// sslTaskRunner 执行本机节点的 ssl.*/acme.* 任务；测试中可替换，nil 时使用默认执行器。
+	sslTaskRunner func(ctx context.Context, task storage.AgentTask, log func(string)) error
+	// sslCancels 登记本机正在执行的 SSL 任务句柄，供取消操作中断执行。
+	sslCancelMu sync.Mutex
+	sslCancels  map[string]context.CancelFunc
 	// probeWebsites 探测网站代理目标的连通性，默认使用 system.ProbeWebsites；测试中可替换。
 	probeWebsites                 func(context.Context, []types.Website) []types.WebsiteReachabilityReport
 	allowInsecureAgentConnections bool
@@ -143,6 +150,7 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 	// 启动后先探测一次本机网站的上游连通性，页面首次加载即可看到结果；
 	// 之后跟随采样周期刷新，与 Agent 每轮上报的节奏保持一致。
 	s.refreshNodeWebsites(ctx, localNodeID)
+	s.refreshLocalSSLCertificates(ctx)
 
 	for {
 		select {
@@ -153,6 +161,7 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 				s.logger.Warn("local node sample failed", "error", err)
 			}
 			s.refreshNodeWebsites(ctx, localNodeID)
+			s.refreshLocalSSLCertificates(ctx)
 		}
 	}
 }
@@ -194,6 +203,8 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/websites", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/websites/:websiteID/edit", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/tasks", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/ssl", s.requirePageAuth(), page)
+	r.GET("/nodes/:id/ssl/:certID", s.requirePageAuth(), page)
 	r.GET("/nodes/:id/terminal", s.requirePageAuth(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
@@ -244,4 +255,27 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
 	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)
+	// SSL 证书管理：acme.sh 环境、证书签发/续期/吊销/删除、部署与 DNS 凭据。
+	r.GET("/ssl/dns-providers", s.ListDNSProviders)
+	r.GET("/nodes/:id/ssl", s.GetSSLOverview)
+	r.POST("/nodes/:id/ssl/preflight", s.SSLPreflight)
+	r.POST("/nodes/:id/ssl/certificates", s.IssueSSLCertificate)
+	r.GET("/nodes/:id/ssl/certificates/:certID", s.GetSSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/renew", s.RenewSSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/reissue", s.ReissueSSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/continue", s.ContinueSSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/revoke", s.RevokeSSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/cancel", s.CancelSSLCertificateTask)
+	r.POST("/nodes/:id/ssl/certificates/:certID/deploy", s.DeploySSLCertificate)
+	r.POST("/nodes/:id/ssl/certificates/:certID/undeploy", s.UndeploySSLCertificate)
+	r.DELETE("/nodes/:id/ssl/certificates/:certID", s.DeleteSSLCertificate)
+	r.POST("/nodes/:id/ssl/acme/install", s.InstallAcme)
+	r.POST("/nodes/:id/ssl/acme/upgrade", s.UpgradeAcme)
+	r.POST("/nodes/:id/ssl/acme/renew-check", s.RenewCheckAcme)
+	r.GET("/nodes/:id/ssl/settings", s.GetSSLSettings)
+	r.PUT("/nodes/:id/ssl/settings", s.SaveSSLSettings)
+	r.GET("/nodes/:id/ssl/credentials", s.ListDNSCredentials)
+	r.POST("/nodes/:id/ssl/credentials", s.CreateDNSCredential)
+	r.PUT("/nodes/:id/ssl/credentials/:credID", s.UpdateDNSCredential)
+	r.DELETE("/nodes/:id/ssl/credentials/:credID", s.DeleteDNSCredential)
 }

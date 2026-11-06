@@ -41,6 +41,13 @@ type Node struct {
 	NginxVersion        string      `gorm:"column:nginx_version;not null;default:''"`
 	NginxLogDir         string      `gorm:"column:nginx_log_dir;size:512;not null;default:''"`
 	NginxInstallMethods []string    `gorm:"column:nginx_install_methods;serializer:json;type:text;not null;default:'[]'"`
+	AcmeInstalled       bool        `gorm:"column:acme_installed;not null;default:false"`
+	AcmeVersion         string      `gorm:"column:acme_version;size:64;not null;default:''"`
+	AcmeHome            string      `gorm:"column:acme_home;size:512;not null;default:''"`
+	AcmeEmail           string      `gorm:"column:acme_email;size:255;not null;default:''"`
+	AcmeCA              string      `gorm:"column:acme_ca;size:32;not null;default:''"`
+	AcmeCAName          string      `gorm:"column:acme_ca_name;size:64;not null;default:''"`
+	AcmeCron            bool        `gorm:"column:acme_cron;not null;default:false"`
 	CreatedAt           Timestamp   `gorm:"type:text;not null"`
 	UpdatedAt           Timestamp   `gorm:"type:text;not null"`
 	LastSeenAt          *Timestamp  `gorm:"column:last_seen_at;type:text;index"`
@@ -84,6 +91,13 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		NginxVersion:        node.Nginx.Version,
 		NginxLogDir:         node.Nginx.LogDir,
 		NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods),
+		AcmeInstalled:       node.Acme.Installed,
+		AcmeVersion:         node.Acme.Version,
+		AcmeHome:            node.Acme.Home,
+		AcmeEmail:           node.Acme.Email,
+		AcmeCA:              node.Acme.CA,
+		AcmeCAName:          node.Acme.CAName,
+		AcmeCron:            node.Acme.Cron,
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
@@ -107,7 +121,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 			DoUpdates: clause.AssignmentColumns([]string{
 				"name", "hostname", "ip", "connection_type", "status",
 				"os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled",
-				"nginx_version", "nginx_log_dir", "nginx_install_methods", "nginx_running", "nginx_enabled", "updated_at",
+				"nginx_version", "nginx_log_dir", "nginx_install_methods", "nginx_running", "nginx_enabled",
+				"acme_installed", "acme_version", "acme_home", "acme_email", "acme_ca", "acme_ca_name", "acme_cron", "updated_at",
 			}),
 		}).Create(&record).Error
 		if err != nil {
@@ -207,6 +222,15 @@ func (n Node) toTypes() types.Node {
 			Version:        n.NginxVersion,
 			LogDir:         n.NginxLogDir,
 			InstallMethods: nonNilStrings(n.NginxInstallMethods),
+		},
+		Acme: types.AcmeStatus{
+			Installed: n.AcmeInstalled,
+			Version:   n.AcmeVersion,
+			Home:      n.AcmeHome,
+			Email:     n.AcmeEmail,
+			CA:        n.AcmeCA,
+			CAName:    n.AcmeCAName,
+			Cron:      n.AcmeCron,
 		},
 	}
 	if n.LastSeenAt != nil {
@@ -334,11 +358,13 @@ func (s *Store) CreateAgentTask(ctx context.Context, params AgentTaskParams) (Ag
 	if err != nil {
 		return AgentTask{}, err
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := requireAgentTaskTarget(tx, params.NodeID); err != nil {
-			return err
-		}
-		return tx.Create(&task).Error
+	err = retryOnBusy(func() error {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := requireAgentTaskTarget(tx, params.NodeID); err != nil {
+				return err
+			}
+			return tx.Create(&task).Error
+		})
 	})
 	if err != nil {
 		return AgentTask{}, err
@@ -582,22 +608,24 @@ func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, mes
 	if len(message) > 2048 {
 		message = message[:2048]
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var task AgentTask
-		if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNodeNotFound
+	return retryOnBusy(func() error {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var task AgentTask
+			if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrNodeNotFound
+				}
+				return err
 			}
-			return err
-		}
-		if task.Status == status && (status == "running" || status == "succeeded" || status == "failed") {
-			return nil
-		}
-		if task.Status != "running" || (status != "succeeded" && status != "failed") {
-			return ErrTaskConflict
-		}
-		now := time.Now().UTC()
-		return tx.Model(&task).Updates(map[string]any{"status": status, "error": message, "finished_at": now}).Error
+			if task.Status == status && (status == "running" || status == "succeeded" || status == "failed") {
+				return nil
+			}
+			if task.Status != "running" || (status != "succeeded" && status != "failed") {
+				return ErrTaskConflict
+			}
+			now := time.Now().UTC()
+			return tx.Model(&task).Updates(map[string]any{"status": status, "error": message, "finished_at": now}).Error
+		})
 	})
 }
 
@@ -631,25 +659,27 @@ func (s *Store) FailStaleAgentTask(ctx context.Context, nodeID, taskID string, s
 const maxAgentTaskLogBytes = 1 << 20
 
 func (s *Store) AppendAgentTaskLog(ctx context.Context, nodeID, taskID, chunk string) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var task AgentTask
-		if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNodeNotFound
+	return retryOnBusy(func() error {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var task AgentTask
+			if err := tx.Where("id = ? AND node_id = ?", taskID, nodeID).Take(&task).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrNodeNotFound
+				}
+				return err
 			}
-			return err
-		}
-		if task.Status != "running" {
-			return ErrTaskConflict
-		}
-		remaining := maxAgentTaskLogBytes - len(task.Log)
-		if remaining <= 0 {
-			return nil
-		}
-		if len(chunk) > remaining {
-			chunk = chunk[:remaining]
-		}
-		return tx.Model(&task).Update("log", gorm.Expr("log || ?", chunk)).Error
+			if task.Status != "running" {
+				return ErrTaskConflict
+			}
+			remaining := maxAgentTaskLogBytes - len(task.Log)
+			if remaining <= 0 {
+				return nil
+			}
+			if len(chunk) > remaining {
+				chunk = chunk[:remaining]
+			}
+			return tx.Model(&task).Update("log", gorm.Expr("log || ?", chunk)).Error
+		})
 	})
 }
 
@@ -864,9 +894,9 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxLogDir: node.Nginx.LogDir, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxLogDir: node.Nginx.LogDir, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), AcmeInstalled: node.Acme.Installed, AcmeVersion: node.Acme.Version, AcmeHome: node.Acme.Home, AcmeEmail: node.Acme.Email, AcmeCA: node.Acme.CA, AcmeCAName: node.Acme.CAName, AcmeCron: node.Acme.Cron, CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
 	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, CPUModel: node.Metrics.CPUModel, CPUMHz: node.Metrics.CPUMHz, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
-	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_log_dir", "nginx_install_methods", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_log_dir", "nginx_install_methods", "acme_installed", "acme_version", "acme_home", "acme_email", "acme_ca", "acme_ca_name", "acme_cron", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
 		return err
 	}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "cpu_model", "cpu_mhz", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error

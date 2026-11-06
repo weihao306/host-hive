@@ -136,6 +136,8 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 				{"id": "site_up", "target_type": "url", "target": "http://" + reachable},
 				{"id": "site_down", "target_type": "url", "target": "http://" + unreachable},
 			}})
+		case r.URL.Path == "/api/agent/ssl/certificates" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"certificates":[]}`))
 		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
 			if err := json.NewDecoder(r.Body).Decode(&reported); err != nil {
 				t.Error(err)
@@ -220,6 +222,8 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == "/api/agent/websites":
 			_, _ = w.Write([]byte(`{"websites":[]}`))
+		case r.URL.Path == "/api/agent/ssl/certificates" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"certificates":[]}`))
 		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
 			mu.Lock()
 			_ = json.NewDecoder(r.Body).Decode(&result)

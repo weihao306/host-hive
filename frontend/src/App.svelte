@@ -8,6 +8,8 @@
   import NodeDetail from "./pages/NodeDetail.svelte";
   import Websites from "./pages/Websites.svelte";
   import WebsiteEdit from "./pages/WebsiteEdit.svelte";
+  import SSLCertificates from "./pages/SSLCertificates.svelte";
+  import SSLCertDetail from "./pages/SSLCertDetail.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
   import NodeShell from "./lib/components/layout/NodeShell.svelte";
 
@@ -20,6 +22,8 @@
     | { name: "node"; nodeId: string }
     | { name: "websites"; nodeId: string }
     | { name: "website-edit"; nodeId: string; websiteId: string }
+    | { name: "ssl"; nodeId: string }
+    | { name: "ssl-detail"; nodeId: string; certId: string }
     | { name: "tasks"; nodeId: string }
     | { name: "terminal"; nodeId: string }
     | { name: "not-found" };
@@ -39,12 +43,23 @@
         websiteId: websiteEditMatch[2],
       };
     }
+    const sslDetailMatch = pathname.match(
+      /^\/nodes\/([^/]+)\/ssl\/([^/]+)\/?$/,
+    );
+    if (sslDetailMatch) {
+      return {
+        name: "ssl-detail",
+        nodeId: sslDetailMatch[1],
+        certId: sslDetailMatch[2],
+      };
+    }
     const nodeMatch = pathname.match(
-      /^\/nodes\/([^/]+)(\/websites|\/tasks|\/terminal)?\/?$/,
+      /^\/nodes\/([^/]+)(\/websites|\/ssl|\/tasks|\/terminal)?\/?$/,
     );
     if (nodeMatch) {
       const [, nodeId, sub] = nodeMatch;
       if (sub === "/websites") return { name: "websites", nodeId };
+      if (sub === "/ssl") return { name: "ssl", nodeId };
       if (sub === "/tasks") return { name: "tasks", nodeId };
       if (sub === "/terminal") return { name: "terminal", nodeId };
       return { name: "node", nodeId };
@@ -62,6 +77,8 @@
     node: "节点概览",
     websites: "网站",
     "website-edit": "编辑网站",
+    ssl: "SSL 证书",
+    "ssl-detail": "证书详情",
     tasks: "任务日志",
     terminal: "终端",
     "not-found": "页面不存在",
@@ -168,9 +185,13 @@
   <Websites nodeId={route.nodeId} />
 {:else if route.name === "website-edit"}
   <WebsiteEdit nodeId={route.nodeId} websiteId={route.websiteId} />
-  {:else if route.name === "tasks"}
+{:else if route.name === "ssl"}
+  <SSLCertificates nodeId={route.nodeId} />
+{:else if route.name === "ssl-detail"}
+  <SSLCertDetail nodeId={route.nodeId} certId={route.certId} />
+{:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
-  {:else if route.name === "terminal"}
+{:else if route.name === "terminal"}
   <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->
   {#await loadTerminalPage()}
     <NodeShell

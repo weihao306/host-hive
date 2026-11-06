@@ -37,9 +37,24 @@ var websiteRedirectPathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!&()*+,=:@/%
 // 一个精确匹配的 location 块；Apply 在渲染前统一校验字段。
 var websiteTemplate = template.Must(template.New("website").Parse(`{{.Prelude}}server {
     listen 80;
+    {{- if .SSLEnabled}}
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    ssl_certificate {{.SSLCert}};
+    ssl_certificate_key {{.SSLKey}};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    {{- end}}
     server_name {{.ServerNames}};
     {{- if .AccessLog}}
     access_log {{.AccessLog}};
+    {{- end}}
+    {{- if .ChallengeRoot}}
+
+    location ^~ /.well-known/acme-challenge/ {
+        default_type "text/plain";
+        root {{.ChallengeRoot}};
+    }
     {{- end}}
     {{- range .ServerDirectives}}
     {{.}}
@@ -843,6 +858,21 @@ func ValidateWebsite(website types.Website) error {
 			return errors.New("日志文件路径无效")
 		}
 	}
+	// 部署证书的站点：证书与私钥路径必须是绝对路径且不含路径穿越，文件是否存在由 nginx -t 校验。
+	if website.SSL.Enabled {
+		for _, path := range []string{website.SSL.CertPath, website.SSL.KeyPath} {
+			if !filepath.IsAbs(path) || len(path) > 1024 ||
+				!websiteLogPathPattern.MatchString(path) || strings.Contains(path, "..") {
+				return errors.New("证书文件路径无效")
+			}
+		}
+	}
+	// 签发期间临时注入的 ACME challenge 目录：同样是绝对路径约束。
+	if website.ChallengeRoot != "" {
+		if !filepath.IsAbs(website.ChallengeRoot) || strings.Contains(website.ChallengeRoot, "..") {
+			return errors.New("challenge 目录路径无效")
+		}
+	}
 	return nil
 }
 
@@ -1028,6 +1058,10 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		})
 	}
 	settings := renderWebsiteSettings(website)
+	ssl := website.SSL
+	if ssl.Enabled && (strings.TrimSpace(ssl.CertPath) == "" || strings.TrimSpace(ssl.KeyPath) == "") {
+		return nil, errors.New("启用 HTTPS 时必须提供证书与私钥路径")
+	}
 	data := struct {
 		Prelude            string
 		ServerNames        string
@@ -1035,6 +1069,10 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		ProxyPass          string
 		Rewrites           []types.WebsiteRewrite
 		AccessLog          string
+		SSLEnabled         bool
+		SSLCert            string
+		SSLKey             string
+		ChallengeRoot      string
 		ServerDirectives   []string
 		LocationDirectives []string
 		StaticPattern      string
@@ -1048,6 +1086,10 @@ func RenderWebsite(website types.Website) ([]byte, error) {
 		ProxyPass:          proxyPass,
 		Rewrites:           website.Rewrites,
 		AccessLog:          accessLog,
+		SSLEnabled:         ssl.Enabled,
+		SSLCert:            ssl.CertPath,
+		SSLKey:             ssl.KeyPath,
+		ChallengeRoot:      website.ChallengeRoot,
 		ServerDirectives:   settings.Server,
 		LocationDirectives: settings.Location,
 		StaticPattern:      settings.StaticPattern,

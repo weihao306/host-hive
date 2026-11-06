@@ -36,7 +36,9 @@ type Website struct {
 	Enabled    bool                  `gorm:"not null;default:false"`
 	// CustomConfig 是站点的自定义 Nginx 配置内容，为空表示按网站字段自动生成 server 块。
 	CustomConfig string `gorm:"column:custom_config;type:text;not null;default:''"`
-	State        string `gorm:"size:16;not null"`
+	// SSL 是站点部署的 HTTPS 证书配置，整体以 JSON 序列化保存；零值表示未部署证书。
+	SSL   types.WebsiteSSL `gorm:"serializer:json;type:text;not null;default:'{}'"`
+	State string `gorm:"size:16;not null"`
 	Error        string `gorm:"size:2000;not null"`
 	// 代理目标的最近一次连通性探测结果；与网站配置分开更新，配置变更时重置为 unknown。
 	ReachabilityStatus    string     `gorm:"column:reachability_status;size:16;not null;default:'unknown'"`
@@ -154,6 +156,7 @@ func (w Website) toType() types.Website {
 		Settings:   normalizeWebsiteSettings(w.Settings),
 		LogEnabled: w.LogEnabled, LogPath: w.LogPath,
 		CustomConfig: w.CustomConfig,
+		SSL:          w.SSL,
 		Enabled:      w.Enabled, State: w.State, Error: w.Error, UpdatedAt: updated, Reachability: reachability}
 }
 

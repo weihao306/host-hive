@@ -1,15 +1,16 @@
 # Host Hive
 
-Host Hive 是面向个人及小团队的服务器管理控制台。目前提供本机 Linux 主机概览、资源快照持久化、节点管理和 Nginx 反向代理网站配置。
+Host Hive 是面向个人及小团队的服务器管理控制台。目前提供本机 Linux 主机概览、资源快照持久化、节点管理、Nginx 反向代理网站配置和基于 acme.sh 的 SSL 证书管理。
 
 ## 当前功能
 
 - 本机总览：显示主机名、操作系统、架构、处理器型号与主频、逻辑 CPU 数、系统负载、运行时间、内存和根分区使用情况。
 - 节点管理：从本地数据库读取节点，列表在主机名旁显示节点的一个 IPv4 地址（首个启用的非回环网卡），支持按名称、主机名、IP 或 ID 搜索，以及按在线状态和本机筛选；Agent 可进入待审批列表，审批通过后才接收资源指标。可停用远程节点（立即拒绝后续上报）或删除节点及其快照；本机节点不可操作。
-- 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持创建和编辑 URL/UNIX Socket 反向代理、Rewrite、每站点访问日志、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；HTTPS、编译安装和 Docker 安装尚未支持。
+- 节点详情与网站页：详情页摘要展示节点 ID、主机名和 IPv4 地址；并展示 Nginx 状态；未安装时可在本机 RedHat 系 Linux 上通过 dnf/yum 安装。网站页支持创建和编辑 URL/UNIX Socket 反向代理、Rewrite、每站点访问日志、启用/停用和删除；本机节点同步应用配置，Agent 节点通过 `website.apply` 任务异步下发（站点先显示“生效中”，Agent 回报后转为已启用/异常）；编译安装和 Docker 安装尚未支持。
 - 网站编辑器含「基础配置」「域名管理」「URL 代理」「重定向」和「配置文件」分区：域名管理允许为主域名添加、删除和选择别名（支持通配符及显式端口），主域名仍是站点标识；URL 代理为站点维护多条路径级反向代理规则，每条规则在 server 块中生成一个 `location`；重定向为站点维护多条路径级重定向规则，每条启用的规则生成一个精确匹配的 `location`（`return 301/302`）；配置文件分区直接编辑该站点的 Nginx 配置原文（带行号和语法着色），保存前由节点执行 `nginx -t`，校验失败时显示 nginx 报出的出错行号且现有配置保持不变，也可一键恢复为按基础配置自动生成的 server 块。
 - 网站页展示代理目标连通性：本机节点由控制中心探测、Agent 节点由 Agent 在自己主机上探测后上报，网站列表在代理目标旁显示「可用 / 不可用 / 未检测」，并附连接时延与检测时间。探测只建立传输层连接（TCP 或 UNIX Socket），不发送应用层请求，因此结果只表示 `ip:port` 可连接，不代表上游服务本身正常。
 - 网站页 Nginx 状态栏支持服务操作：启动（同时设置开机自启）、停止（保留开机自启设置）、重启、重载配置，以及在 RedHat 系系统通过 dnf/yum 卸载；本机节点同步执行（仅回环请求），Agent 节点通过固定任务异步执行。
+- SSL 证书管理：基于 acme.sh 管理各节点的 ACME 环境（安装、升级、续期检查）和 ACME 账户设置（默认 CA、邮箱、EAB 凭据）；签发证书支持 HTTP 自动/webroot/standalone 和 DNS 自动/手动 TXT 验证，签发后可续期、重新签发、吊销和删除，并部署到网站（写入 443 server 配置、`nginx -t` 后 reload，取消部署恢复 HTTP-only）。DNS 提供商凭据值使用 AES-256-GCM 加密存储，仅在任务执行时解密注入。证书续期由 acme.sh 自身安装的 cron 定时任务完成，续期后通过 `--install-cert --reloadcmd "nginx -s reload"` 自动重新部署；Host Hive 不另做续期调度。
 - 外观：页面支持跟随系统、白天和黑夜主题。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - API 文档：内置 Swagger UI（`/swagger/index.html`），按标签列出全部管理与 Agent 接口的参数、请求体和响应结构，可在页面上直接试调；文档需要管理员会话，规范由源码注解生成并随仓库提交。
@@ -74,6 +75,18 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 代理目标连通性由后台探测填充，不产生任务日志：本机节点在控制中心启动时、每个 30 秒采样周期以及每次网站变更成功应用后立即探测；Agent 节点在每轮上报（约 30 秒）后以及每次任务执行结束后读取控制中心下发的目标列表（自定义配置站点下发的也是解析出的实际生效地址），在自己主机上探测并回报结果，探测时间统一由控制中心记录，避免 Agent 时钟偏差。单个目标探测超时 3 秒，同一节点最多 8 个并发探测；URL 目标未写端口时按 scheme 使用 80/443。连接被拒绝、超时或地址无法解析记为「不可用」并保留底层错误信息（最长 500 字符）；无权限访问 UNIX Socket 等无法判断的情况记为「未检测」；网站配置更新后旧结果作废并重置为「未检测」，等待下一轮探测。探测失败只记录日志，不影响指标采样、心跳与网站变更。
 
+## SSL 证书管理
+
+SSL 证书基于 acme.sh 签发和管理，支持本机节点和已接纳的 Agent 节点。每个节点有独立的 ACME 环境：acme.sh 安装（从 GitHub 在线安装，离线环境不支持）、升级、强制续期检查（`acme.sh --cron --force`）和 ACME 账户设置（默认 CA、账户邮箱、可选 ZeroSSL EAB 的 kid/hmac）。acme.sh 相关操作在 Agent 节点通过 `acme.install`/`acme.upgrade`/`acme.renew_check`/`acme.settings` 固定任务异步执行，本机节点在控制中心后台异步执行，任务日志沿用「操作 + acme.sh」命名。
+
+签发证书时选择验证方式：HTTP 自动（acme.sh 自动放置验证文件）、Webroot（在网站根目录放置验证文件）、Standalone（acme.sh 临时监听 80 口，要求该端口未被占用）、DNS 自动（需提供 DNS 提供商及其凭据，支持泛域名）和手动 TXT（两阶段：第一阶段签发任务解析并保存 CA 要求的 TXT 记录后暂停，管理员在 DNS 服务商处添加记录，再调用 continue 接口恢复签发）。签发成功后证书和密钥保留在 acme.sh 自身的 `<acme主目录>/<域名>` 目录中，控制中心只保存证书元数据（域名、SAN、颁发者、有效期、状态、验证方式）和部署关系，不保存证书文件内容；Agent 节点在每轮任务执行后向控制中心上报本地证书文件的实际有效期和指纹，用于校对记录。证书状态为 `issuing`、`active`、`failed`、`revoked`，剩余有效期（30 天内为即将到期、过期后为已过期）由 Agent 上报或记录的 `not_after` 派生。续期由 acme.sh 安装的 cron 定时任务自动完成：签发和部署均使用 `--install-cert` 复制证书到固定路径并注册 `nginx -s reload`，因此 cron 续期后 Nginx 自动加载新证书，控制中心不另做续期调度；需要立即续期时可在页面手动触发续期或重新签发。
+
+部署：签发成功的证书可部署到一个或多个网站。部署会为每个站点生成独立的 `host-hive-ssl-<域名>.conf`（443 监听、`ssl_certificate` 指向 `--install-cert` 的输出路径），经 `nginx -t` 校验后 reload，网站记录的 `ssl` 字段保存证书 ID；取消部署移除该文件并 reload，恢复为仅 HTTP。本机节点同步执行，Agent 节点通过携带完整部署快照的 `ssl.deploy` 任务异步执行。吊销通过 acme.sh 吊销证书并记录状态；删除移除 acme.sh 证书目录和本地的部署配置。运行中的签发/续期任务可以取消。
+
+DNS 提供商凭据：签发 DNS 自动验证时可直接提交凭据值（自动创建以域名命名的加密凭据），也可预先在凭据页创建。凭据值以 AES-256-GCM 加密存储，密钥保存在数据库同目录的 `<数据库文件>.secret` 文件中（权限 `0600`），API 永远不回显明文；凭据只在任务于本机执行或被 Agent 领取的瞬间解密注入到环境变量，任务载荷和日志中只出现凭据 ID。凭据列表支持重命名和删除，不支持查看或修改已保存的值（编辑时只能改名，需要改值须删除后重建）。
+
+当前限制：证书文件不支持下载；页面上的证书内容查看未提供；acme.sh 安装需要节点能访问 GitHub 和 CA/ACME 服务，离线环境只能在部署前预先安装 acme.sh；手动 TXT 验证暂停期间管理员需自行在 DNS 服务商处完成记录添加。
+
 ## 构建与 RPM 打包
 
 推荐使用容器化构建，以避免依赖本机 Go、CGO 和 RPM 工具链。构建镜像基于 Alpine，SQLite 和 Go 运行时静态链接到单个 Linux 二进制中；RPM 只依赖 systemd（操作系统基础组件），不需要额外安装 Go 或 SQLite。当前支持 x86_64 与 ARM64（RPM 架构名分别为 `x86_64` 和 `aarch64`），DEB 暂不支持。需要 Docker Buildx 或兼容的 nerdctl；跨架构构建需要对应的 QEMU/binfmt 支持，或原生架构 builder：
@@ -106,6 +119,8 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/websites` | Nginx 状态、网站列表和反向代理配置管理 |
 | `/nodes/:id/websites/:websiteID/edit` | 编辑网站，含「基础配置」「域名管理」（主域名固定，别名支持通配符和端口）「URL 代理」（路径级代理规则，保存后立即校验并应用）「重定向」（路径级 301/302 重定向规则，支持停用）和「配置文件」分区；当前分区同步到地址栏 `?tab=` |
 | `/nodes/:id/tasks` | 当前节点固定任务的执行记录与 Agent 输出日志；任务记录由服务端分页，支持搜索、状态筛选和跳页 |
+| `/nodes/:id/ssl` | SSL 证书管理：acme.sh 环境与 ACME 设置、证书列表（状态和剩余有效期）、签发新证书、DNS 凭据管理 |
+| `/nodes/:id/ssl/:certID` | 证书详情：域名/SAN、有效期、验证方式、部署关系；续期、重新签发、吊销、删除、部署/取消部署和取消运行中任务 |
 | `/nodes/:id/terminal` | Agent 节点终端；仅支持 Agent 提供的固定用户选择，并展示可搜索、筛选和分页的会话记录 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
@@ -150,6 +165,28 @@ make rpm SAVE_IMAGE=1
 | `PUT` | `/api/nodes/:id/websites/:websiteID` | 更新网站或启用/停用网站；`proxies`/`redirects` 省略表示保留现有路径级代理或重定向规则，空数组表示清空；Agent 节点同样返回 `202` 和 `task_id` |
 | `PUT` | `/api/nodes/:id/websites/:websiteID/config` | 保存站点自定义 Nginx 配置，请求 `{"content":"..."}`，空内容表示恢复自动生成。本机节点先执行 `nginx -t`，通过后 reload 并返回 `200` 与最新配置（含新的 `effective_target`）；校验失败返回 `422` 和 `{"error","line"}`，reload 等非校验失败返回 `500`，两种情况都保持原有配置和数据库记录；Agent 节点排队 `website.apply` 并返回 `202`、`task_id` 和 `effective_target`。内容超过 64 KiB 返回 `413`，请求体格式错误或内容包含 NUL 字节返回 `400`，节点未安装 Nginx 返回 `422` |
 | `DELETE` | `/api/nodes/:id/websites/:websiteID` | 删除网站并重新应用配置；Agent 节点在任务排队后返回 `204` |
+| `GET` | `/ssl/dns-providers` | DNS 提供商列表（来自 acme.sh 的 `dnsapi` 目录解析），含名称和描述 |
+| `GET` | `/api/nodes/:id/ssl` | 节点 SSL 概览：acme.sh 环境（安装状态、版本、账户邮箱、默认 CA）、证书列表和 DNS 凭据；节点不存在返回 `404` |
+| `POST` | `/api/nodes/:id/ssl/preflight` | 预检：验证域名可绑定到该节点的网站、DNS 提供商可用性等，返回问题列表，不创建任何记录 |
+| `POST` | `/api/nodes/:id/ssl/certificates` | 签发证书：请求含 `domain`、`key_type`、验证模式（`http_auto`/`webroot`/`standalone`/`dns_auto`/`dns_manual`）、SAN 域名、部署网站 ID 列表和可选 DNS 凭据 ID 或 `credential_values`（自动创建加密凭据）。本机节点后台异步执行返回 `201`；Agent 节点排队 `ssl.issue` 任务返回 `202`；`dns_manual` 首阶段返回 TXT 挑战记录 |
+| `GET` | `/api/nodes/:id/ssl/certificates/:certID` | 证书详情（元数据、状态、剩余有效期、部署网站列表）；证书或节点不存在返回 `404` |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/renew` | 触发续期（`ssl.renew` 任务）；仅 `active` 状态可续期 |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/reissue` | 重新签发（`ssl.issue` 任务，沿用原配置）；可重试 `failed`/`revoked` 证书 |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/continue` | 手动 TXT 验证第二阶段：管理员添加 DNS 记录后恢复签发（`ssl.issue` 任务 `ManualContinue`） |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/revoke` | 吊销证书（`ssl.revoke` 任务），成功后状态转为 `revoked` |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/cancel` | 取消运行中或排队中的签发/续期任务，状态按进度回退 |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/deploy` | 部署证书到请求中的网站列表（`ssl.deploy` 任务），生成 443 配置并 reload |
+| `POST` | `/api/nodes/:id/ssl/certificates/:certID/undeploy` | 取消部署（`ssl.deploy` 任务 `Undeploy`），移除 443 配置并 reload |
+| `DELETE` | `/api/nodes/:id/ssl/certificates/:certID` | 删除证书（`ssl.delete` 任务）：移除 acme.sh 证书目录、清理部署；`issuing` 状态不可删除 |
+| `POST` | `/api/nodes/:id/ssl/acme/install` | 安装 acme.sh（`acme.install` 任务）；需要节点可访问 GitHub |
+| `POST` | `/api/nodes/:id/ssl/acme/upgrade` | 升级 acme.sh（`acme.upgrade` 任务） |
+| `POST` | `/api/nodes/:id/ssl/acme/renew-check` | 强制执行一次续期检查（`acme.renew_check` 任务，`acme.sh --cron --force`） |
+| `GET` | `/api/nodes/:id/ssl/settings` | 获取 ACME 设置（默认 CA、邮箱；EAB hmac 不回显） |
+| `PUT` | `/api/nodes/:id/ssl/settings` | 保存 ACME 设置（`acme.settings` 任务；含 EAB kid/hmac 时注册账户） |
+| `GET` | `/api/nodes/:id/ssl/credentials` | DNS 凭据列表（只含提供商、名称和 ID，不含明文值） |
+| `POST` | `/api/nodes/:id/ssl/credentials` | 创建 DNS 凭据：请求含 `provider`、`name`、`values`（加密存储） |
+| `PUT` | `/api/nodes/:id/ssl/credentials/:credID` | 重命名凭据（只接受 `name`，不支持修改值） |
+| `DELETE` | `/api/nodes/:id/ssl/credentials/:credID` | 删除凭据（被引用时返回 `409`） |
 | `POST` | `/api/agents/enrollment` | 管理员会话创建注册凭据，请求 `{"mode":"single","ttl_seconds":3600}`；`single` 仅注册一次，`batch` 可重复注册，token 只在创建响应明文返回 |
 | `GET` | `/api/agents/enrollment` | 管理员会话查看凭据元数据（不返回 token 明文） |
 | `DELETE` | `/api/agents/enrollment/:id` | 管理员会话撤销尚有效的注册凭据 |
@@ -162,6 +199,8 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/agent/tasks/next` | Agent 领取本节点下一个待执行任务，响应 `{"task":{...}}`，没有任务时为 `{"task":null}`。任务响应含 `dispatch` 和 `run_at`。即时任务优先且会唤醒挂起请求；后台任务不主动唤醒，待自然轮询领取；到期的定时任务可被领取，但目前没有创建入口或调度器。带 `?wait=<秒>` 时长轮询：没有可领取任务则挂起，直到即时任务入队或等待超时（上限 55 秒，缺省和非法值按不等待处理），反向代理的读超时必须大于该等待时间（Nginx 默认 60 秒）；不带 `wait` 时保持一次性查询语义 |
 | `GET` | `/api/agent/websites` | Agent 使用节点凭证获取本节点待探测连通性的网站目标，响应 `{"websites":[{"id","target_type","target"}]}` |
 | `PUT` | `/api/agent/websites/reachability` | Agent 上报在自己主机上的探测结果，请求 `{"results":[{"id":"site_x","status":"ok","latency_ms":3}]}`；只能写入凭证所属节点自己的网站，未知网站 ID 被忽略，单次超过 500 条返回 `413`，请求体格式错误返回 `400` |
+| `GET` | `/api/agent/ssl/certificates` | Agent 使用节点凭证获取本节点应上报的证书列表（`{"certificates":[{"id","domain"}]}`） |
+| `PUT` | `/api/agent/ssl/certificates` | Agent 上报本地证书文件的实际状态（`not_after`、指纹、状态），用于校对控制中心的记录；只能写入凭证所属节点自己的证书 |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取已连接 Agent 声明的固定用户列表 |
 | `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |
@@ -195,7 +234,7 @@ Agent 同样支持 JSON5 配置文件：可提供 `server`、`token`、`name`。
 
 安装 `host-hive-agent` RPM 后，编辑 `/etc/host-hive/agent.json` 设置 `server`、`token` 和可选 `name`，然后执行 `systemctl enable --now host-hive-agent`。首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
 
-Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 并行运行两个循环：心跳与网站连通性探测每 30 秒一轮，任务领取用长轮询（服务端最多挂起 25 秒后返回空结果，任务入队时立即被唤醒），因此任务延迟只取决于执行耗时；网络或采集失败时按指数退避重试，最长 30 秒，收到 SIGINT/SIGTERM 后两个循环一起退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
+Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 并行运行两个循环：心跳、网站连通性探测和证书文件状态上报每 30 秒一轮，任务领取用长轮询（服务端最多挂起 25 秒后返回空结果，任务入队时立即被唤醒），因此任务延迟只取决于执行耗时；网络或采集失败时按指数退避重试，最长 30 秒，收到 SIGINT/SIGTERM 后两个循环一起退出。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
 
 ## 开发与测试
 

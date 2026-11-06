@@ -134,6 +134,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/agent/ssl/certificates": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点需要解析证书文件的记录（签发中与已生效的证书）；\nAgent 在心跳后和每次任务结束后解析证书文件并回报状态。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 读取待解析证书",
+                "responses": {
+                    "200": {
+                        "description": "待解析证书引用列表",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSLCertListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 解析本机证书文件（fullchain.cer 等）后批量上报解析结果；\n控制中心据此刷新证书的有效期、序列号与文件信息，签发中的证书在文件\n出现后转为已生效。单次最多 500 条。只能上报凭据所属节点的证书。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报证书状态",
+                "parameters": [
+                    {
+                        "description": "证书解析结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSLCertReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的证书状态列表，或超出数量限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存证书状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/tasks/next": {
             "get": {
                 "security": [
@@ -1780,6 +1866,1158 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/ssl": {
+            "get": {
+                "description": "返回节点的 acme.sh 环境状态、全部证书记录和状态统计。证书的有效期与\n文件信息由节点解析证书文件后上报（每 30 秒），expires_in_days 由服务端计算。\ntask_id 是证书最近一个 ssl.* 任务，供页面轮询与取消。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "获取节点 SSL 证书总览",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLOverview"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取证书数据",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/acme/install": {
+            "post": {
+                "description": "排队 acme.install 任务：通过 curl https://get.acme.sh 在线安装，注册账户\n异步执行，Agent 节点由 Agent 领取执行，进度与输出在「任务日志」查看。\n目前只支持在线安装，离线安装（上传 tar.gz）尚未实现。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "安装 acme.sh",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "安装参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLAcmeInstallInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "邮箱或 CA 参数非法，或选择了未支持的离线安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "acme.sh 已安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/acme/renew-check": {
+            "post": {
+                "description": "排队 acme.renew_check 任务（acme.sh --cron）：检查全部证书的到期时间，\n对满足续期条件的证书执行续期。与每天 00:32 的 cron 执行内容相同。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "立即续期检查",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "acme.sh 未安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/acme/upgrade": {
+            "post": {
+                "description": "排队 acme.upgrade 任务（acme.sh --upgrade），输出在「任务日志」查看。\n需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "升级 acme.sh",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "acme.sh 未安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates": {
+            "post": {
+                "description": "校验签发参数后创建证书记录（状态 issuing）并排队 ssl.issue 任务：\n本机节点由控制中心异步执行，Agent 节点由 Agent 领取执行，均返回 202 与 task_id。\nhttp-auto 需要 website_id 指定写入 challenge location 的站点；webroot 需要绝对路径；\ndns 自动验证需要 credential_id 或 credential_values 提供服务商 API 凭据；\n泛域名只能使用 DNS 验证。凭据明文不写入任务载荷，由控制中心在领取/执行时注入。\n节点未安装 acme.sh、同域名证书已存在或参数非法时返回相应错误。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "申请 SSL 证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "签发参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLIssueInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理，task_id 为 ssl.issue 任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslIssueResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "参数校验失败，error 说明原因",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或引用的网站、凭据不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "该节点已存在同名证书记录，或 acme.sh 未安装",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "HTTP 验证要求 Nginx 正在运行",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}": {
+            "get": {
+                "description": "返回一张证书的完整信息：状态、有效期、序列号、指纹、签发参数、\n部署的网站列表、DNS 手动验证的 TXT 记录和最近任务 ID。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "获取证书详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID，形如 cert_ 前缀",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLCertificate"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "删除证书记录并排队 ssl.delete 任务清理节点上的 acme.sh 证书记录与证书目录；\n已部署网站的 SSL 配置同时被清除并排队配置应用。删除只清理记录与文件，\n不向 CA 吊销。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "删除证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "记录已删除，清理任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书正在签发中，请先取消任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/cancel": {
+            "post": {
+                "description": "取消证书最近一个 ssl.* 任务：仍在排队时直接标记为已取消；本机节点正在执行的\n任务会被中断。签发任务取消后证书记录转为 failed。Agent 节点已领取执行的任务\n无法取消，返回 409。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "取消证书任务",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已取消",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、证书或任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "任务已在执行中或已结束，无法取消",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/continue": {
+            "post": {
+                "description": "DNS 手动验证的第二阶段：排队 ssl.issue 任务（manual_continue），\nacme.sh 校验已添加的 TXT 记录并完成签发。只适用于签发中且为手动 DNS\n验证的证书。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "继续手动 DNS 签发",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书不是手动 DNS 验证的签发中状态",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/deploy": {
+            "post": {
+                "description": "把证书部署到指定网站：server 块追加 443 监听与 ssl_certificate 指令，\n本机节点先 nginx -t 再 reload，Agent 节点排队 ssl.deploy 任务，均返回 202。\n网站必须与证书域名匹配且未使用自定义配置文件；证书必须已签发成功。\n部署后请确认防火墙已放行 443 端口。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "部署证书到网站",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "要部署的网站 ID 列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDeployInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "网站与证书域名不匹配，或使用自定义配置文件",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、证书或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书尚未签发成功",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/reissue": {
+            "post": {
+                "description": "复用证书记录保存的签发参数重新排队 ssl.issue 任务，记录回到 issuing 状态。\n重复签发受 CA 速率限制（Let's Encrypt 同域名重复证书每周 5 张）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "重新签发证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书正在签发中",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/renew": {
+            "post": {
+                "description": "排队 ssl.renew 任务（acme.sh --renew --force），续期成功后 acme.sh 按登记的\n部署路径更新证书文件并执行 nginx reload。DNS 手动验证的证书需要 TXT 记录仍然有效。\n已吊销的证书不能续期。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "立即续期证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书已吊销，或存在未完成的证书任务",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/revoke": {
+            "post": {
+                "description": "排队 ssl.revoke 任务向 CA 吊销证书；吊销不可撤销，成功后证书状态转为\nrevoked，已部署的网站配置不会被自动修改。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "吊销证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或证书不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "证书已吊销或尚未签发成功",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/certificates/{certID}/undeploy": {
+            "post": {
+                "description": "清除指定网站的 SSL 配置并重新应用 Nginx 配置（移除 443 监听与证书指令），\n本机节点同步校验后 reload，Agent 节点排队 ssl.deploy（undeploy）任务。\n需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "取消部署证书",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "证书 ID",
+                        "name": "certID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "要取消部署的网站 ID 列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDeployInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "任务已受理",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslTaskResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、证书或网站不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/credentials": {
+            "get": {
+                "description": "返回节点的 DNS API 凭据列表；明文不回传，敏感字段只显示掩码，\n并附带引用该凭据的证书与设置数量。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "获取 DNS 凭据列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.SSLDNSCredential"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "校验服务商与必填字段后加密保存凭据；明文只在签发任务执行时解密注入，\n任务载荷与数据库不保存明文。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "创建 DNS 凭据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "服务商、名称与字段值",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDNSCredentialInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建成功，字段值已掩码",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDNSCredential"
+                        }
+                    },
+                    "400": {
+                        "description": "服务商不支持或必填字段缺失",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/credentials/{credID}": {
+            "put": {
+                "description": "更新凭据名称与字段值；entries 为 null 表示保留已保存的明文值，\n提供 entries 时整体替换。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "更新 DNS 凭据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "凭据 ID，形如 cred_ 前缀",
+                        "name": "credID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "名称与字段值",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDNSCredentialInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "更新成功，字段值已掩码",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLDNSCredential"
+                        }
+                    },
+                    "400": {
+                        "description": "必填字段缺失",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或凭据不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "删除凭据；仍被证书或 ACME 设置引用时返回 409，需要先处理使用中的证书。\n删除凭据不影响已签发的证书。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "删除 DNS 凭据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "凭据 ID",
+                        "name": "credID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "已删除"
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或凭据不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "凭据仍被证书或设置引用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/preflight": {
+            "post": {
+                "description": "按验证方式检查签发条件：域名格式、acme.sh 环境、DNS 解析（A 记录）、\nNginx 运行状态与匹配站点等。DNS 解析失败只产生 warn（离线环境不阻断），\n其余硬性条件失败时 passed 为 false。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "签发预检",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "预检参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLPreflightInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLPreflightResult"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssl/settings": {
+            "get": {
+                "description": "返回节点独立保存的 ACME 环境设置：账户邮箱、默认 CA 与密钥类型、\n默认验证方式、自动续期与 DNS 凭据引用。EAB HMAC 不回传，只返回 has_eab。\n没有保存过时返回默认值。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "获取 ACME 设置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLSetting"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "保存节点独立的一份 ACME 环境设置；EAB HMAC 留空表示沿用已保存的值。\nacme.sh 已安装时同时排队 acme.settings 任务，在节点上注册账户并设置默认 CA，\n响应携带 task_id。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "保存 ACME 设置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "设置内容",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.SSLSettingInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已保存；acme.sh 已安装时携带 task_id",
+                        "schema": {
+                            "$ref": "#/definitions/server.sslSettingsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "邮箱、CA、密钥类型或续期阈值非法",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或引用的 DNS 凭据不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/status": {
             "put": {
                 "description": "停用远程节点后拒绝其后续 Agent 上报，并结束该节点的全部终端会话；重新启用后恢复接收。\n本机节点不受该接口影响。需要管理员会话。",
@@ -2735,6 +3973,35 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/ssl/dns-providers": {
+            "get": {
+                "description": "返回内置的 acme.sh DNS 插件目录及每个服务商需要的凭据字段；\n插件是否可用取决于节点上 acme.sh 的版本。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSL 证书"
+                ],
+                "summary": "获取 DNS 服务商列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.DNSProvider"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/healthz": {
             "get": {
                 "description": "返回服务是否可处理请求。该接口不要求认证，也不访问数据库，可在反向代理中用作探活地址。",
@@ -2757,6 +4024,28 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "server.agentSSLCertListResponse": {
+            "type": "object",
+            "properties": {
+                "certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSLCertRef"
+                    }
+                }
+            }
+        },
+        "server.agentSSLCertReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSLCertStatus"
+                    }
+                }
+            }
+        },
         "server.agentTaskLogRequest": {
             "type": "object",
             "properties": {
@@ -3033,6 +4322,39 @@ const docTemplate = `{
                 }
             }
         },
+        "server.sslIssueResponse": {
+            "type": "object",
+            "properties": {
+                "certificate": {
+                    "$ref": "#/definitions/types.SSLCertificate"
+                },
+                "task_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.sslSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "setting": {
+                    "$ref": "#/definitions/types.SSLSetting"
+                },
+                "task_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "server.sslTaskResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string"
+                },
+                "task_id": {
+                    "type": "string"
+                }
+            }
+        },
         "server.taskAcceptedResponse": {
             "type": "object",
             "properties": {
@@ -3285,6 +4607,14 @@ const docTemplate = `{
         "storage.PendingNodeInfo": {
             "type": "object",
             "properties": {
+                "acme": {
+                    "description": "Acme 是节点上 acme.sh 环境的检测结果，SSL 证书功能依赖它。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.AcmeStatus"
+                        }
+                    ]
+                },
                 "arch": {
                     "type": "string"
                 },
@@ -3373,6 +4703,138 @@ const docTemplate = `{
                 }
             }
         },
+        "types.AcmeStatus": {
+            "type": "object",
+            "properties": {
+                "ca": {
+                    "description": "CA 是当前默认 CA 标识（letsencrypt/zerossl），CAName 为展示名。",
+                    "type": "string"
+                },
+                "ca_name": {
+                    "type": "string"
+                },
+                "cron": {
+                    "description": "Cron 表示检测到 acme.sh --cron 的续期计划任务。",
+                    "type": "boolean"
+                },
+                "email": {
+                    "description": "Email 是 account.conf 中注册的账户邮箱。",
+                    "type": "string"
+                },
+                "home": {
+                    "description": "Home 是 acme.sh 的安装目录（证书目录的父目录），如 /root/.acme.sh。",
+                    "type": "string"
+                },
+                "installed": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentSSLCertRef": {
+            "type": "object",
+            "properties": {
+                "cert_dir": {
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "ecc": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentSSLCertStatus": {
+            "type": "object",
+            "properties": {
+                "alt_domains": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cert_dir": {
+                    "type": "string"
+                },
+                "challenge_records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLChallengeRecord"
+                    }
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLCertFile"
+                    }
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "found": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "key_type": {
+                    "type": "string"
+                },
+                "not_after": {
+                    "type": "string"
+                },
+                "not_before": {
+                    "type": "string"
+                },
+                "public_key_algo": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.DNSProvider": {
+            "type": "object",
+            "properties": {
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DNSProviderField"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.DNSProviderField": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "Secret 为 true 时页面用密码框展示，列表只显示掩码。",
+                    "type": "boolean"
+                }
+            }
+        },
         "types.Metrics": {
             "type": "object",
             "properties": {
@@ -3438,6 +4900,14 @@ const docTemplate = `{
         "types.Node": {
             "type": "object",
             "properties": {
+                "acme": {
+                    "description": "Acme 是节点上 acme.sh 环境的检测结果，SSL 证书功能依赖它。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.AcmeStatus"
+                        }
+                    ]
+                },
                 "arch": {
                     "type": "string"
                 },
@@ -3482,6 +4952,522 @@ const docTemplate = `{
                 }
             }
         },
+        "types.SSLAcmeInstallInput": {
+            "type": "object",
+            "properties": {
+                "ca": {
+                    "type": "string"
+                },
+                "eab_hmac": {
+                    "type": "string"
+                },
+                "eab_kid": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "install_path": {
+                    "description": "InstallPath 目前只支持 online（curl get.acme.sh）。",
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLCertFile": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.SSLCertificate": {
+            "type": "object",
+            "properties": {
+                "alt_domains": {
+                    "description": "AltDomains 是同一张证书中的附加域名（SAN，不含主域名）。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auto_renew": {
+                    "type": "boolean"
+                },
+                "ca": {
+                    "type": "string"
+                },
+                "cert_dir": {
+                    "description": "CertDir 是证书文件在节点上的目录（\u003cacme home\u003e/\u003c域名\u003e[_ecc]）。",
+                    "type": "string"
+                },
+                "challenge_alias": {
+                    "type": "string"
+                },
+                "challenge_records": {
+                    "description": "ChallengeRecords 是 DNS 手动验证待添加的 TXT 记录，签发完成后清空。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLChallengeRecord"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "deploy_website_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "deployments": {
+                    "description": "Deployments 是已部署的网站；DeployWebsiteIDs 是签发成功后要自动部署的网站。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLDeployment"
+                    }
+                },
+                "dns_credential_id": {
+                    "type": "string"
+                },
+                "dns_mode": {
+                    "type": "string"
+                },
+                "dns_provider": {
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expires_in_days": {
+                    "description": "ExpiresInDays 是距到期的天数（向下取整），未知时为 0；由服务端在返回时计算。",
+                    "type": "integer"
+                },
+                "files": {
+                    "description": "Files 是证书目录内主要文件的路径与大小，由节点上报。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLCertFile"
+                    }
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issued_at": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "description": "以下字段由节点解析证书文件得到，签发前为空。",
+                    "type": "string"
+                },
+                "key_type": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "not_after": {
+                    "type": "string"
+                },
+                "not_before": {
+                    "type": "string"
+                },
+                "public_key_algo": {
+                    "type": "string"
+                },
+                "renew_days": {
+                    "type": "integer"
+                },
+                "serial": {
+                    "type": "string"
+                },
+                "standalone_port": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "task_id": {
+                    "description": "TaskID 是证书最近一个未结束（或最新）的 ssl.* 任务，供页面取消与轮询。",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "validation_mode": {
+                    "description": "签发参数，重新签发时沿用。",
+                    "type": "string"
+                },
+                "webroot": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLChallengeRecord": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLDNSCredential": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "entries": {
+                    "description": "Entries 只包含字段与掩码值，明文不回传。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLDNSCredentialEntry"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "provider_id": {
+                    "type": "string"
+                },
+                "provider_name": {
+                    "description": "ProviderName 是服务商展示名，由服务端填充。",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "used_by": {
+                    "description": "UsedBy 是引用该凭据的证书数量，删除前提示。",
+                    "type": "integer"
+                }
+            }
+        },
+        "types.SSLDNSCredentialEntry": {
+            "type": "object",
+            "properties": {
+                "field_id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLDNSCredentialInput": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLDNSCredentialEntry"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "provider_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLDeployInput": {
+            "type": "object",
+            "properties": {
+                "website_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.SSLDeployment": {
+            "type": "object",
+            "properties": {
+                "deployed_at": {
+                    "description": "DeployedAt 是部署生效时间（RFC3339）。",
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "target": {
+                    "description": "Target 是站点的代理目标，仅用于展示。",
+                    "type": "string"
+                },
+                "website_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLIssueInput": {
+            "type": "object",
+            "properties": {
+                "alt_domains": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auto_renew": {
+                    "type": "boolean"
+                },
+                "ca": {
+                    "type": "string"
+                },
+                "challenge_alias": {
+                    "type": "string"
+                },
+                "credential_id": {
+                    "type": "string"
+                },
+                "credential_values": {
+                    "description": "CredentialValues 允许签发时直接输入凭据（不保存）；提供时优先于 CredentialID。",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "deploy_website_ids": {
+                    "description": "DeployWebsiteIDs 是签发成功后自动部署的网站。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "dns_mode": {
+                    "type": "string"
+                },
+                "dns_provider": {
+                    "description": "DNSProvider 与 CredentialID 用于 DNS 自动验证；DNSMode 为 auto/manual。",
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "key_type": {
+                    "type": "string"
+                },
+                "reissue": {
+                    "description": "Reissue 为 true 时复用已保存的签发参数重新签发同一张证书。",
+                    "type": "boolean"
+                },
+                "renew_days": {
+                    "type": "integer"
+                },
+                "validation_mode": {
+                    "description": "ValidationMode 为 http-auto/webroot/standalone/dns。",
+                    "type": "string"
+                },
+                "webroot": {
+                    "type": "string"
+                },
+                "website_id": {
+                    "description": "WebsiteID 是 http-auto 模式写入 challenge location 的站点。",
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLOverview": {
+            "type": "object",
+            "properties": {
+                "acme": {
+                    "$ref": "#/definitions/types.AcmeStatus"
+                },
+                "certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLCertificate"
+                    }
+                },
+                "stats": {
+                    "$ref": "#/definitions/types.SSLStats"
+                }
+            }
+        },
+        "types.SSLPreflightCheck": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLPreflightInput": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "validation_mode": {
+                    "type": "string"
+                },
+                "website_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLPreflightResult": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSLPreflightCheck"
+                    }
+                },
+                "passed": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.SSLSetting": {
+            "type": "object",
+            "properties": {
+                "auto_renew": {
+                    "type": "boolean"
+                },
+                "default_ca": {
+                    "description": "DefaultCA 与 DefaultKeyType 是新证书的默认 CA 和密钥类型。",
+                    "type": "string"
+                },
+                "default_http_mode": {
+                    "type": "string"
+                },
+                "default_key_type": {
+                    "type": "string"
+                },
+                "default_validation": {
+                    "description": "签发表单的默认验证方式：HTTP 验证（auto/webroot/standalone）或 DNS 验证。",
+                    "type": "string"
+                },
+                "dns_credential_id": {
+                    "type": "string"
+                },
+                "dns_provider_id": {
+                    "type": "string"
+                },
+                "eab_kid": {
+                    "description": "EABKid 与 EABHmac 仅 ZeroSSL 需要，在其控制台生成。",
+                    "type": "string"
+                },
+                "email": {
+                    "description": "Email 是注册 ACME 账户并接收到期通知的邮箱。",
+                    "type": "string"
+                },
+                "has_eab": {
+                    "description": "HasEAB 只在响应中出现，表示已保存 EAB 凭据。",
+                    "type": "boolean"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "renew_days": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSLSettingInput": {
+            "type": "object",
+            "properties": {
+                "auto_renew": {
+                    "type": "boolean"
+                },
+                "default_ca": {
+                    "type": "string"
+                },
+                "default_http_mode": {
+                    "type": "string"
+                },
+                "default_key_type": {
+                    "type": "string"
+                },
+                "default_validation": {
+                    "type": "string"
+                },
+                "dns_credential_id": {
+                    "type": "string"
+                },
+                "dns_provider_id": {
+                    "type": "string"
+                },
+                "eab_hmac": {
+                    "type": "string"
+                },
+                "eab_kid": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "renew_days": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.SSLStats": {
+            "type": "object",
+            "properties": {
+                "expired": {
+                    "type": "integer"
+                },
+                "expiring": {
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "issuing": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "valid": {
+                    "type": "integer"
+                }
+            }
+        },
         "types.Website": {
             "type": "object",
             "properties": {
@@ -3490,6 +5476,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "challenge_root": {
+                    "description": "ChallengeRoot 非空时在 server 块写入 ACME HTTP 挑战的静态 location\n（签发期间临时注入，不持久化到数据库）。",
+                    "type": "string"
                 },
                 "custom_config": {
                     "description": "CustomConfig 是站点的自定义 Nginx 配置内容，原样写入该站点的配置文件；\n为空表示由 Host Hive 按网站字段自动生成 server 块。",
@@ -3563,6 +5553,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.WebsiteSettings"
+                        }
+                    ]
+                },
+                "ssl": {
+                    "description": "SSL 是站点部署的 HTTPS 证书配置；Enabled 为 true 时渲染 443 监听与证书指令。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.WebsiteSSL"
                         }
                     ]
                 },
@@ -3922,6 +5920,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WebsiteSSL": {
+            "type": "object",
+            "properties": {
+                "cert_id": {
+                    "type": "string"
+                },
+                "cert_path": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "key_path": {
                     "type": "string"
                 }
             }

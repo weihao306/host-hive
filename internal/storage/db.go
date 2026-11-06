@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +19,9 @@ import (
 // 调用方无需关心 SQL 方言或迁移细节。
 type Store struct {
 	db *gorm.DB
+	// secretKey 用于加密 DNS API 凭据等敏感字段：文件数据库时持久化在
+	// <数据库路径>.secret（0600），内存数据库时只在进程内随机生成。
+	secretKey []byte
 }
 
 // Open 打开（必要时创建）SQLite 数据库，并自动迁移数据表结构。
@@ -62,7 +67,7 @@ func Open(path string) (*Store, error) {
 	}
 	sqlDB.SetConnMaxLifetime(time.Hour)
 
-	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}); err != nil {
+	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
@@ -72,8 +77,47 @@ func Open(path string) (*Store, error) {
 			return nil, err
 		}
 	}
+	secretKey, err := loadOrCreateSecretKey(path)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
 
-	return &Store{db: db}, nil
+	return &Store{db: db, secretKey: secretKey}, nil
+}
+
+// loadOrCreateSecretKey 读取（首次运行时创建）敏感字段的加密主密钥。
+// 文件数据库的密钥保存在 <数据库路径>.secret，权限与数据库一致（0600）；
+// 内存数据库使用进程内随机密钥，进程退出后加密数据即不可恢复。
+func loadOrCreateSecretKey(dbPath string) ([]byte, error) {
+	if isInMemory(dbPath) || strings.HasPrefix(dbPath, "file:") {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("generate secret key: %w", err)
+		}
+		return key, nil
+	}
+	keyPath := dbPath + ".secret"
+	if data, err := os.ReadFile(keyPath); err == nil {
+		key, err := hex.DecodeString(strings.TrimSpace(string(data)))
+		if err == nil && len(key) == 32 {
+			return key, nil
+		}
+		return nil, errors.New("secret key file is corrupted")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read secret key: %w", err)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("generate secret key: %w", err)
+	}
+	if err := os.WriteFile(keyPath, []byte(hex.EncodeToString(key)+"\n"), 0o600); err != nil {
+		return nil, fmt.Errorf("write secret key: %w", err)
+	}
+	if err := os.Chmod(keyPath, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("restrict secret key permissions: %w", err)
+	}
+	return key, nil
 }
 
 // restrictDatabasePermissions limits the database and its SQLite sidecar files
@@ -90,6 +134,20 @@ func restrictDatabasePermissions(path string) error {
 
 func isInMemory(path string) bool {
 	return path == ":memory:" || strings.Contains(path, "mode=memory")
+}
+
+// retryOnBusy 重试因 SQLite「database is locked」失败的写入。WAL 模式下已经读过数据的事务
+// 升级为写事务时，如果另一连接正在写入，busy_timeout 不会生效而是立即返回 busy；
+// 本机 SSL 任务在后台协程中写库，与 HTTP 处理器的写入并发时会出现这种冲突，等待后重试即可解除。
+func retryOnBusy(fn func() error) error {
+	var err error
+	for attempt := 0; attempt < 50; attempt++ {
+		if err = fn(); err == nil || !strings.Contains(err.Error(), "database is locked") {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
 }
 
 // Close 关闭底层数据库连接。
