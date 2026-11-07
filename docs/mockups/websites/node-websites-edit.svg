@@ -33,8 +33,8 @@
   <text x="59" y="303" class="sans side-on" font-size="13">网站</text>
   <text x="59" y="355" class="sans side" font-size="13">SSL 证书</text>
   <text x="59" y="407" class="sans side" font-size="13">任务日志</text><text x="59" y="459" class="sans side" font-size="13">终端</text>
-  <text x="59" y="511" class="sans side" font-size="13">数据库</text><text x="158" y="511" class="sans side-muted" font-size="10">即将支持</text>
-  <text x="59" y="563" class="sans side" font-size="13">文件</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+  <text x="59" y="511" class="sans side" font-size="13">文件</text>
+  <text x="59" y="563" class="sans side" font-size="13">数据库</text><text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
   <text x="59" y="615" class="sans side" font-size="13">监控</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
   <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
   <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
