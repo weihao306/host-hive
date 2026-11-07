@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none">
+
+  <defs><linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/></linearGradient><filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/></filter><filter id="modal" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="18" stdDeviation="25" flood-color="#000000" flood-opacity=".25"/></filter><filter id="pop" x="-30%" y="-20%" width="160%" height="150%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0B1F1C" flood-opacity=".16"/></filter><style>.sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}.medium{font-size:15px}.title{font-size:25px;font-weight:700;letter-spacing:-.5px}.card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}.side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}.btn{fill:#fff;stroke:#D2DED8}.btn-t{fill:#526662;font-size:10px}.btn-p{fill:#173E37}.btn-pt{fill:#F4FFFC;font-size:12px;font-weight:600}.btn-g{fill:#EAF7F1}.btn-gt{fill:#228365;font-size:10px;font-weight:600}.btn-d{fill:#fff;stroke:#EADADA}.btn-dt{fill:#B45F58;font-size:10px}.btn-off{fill:#F5F8F6;stroke:#ECF1EF}.btn-offt{fill:#9AA9A5;font-size:10px}.field{fill:#FAFCFA;stroke:#D2DED8}.field-in{fill:#F5F8F6}.ico{fill:none;stroke:#4C8878;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.ico-m{fill:none;stroke:#82928F;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+<g opacity=".92">
+  <rect width="250" height="1000" fill="#142A29"/>
+  <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+  <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+  <text x="70" y="39" class="sans" font-size="17" font-weight="700" fill="#F2FBF8">Host Hive</text>
+  <text x="70" y="54" class="sans" font-size="9" fill="#86A19A" letter-spacing="1.3">NODE PANEL</text>
+  <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45" stroke-width="1"/>
+  <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+  <svg x="39" y="116" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="81" y="119" class="sans" font-size="13" font-weight="700" fill="#F1FFFA">本机节点</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/>
+  <text x="94" y="143" class="sans" font-size="10" fill="#9EE4CE">连接稳定 · 192.168.10.2</text>
+  <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+  <svg x="29" y="237" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="59" y="251" class="sans side" font-size="13">概览</text>
+  <svg x="29" y="289" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/></svg>
+  <text x="59" y="303" class="sans side" font-size="13">网站</text>
+  <svg x="29" y="341" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="11" rx="2"/><path d="M8 7h8M8 11h5"/><circle cx="12" cy="18" r="3.4"/></svg>
+  <text x="59" y="355" class="sans side" font-size="13">SSL 证书</text>
+  <svg x="29" y="393" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+  <text x="59" y="407" class="sans side" font-size="13">任务日志</text>
+  <svg x="29" y="445" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 4 5-4 5M11 17h8"/></svg>
+  <text x="59" y="459" class="sans side" font-size="13">终端</text>
+  <rect x="12" y="484" width="226" height="44" rx="9" fill="#24413D"/>
+  <rect x="12" y="484" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+  <svg x="29" y="497" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+  <text x="59" y="511" class="sans side-on" font-size="13">文件</text>
+  <svg x="29" y="549" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/></svg>
+  <text x="59" y="563" class="sans side" font-size="13">数据库</text>
+  <text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="601" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></svg>
+  <text x="59" y="615" class="sans side" font-size="13">监控</text>
+  <text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="653" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/></svg>
+  <text x="59" y="667" class="sans side" font-size="13">计划任务</text>
+  <text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="705" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v19M5 9l7 7 7-7M3 21h18"/></svg>
+  <text x="59" y="719" class="sans side" font-size="13">安全</text>
+  <text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text>
+  <text x="29" y="925" class="sans side" font-size="12">⚙</text>
+  <text x="53" y="925" class="sans side" font-size="12">设置</text>
+  <circle cx="34" cy="962" r="16" fill="#29413D"/>
+  <text x="60" y="960" class="sans" font-size="11" font-weight="600" fill="#E1EEEA">管理员</text>
+  <text x="60" y="976" class="sans" font-size="9" fill="#79928C">本地控制中心</text>
+  <text x="211" y="969" class="sans" font-size="18" fill="#78918A">···</text>
+  <rect x="250" width="1190" height="72" fill="#FFFFFF"/>
+  <line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+  <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="311" y="40" class="sans" font-size="12" font-weight="600" fill="#3F6E63">节点列表</text>
+  <text x="385" y="40" class="sans" font-size="12" fill="#B3C0BD">/</text>
+  <text x="405" y="40" class="sans muted" font-size="12">本机节点</text>
+  <text x="505" y="40" class="sans" font-size="12" fill="#B3C0BD">/</text>
+  <text x="525" y="40" class="sans text" font-size="12" font-weight="600">文件</text>
+  <rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/>
+  <circle cx="885" cy="36" r="4" fill="#27B98F"/>
+  <text x="896" y="40" class="sans" font-size="11" fill="#54716A">控制中心正常</text>
+  <rect x="1000" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7" stroke-width="1"/>
+  <path d="M1017 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M1023 28v5h-5" stroke="#4C8878" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1035" y="40" class="sans" font-size="10" fill="#526662">刷新</text>
+  <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9" stroke-width="1"/>
+  <rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1109" y="41" class="sans" font-size="10" font-weight="600" fill="#176D56">◐ 自动</text>
+  <text x="1171" y="41" class="sans" font-size="10" fill="#54716A">☀ 白天</text>
+  <text x="1233" y="41" class="sans" font-size="10" fill="#54716A">☾ 黑夜</text>
+  <circle cx="1322" cy="36" r="16" fill="#EAF4F0"/>
+  <path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="284" y="113" class="sans" font-size="9" font-weight="700" fill="#7D9690" letter-spacing="1.5">NODE PANEL　/　FILES</text>
+  <text x="284" y="149" class="sans title text">文件</text>
+  <text x="284" y="176" class="sans muted body">本机节点 · hive-control · 控制中心以 root 身份直接读写主机文件系统</text>
+  <rect x="1260" y="116" width="146" height="38" rx="9" fill="#173E37"/>
+  <rect x="284" y="202" width="1122" height="54" rx="11" fill="#fff" stroke="#E8EFEC" stroke-width="1"/>
+  <rect x="284" y="268" width="1122" height="58" rx="11" fill="#fff" stroke="#E8EFEC" stroke-width="1"/>
+  <rect x="284" y="338" width="1122" height="54" rx="11" fill="#fff" stroke="#E8EFEC" stroke-width="1"/>
+  <rect x="284" y="404" width="1122" height="560" rx="14" fill="#fff" stroke="#E8EFEC" stroke-width="1"/>
+  <line x1="308" y1="540" x2="1382" y2="540" stroke="#ECF1EF"/>
+  <line x1="308" y1="584" x2="1382" y2="584" stroke="#ECF1EF"/>
+  <line x1="308" y1="628" x2="1382" y2="628" stroke="#ECF1EF"/>
+  <line x1="308" y1="672" x2="1382" y2="672" stroke="#ECF1EF"/>
+  <line x1="308" y1="716" x2="1382" y2="716" stroke="#ECF1EF"/>
+  <line x1="308" y1="760" x2="1382" y2="760" stroke="#ECF1EF"/>
+  <line x1="308" y1="804" x2="1382" y2="804" stroke="#ECF1EF"/>
+  <line x1="308" y1="848" x2="1382" y2="848" stroke="#ECF1EF"/>
+  </g>
+  <rect width="1440" height="1000" fill="#0A1211" opacity=".62"/>
+
+  <!-- Compress modal: format, output, options and the async task it produces -->
+
+  <g filter="url(#modal)"><rect x="360" y="92" width="720" height="816" rx="12" fill="#FFFFFF" stroke="#D7E2DD" stroke-width="1"/></g>
+
+  <text x="384" y="126" class="sans text" font-size="15" font-weight="700">压缩</text><text x="436" y="126" class="sans muted" font-size="11">已选择 3 项 · 源 1.85 GB</text><text x="1054" y="130" class="sans" font-size="23" text-anchor="middle" fill="#82928F">×</text><line x1="360" y1="148" x2="1080" y2="148" stroke="#E0E9E5"/>
+
+  <rect x="384" y="164" width="672" height="34" rx="9" fill="#EDF2EF"/><rect x="387" y="167" width="333" height="28" rx="7" fill="#FFFFFF"/><text x="553.5" y="185" class="sans" font-size="11.5" font-weight="700" text-anchor="middle" fill="#176D56">压缩</text><text x="886.5" y="185" class="sans" font-size="11.5" text-anchor="middle" fill="#5D7370">解压</text>
+
+  <rect x="384" y="216" width="672" height="84" rx="9" fill="#FBFDFC" stroke="#E4EBE8" stroke-width="1"/>
+
+  <svg x="400" y="228" width="18" height="18" viewBox="0 0 24 24"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#F0B93F" stroke="#D89C22" stroke-width="1"/></svg><text x="424" y="242" class="sans text" font-size="11.5" font-weight="600">app.example.com</text><text x="548.609" y="242" class="sans mono muted" font-size="10">1.8 GB · 目录</text><text x="1032" y="243" class="sans" font-size="14" text-anchor="end" fill="#9AA9A5">×</text><svg x="400" y="254" width="18" height="18" viewBox="0 0 24 24"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#F0B93F" stroke="#D89C22" stroke-width="1"/></svg><text x="424" y="268" class="sans text" font-size="11.5" font-weight="600">static</text><text x="470.363" y="268" class="sans mono muted" font-size="10">48.2 MB · 目录</text><text x="1032" y="269" class="sans" font-size="14" text-anchor="end" fill="#9AA9A5">×</text><svg x="400" y="280" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#EAF0FB" stroke="#93A2D6" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#93A2D6" stroke-width="1.2" fill="none"/><circle cx="12" cy="15" r="2.1" stroke="#5A63C9" stroke-width="1.2" fill="none"/><path d="M12 10.6v1.6M12 17.8v1.6M8.6 15h1.3M14.1 15h1.3" stroke="#5A63C9" stroke-width="1.2" stroke-linecap="round"/></svg><text x="424" y="294" class="sans text" font-size="11.5" font-weight="600">nginx.conf</text><text x="502.252" y="294" class="sans mono muted" font-size="10">12.4 KB · 文件</text><text x="1032" y="295" class="sans" font-size="14" text-anchor="end" fill="#9AA9A5">×</text>
+
+  <text x="384" y="330" class="sans" font-size="12" fill="#38534C">压缩格式</text>
+
+  <rect x="472" y="312" width="220" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="484" y="333" class="sans text" font-size="11">tar.gz（推荐）</text><path d="m672 327 4.5 4.5 4.5-4.5" stroke="#82928F" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="704" y="330" class="sans" font-size="10" fill="#71817C">zip 兼容性最好并支持加密；tar.xz 体积最小但最慢；7z 需要节点安装 p7zip。</text>
+
+  <text x="384" y="376" class="sans" font-size="12" fill="#38534C">输出文件</text>
+
+  <rect x="472" y="358" width="468" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="485" y="379.5" class="sans mono text" font-size="12">wwwroot-backup-20261107.tar.gz</text>
+
+  <rect x="948" y="358" width="108" height="34" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1002" y="378.96" class="sans" font-size="11" text-anchor="middle" fill="#526662">浏览…</text>
+
+  <text x="472" y="406" class="sans" font-size="10" fill="#71817C">目标目录默认上一级 /www，避免把归档写进被压缩的目录自身。</text>
+
+  <text x="384" y="438" class="sans" font-size="12" fill="#38534C">压缩级别</text>
+
+  <rect x="472" y="420" width="150" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="484" y="441" class="sans text" font-size="11">标准 (6)</text><path d="m602 435 4.5 4.5 4.5-4.5" stroke="#82928F" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="644" y="425" width="14" height="14" rx="4" fill="#173E37"/><path d="m647.36 432.42 650.02 435.08 655.06 429.06" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="664" y="437" class="sans" font-size="11" fill="#38534C">包含隐藏文件</text>
+
+  <rect x="772" y="425" width="14" height="14" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <text x="792" y="437" class="sans" font-size="11" fill="#38534C">保留符号链接（不解引用）</text>
+
+  <rect x="472" y="460" width="36" height="20" rx="10" fill="#D3DEDA"/><circle cx="482" cy="470" r="7.6" fill="#fff"/>
+
+  <text x="518" y="472" class="sans" font-size="11" fill="#38534C">加密（仅 zip / 7z，AES-256）</text>
+
+  <rect x="734" y="454" width="150" height="32" rx="8" fill="#F1F5F3" stroke="#D2DED8" stroke-width="1"/><text x="747" y="474.5" class="sans mono text" font-size="12">••••••••</text>
+
+  <rect x="896" y="454" width="160" height="32" rx="8" fill="#F1F5F3" stroke="#D2DED8" stroke-width="1"/><text x="909" y="474.5" class="sans" font-size="12" fill="#9AA9A5">确认密码</text>
+
+  <text x="472" y="500" class="sans" font-size="10" fill="#71817C">密码只在本次任务中传给节点，控制中心不保存；tar.gz 不支持加密，选项会置灰。</text>
+
+  <rect x="384" y="520" width="672" height="54" rx="9" fill="#F1F8F5" stroke="#DCEEE6" stroke-width="1"/>
+
+  <text x="400" y="542" class="sans" font-size="11" font-weight="700" fill="#385E52">预估</text>
+
+  <text x="446" y="542" class="sans" font-size="11" fill="#385E52">源 1.85 GB → 归档约 620 MB · 1,284 个条目 · 预计 2 分 10 秒</text>
+
+  <text x="400" y="562" class="sans" font-size="10" fill="#5C8578">估算基于条目数与已抽样文件的压缩率，实际结果可能相差较多。</text>
+
+  <text x="384" y="594" class="sans" font-size="12" fill="#38534C">执行进度</text>
+
+  <rect x="384" y="604" width="672" height="66" rx="9" fill="#FBFDFC" stroke="#E4EBE8" stroke-width="1"/>
+
+  <rect x="400" y="616" width="62" height="20" rx="10" fill="#EAF4F8"/><circle cx="411" cy="626" r="3" fill="#4D98AF"/><text x="418" y="630" class="sans" font-size="9.5" font-weight="600" fill="#47879A">压缩中</text>
+
+  <text x="474" y="631" class="sans mono muted" font-size="10.5">files.compress · #tsk_7d2c91 · 已运行 48 秒</text>
+
+  <rect x="400" y="644" width="496" height="7" rx="3.5" fill="#EDF2EF"/><rect x="400" y="644" width="183.52" height="7" rx="3.5" fill="#27B98F"/>
+
+  <text x="1040" y="631" class="sans" font-size="10.5" font-weight="600" text-anchor="end" fill="#47879A">37% · 686 MB / 1.85 GB</text>
+
+  <rect x="908" y="640" width="66" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="941" y="656.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">取消</text>
+
+  <rect x="980" y="640" width="60" height="26" rx="8" fill="#F5F8F6" stroke="#E1EBE7" stroke-width="1"/><text x="1010" y="656.6" class="sans" font-size="10" text-anchor="middle" fill="#526662">日志</text>
+
+  <rect x="384" y="682" width="672" height="62" rx="9" fill="#F1F8F5" stroke="#DCEEE6" stroke-width="1"/><circle cx="406" cy="704" r="9" fill="#228365" opacity=".28"/><text x="406" y="708" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#228365">!</text><text x="424" y="708" class="sans" font-size="11" font-weight="700" fill="#385E52">执行方式</text><text x="424" y="726" class="sans" font-size="10" fill="#228365">压缩是异步任务：本机节点由控制中心后台 goroutine 执行，Agent 节点排队 files.compress 并唤醒长轮询。</text><text x="424" y="741" class="sans" font-size="10" fill="#228365">关闭弹窗或浏览器不会中断任务；取消会终止节点上的归档进程并删除未完成的输出文件。</text>
+
+  <line x1="360" y1="846" x2="1080" y2="846" stroke="#E0E9E5"/><text x="384" y="876" class="sans muted" font-size="10">任务开始后按钮变为「查看进度」，重复提交会被拒绝（同一目标已有进行中的压缩任务）。</text><rect x="944" y="858" width="112" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="1000" y="881.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">开始压缩</text><rect x="844" y="858" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="888" y="881.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
+
+  <text x="284" y="958" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 压缩</text><text x="1406" y="958" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">压缩、解压、远程下载都是 files.* 任务，在「任务日志」中可查看状态、输出并取消。</text>
+
+</svg>

@@ -1,0 +1,337 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1120" viewBox="0 0 1440 1120" fill="none">
+
+  <defs><linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/></linearGradient><filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/></filter><filter id="pop" x="-30%" y="-20%" width="160%" height="150%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0B1F1C" flood-opacity=".16"/></filter><style>.sans{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.text{fill:#1C302E}.muted{fill:#82928F}.tiny{font-size:11px}.small{font-size:13px}.body{font-size:14px}.medium{font-size:15px}.title{font-size:25px;font-weight:700;letter-spacing:-.5px}.card{fill:#fff;stroke:#E8EFEC}.line{stroke:#ECF1EF}.side{fill:#B3C4C0}.side-on{fill:#F1FFFA;font-weight:600}.side-muted{fill:#6F8B84}.btn{fill:#fff;stroke:#D2DED8}.btn-t{fill:#526662;font-size:10px}.btn-p{fill:#173E37}.btn-pt{fill:#F4FFFC;font-size:12px;font-weight:600}.btn-g{fill:#EAF7F1}.btn-gt{fill:#228365;font-size:10px;font-weight:600}.btn-d{fill:#fff;stroke:#EADADA}.btn-dt{fill:#B45F58;font-size:10px}.btn-off{fill:#F5F8F6;stroke:#ECF1EF}.btn-offt{fill:#9AA9A5;font-size:10px}.field{fill:#FAFCFA;stroke:#D2DED8}.field-in{fill:#F5F8F6}.ico{fill:none;stroke:#4C8878;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.ico-m{fill:none;stroke:#82928F;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+
+  <rect width="1440" height="1120" fill="#F5F8F6"/>
+
+<!-- Recycle bin: soft-delete target with retention policy, restore and permanent delete -->
+
+  <rect width="250" height="1120" fill="#142A29"/>
+  <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+  <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+  <text x="70" y="39" class="sans" font-size="17" font-weight="700" fill="#F2FBF8">Host Hive</text>
+  <text x="70" y="54" class="sans" font-size="9" fill="#86A19A" letter-spacing="1.3">NODE PANEL</text>
+  <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45" stroke-width="1"/>
+  <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+  <svg x="39" y="116" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#299B7D" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="81" y="119" class="sans" font-size="13" font-weight="700" fill="#F1FFFA">本机节点</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/>
+  <text x="94" y="143" class="sans" font-size="10" fill="#9EE4CE">连接稳定 · 192.168.10.2</text>
+  <path d="m211 126 4 4-4 4" stroke="#89AAA1" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="24" y="207" class="sans side-muted" font-size="10" font-weight="700" letter-spacing="1.5">节点控制台</text>
+  <svg x="29" y="237" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10M7 12h6M12 19v2M8 21h8"/></svg>
+  <text x="59" y="251" class="sans side" font-size="13">概览</text>
+  <svg x="29" y="289" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 8h10M7 12h6M12 18v3M8 21h8"/></svg>
+  <text x="59" y="303" class="sans side" font-size="13">网站</text>
+  <svg x="29" y="341" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="11" rx="2"/><path d="M8 7h8M8 11h5"/><circle cx="12" cy="18" r="3.4"/></svg>
+  <text x="59" y="355" class="sans side" font-size="13">SSL 证书</text>
+  <svg x="29" y="393" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+  <text x="59" y="407" class="sans side" font-size="13">任务日志</text>
+  <svg x="29" y="445" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 4 5-4 5M11 17h8"/></svg>
+  <text x="59" y="459" class="sans side" font-size="13">终端</text>
+  <rect x="12" y="484" width="226" height="44" rx="9" fill="#24413D"/>
+  <rect x="12" y="484" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+  <svg x="29" y="497" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6DE1BE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+  <text x="59" y="511" class="sans side-on" font-size="13">文件</text>
+  <svg x="29" y="549" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/></svg>
+  <text x="59" y="563" class="sans side" font-size="13">数据库</text>
+  <text x="158" y="563" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="601" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></svg>
+  <text x="59" y="615" class="sans side" font-size="13">监控</text>
+  <text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="653" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/></svg>
+  <text x="59" y="667" class="sans side" font-size="13">计划任务</text>
+  <text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
+  <svg x="29" y="705" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#91A8A2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v19M5 9l7 7 7-7M3 21h18"/></svg>
+  <text x="59" y="719" class="sans side" font-size="13">安全</text>
+  <text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text>
+  <text x="29" y="925" class="sans side" font-size="12">⚙</text>
+  <text x="53" y="925" class="sans side" font-size="12">设置</text>
+  <circle cx="34" cy="962" r="16" fill="#29413D"/>
+  <text x="60" y="960" class="sans" font-size="11" font-weight="600" fill="#E1EEEA">管理员</text>
+  <text x="60" y="976" class="sans" font-size="9" fill="#79928C">本地控制中心</text>
+  <text x="211" y="969" class="sans" font-size="18" fill="#78918A">···</text>
+
+  <rect x="250" width="1190" height="72" fill="#FFFFFF"/>
+  <line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
+  <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="311" y="40" class="sans" font-size="12" font-weight="600" fill="#3F6E63">节点列表</text>
+  <text x="385" y="40" class="sans" font-size="12" fill="#B3C0BD">/</text>
+  <text x="405" y="40" class="sans muted" font-size="12">本机节点</text>
+  <text x="505" y="40" class="sans" font-size="12" fill="#B3C0BD">/</text>
+  <text x="525" y="40" class="sans text" font-size="12" font-weight="600">文件 / 回收站</text>
+  <rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/>
+  <circle cx="885" cy="36" r="4" fill="#27B98F"/>
+  <text x="896" y="40" class="sans" font-size="11" fill="#54716A">控制中心正常</text>
+  <rect x="1000" y="20" width="82" height="32" rx="8" fill="#F8FAF9" stroke="#E1EBE7" stroke-width="1"/>
+  <path d="M1017 29a7 7 0 1 0 6 11" stroke="#4C8878" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M1023 28v5h-5" stroke="#4C8878" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1035" y="40" class="sans" font-size="10" fill="#526662">刷新</text>
+  <rect x="1096" y="18" width="186" height="36" rx="9" fill="#F8FAF9" stroke="#E5ECE9" stroke-width="1"/>
+  <rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1109" y="41" class="sans" font-size="10" font-weight="600" fill="#176D56">◐ 自动</text>
+  <text x="1171" y="41" class="sans" font-size="10" fill="#54716A">☀ 白天</text>
+  <text x="1233" y="41" class="sans" font-size="10" fill="#54716A">☾ 黑夜</text>
+  <circle cx="1322" cy="36" r="16" fill="#EAF4F0"/>
+  <path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="284" y="113" class="sans" font-size="9" font-weight="700" fill="#7D9690" letter-spacing="1.5">NODE PANEL　/　FILES　/　RECYCLE BIN</text>
+  <text x="284" y="149" class="sans title text">回收站</text>
+  <text x="284" y="176" class="sans muted body">本机节点 · hive-control · 删除默认先进入回收站，可还原或彻底删除</text>
+
+  <rect x="1156" y="116" width="116" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><g transform="translate(1166,128) scale(0.6)" fill="none" stroke="#526662" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 1 2.6 5.9M4 19v-5h5"/></g><text x="1227" y="138.96" class="sans" font-size="11" text-anchor="middle" fill="#526662">还原所选</text>
+
+  <rect x="1280" y="116" width="126" height="38" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><g transform="translate(1290,128) scale(0.6)" fill="none" stroke="#B45F58" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14l-1.2 13H6.2zM4 7h16M9.5 4.4h5"/></g><text x="1356" y="138.96" class="sans" font-size="11" text-anchor="middle" fill="#B45F58">清空回收站</text>
+
+  <!-- Usage bar for the node-local recycle bin directory -->
+
+  <g filter="url(#shadow)"><rect x="284" y="202" width="1122" height="54" rx="11" fill="#fff" stroke="#E8EFEC" stroke-width="1"/></g>
+
+  <rect x="304" y="217" width="24" height="24" rx="7" fill="#F0F2F1"/>
+
+  <svg x="306" y="219" width="20" height="20" viewBox="0 0 24 24"><path d="M5 7h14l-1.2 13H6.2z" fill="#F2F4F3" stroke="#9AA8A4" stroke-width="1.2"/><path d="M4 7h16M9.5 4.4h5M10 10.6v6M14 10.6v6" stroke="#879691" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>
+
+  <text x="342" y="225" class="sans text small" font-weight="700">回收站 2.3 GB</text>
+
+  <text x="342" y="242" class="sans muted" font-size="10">节点目录 /www/.Recycle_bin · 保留 7 天 · 配额 10 GB · 最早删除 2026-10-30 03:00</text>
+
+  <text x="930" y="233" class="sans muted" font-size="10">配额占用</text>
+
+  <rect x="990" y="224" width="190" height="9" rx="4.5" fill="#EDF2EF"/><rect x="990" y="224" width="43.7" height="9" rx="4.5" fill="#27B98F"/>
+
+  <text x="1192" y="233" class="sans text" font-size="10" font-weight="600">2.3 GB / 10 GB</text>
+
+  <text x="1382" y="233" class="sans muted" font-size="10" text-anchor="end">8 项</text>
+
+  <!-- Retention policy, stored per node -->
+
+  <g filter="url(#shadow)"><rect x="284" y="268" width="1122" height="104" rx="12" fill="#fff" stroke="#E8EFEC" stroke-width="1"/></g>
+
+  <text x="308" y="300" class="sans text" font-size="14" font-weight="700">保留策略</text>
+
+  <text x="308" y="344" class="sans" font-size="12" fill="#38534C">保留天数</text>
+
+  <rect x="384" y="324" width="96" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="397" y="345.5" class="sans mono text" font-size="12">7</text>
+
+  <text x="504" y="344" class="sans" font-size="12" fill="#38534C">容量上限</text>
+
+  <rect x="580" y="324" width="120" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="593" y="345.5" class="sans mono text" font-size="12">10 GB</text>
+
+  <rect x="724" y="332" width="15" height="15" rx="4" fill="#173E37"/><path d="m727.6 339.95 730.45 342.8 735.85 336.35" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="746" y="344" class="sans" font-size="11.5" fill="#38534C">超出配额或过期后自动清理最旧项</text>
+
+  <rect x="994" y="332" width="15" height="15" rx="4" fill="#173E37"/><path d="m997.6 339.95 1000.45 342.8 1005.85 336.35" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="1016" y="344" class="sans" font-size="11.5" fill="#38534C">清理前写入「文件操作记录」</text>
+
+  <rect x="1226" y="324" width="88" height="34" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1270" y="344.96" class="sans" font-size="11" font-weight="600" text-anchor="middle" fill="#228365">保存策略</text>
+
+  <rect x="1322" y="324" width="62" height="34" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1353" y="344.96" class="sans" font-size="11" text-anchor="middle" fill="#526662">立即清理</text>
+
+  <text x="1382" y="300" class="sans" font-size="10" text-anchor="end" fill="#71817C">策略按节点保存，自动清理在每个采样周期检查一次。</text>
+
+  <text x="1382" y="316" class="sans" font-size="10" text-anchor="end" fill="#71817C">设为 0 天表示删除即彻底删除，不进回收站。</text>
+
+  <!-- Recycle bin entries with restore and permanent delete -->
+
+  <g filter="url(#shadow)"><rect x="284" y="384" width="1122" height="620" rx="14" fill="#fff" stroke="#E8EFEC" stroke-width="1"/></g>
+
+  <text x="308" y="418" class="sans text" font-size="15" font-weight="700">回收站内容</text>
+
+  <text x="308" y="440" class="sans muted tiny">还原会把条目移回原路径；原路径已有同名项时提示改名还原或覆盖。</text>
+
+  <rect x="1348" y="422" width="34" height="28" rx="7" fill="#F5F8F6" stroke="#E1EBE7" stroke-width="1"/><svg x="1356" y="427" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4C8878" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12a7 7 0 1 1 2.2 5.1M5 19v-5h5"/></svg><rect x="1236" y="422" width="104" height="28" rx="7" fill="#F5F8F6" stroke="#E1EBE7" stroke-width="1"/><text x="1248" y="440" class="sans" font-size="10" fill="#526662">排序：删除时间</text><path d="m1320 434 4 4 4-4" stroke="#82928F" stroke-width="1.3" fill="none" stroke-linecap="round"/><rect x="1106" y="422" width="122" height="28" rx="7" fill="#F5F8F6" stroke="#E1EBE7" stroke-width="1"/><rect x="1116" y="429" width="14" height="14" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/><text x="1136" y="440" class="sans" font-size="10" fill="#526662">显示隐藏文件</text>
+
+  <line x1="308" y1="460" x2="1382" y2="460" class="line" stroke-width="1"/>
+
+  <text x="334" y="486" class="sans muted tiny">名称</text>
+
+  <text x="620" y="486" class="sans muted tiny">原路径</text>
+
+  <text x="900" y="486" class="sans muted tiny">大小</text>
+
+  <text x="990" y="486" class="sans muted tiny">删除时间</text>
+
+  <text x="1150" y="486" class="sans muted tiny">剩余保留</text>
+
+  <text x="1272" y="486" class="sans muted tiny">操作</text>
+
+  <line x1="308" y1="498" x2="1382" y2="498" class="line" stroke-width="1"/>
+
+  <rect x="300" y="498" width="1106" height="52" rx="8" fill="#EFF8F3"/>
+
+  <rect x="300" y="498" width="3" height="52" rx="1.5" fill="#54D6B0"/>
+
+  <rect x="308" y="514" width="15" height="15" rx="4" fill="#173E37"/><path d="m311.6 521.95 314.45 524.8 319.85 518.35" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <svg x="334" y="508" width="20" height="20" viewBox="0 0 24 24"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#F0B93F" stroke="#D89C22" stroke-width="1"/></svg>
+
+  <text x="362" y="523" class="sans text small" font-weight="600">old-site</text>
+
+  <text x="620" y="523" class="sans mono" font-size="10.5" fill="#4C6A62">/www/wwwroot</text>
+
+  <text x="900" y="523" class="sans mono" font-size="11" fill="#1C302E">1.2 GB</text>
+
+  <text x="990" y="523" class="sans" font-size="10.5" fill="#4C6A62">2026-11-06 22:41:08</text>
+
+  <text x="1150" y="523" class="sans" font-size="10.5" fill="#4C6A62">6 天</text>
+
+  <rect x="1272" y="506" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="522.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="506" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="522.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="548" x2="1390" y2="548" class="line" stroke-width="1"/>
+
+  <rect x="308" y="568" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="562" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#FBEEDC" stroke="#D3A76C" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#D3A76C" stroke-width="1.2" fill="none"/><path d="M11 8.6h2v1.8h-2zM11 11h2v1.8h-2zM11 13.4h2v3.4h-2z" fill="#C08F4E"/></svg>
+
+  <text x="362" y="577" class="sans text small" font-weight="600">backup-20261001.tar.gz</text>
+
+  <text x="620" y="577" class="sans mono" font-size="10.5" fill="#4C6A62">/www/backup</text>
+
+  <text x="900" y="577" class="sans mono" font-size="11" fill="#1C302E">620.4 MB</text>
+
+  <text x="990" y="577" class="sans" font-size="10.5" fill="#4C6A62">2026-11-05 03:00:12</text>
+
+  <text x="1150" y="577" class="sans" font-size="10.5" fill="#4C6A62">5 天</text>
+
+  <rect x="1272" y="560" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="576.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="560" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="576.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="602" x2="1390" y2="602" class="line" stroke-width="1"/>
+
+  <rect x="308" y="622" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="616" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#EAF0FB" stroke="#93A2D6" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#93A2D6" stroke-width="1.2" fill="none"/><circle cx="12" cy="15" r="2.1" stroke="#5A63C9" stroke-width="1.2" fill="none"/><path d="M12 10.6v1.6M12 17.8v1.6M8.6 15h1.3M14.1 15h1.3" stroke="#5A63C9" stroke-width="1.2" stroke-linecap="round"/></svg>
+
+  <text x="362" y="631" class="sans text small" font-weight="600">nginx.conf</text>
+
+  <text x="620" y="631" class="sans mono" font-size="10.5" fill="#4C6A62">/etc/nginx</text>
+
+  <text x="900" y="631" class="sans mono" font-size="11" fill="#1C302E">12.1 KB</text>
+
+  <text x="990" y="631" class="sans" font-size="10.5" fill="#4C6A62">2026-11-04 09:14:55</text>
+
+  <text x="1150" y="631" class="sans" font-size="10.5" fill="#4C6A62">4 天</text>
+
+  <rect x="1272" y="614" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="630.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="614" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="630.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="656" x2="1390" y2="656" class="line" stroke-width="1"/>
+
+  <rect x="308" y="676" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="670" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#E7F5EF" stroke="#7FBEA4" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#7FBEA4" stroke-width="1.2" fill="none"/><path d="M9 12h6M9 15h6M9 18h3" stroke="#3E9B78" stroke-width="1.1" stroke-linecap="round"/></svg>
+
+  <text x="362" y="685" class="sans text small" font-weight="600">access.log.1</text>
+
+  <text x="620" y="685" class="sans mono" font-size="10.5" fill="#4C6A62">/var/log/nginx</text>
+
+  <text x="900" y="685" class="sans mono" font-size="11" fill="#1C302E">128.6 MB</text>
+
+  <text x="990" y="685" class="sans" font-size="10.5" fill="#4C6A62">2026-11-02 00:00:02</text>
+
+  <text x="1150" y="685" class="sans" font-size="10.5" fill="#4C6A62">2 天</text>
+
+  <rect x="1272" y="668" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="684.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="668" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="684.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="710" x2="1390" y2="710" class="line" stroke-width="1"/>
+
+  <rect x="308" y="730" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="724" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#E8F2F6" stroke="#8FB6C4" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#8FB6C4" stroke-width="1.2" fill="none"/><path d="m10.6 12.4-2 2.4 2 2.4M13.4 12.4l2 2.4-2 2.4" stroke="#4A8DA3" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+
+  <text x="362" y="739" class="sans text small" font-weight="600">index.html</text>
+
+  <text x="620" y="739" class="sans mono" font-size="10.5" fill="#4C6A62">/www/wwwroot/app.example.com</text>
+
+  <text x="900" y="739" class="sans mono" font-size="11" fill="#1C302E">4.2 KB</text>
+
+  <text x="990" y="739" class="sans" font-size="10.5" fill="#4C6A62">2026-10-31 18:22:41</text>
+
+  <text x="1150" y="739" class="sans" font-size="10.5" fill="#4C6A62">23 小时</text>
+
+  <rect x="1272" y="722" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="738.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="722" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="738.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="764" x2="1390" y2="764" class="line" stroke-width="1"/>
+
+  <rect x="308" y="784" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="778" width="20" height="20" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2.4" fill="#FDECEA" stroke="#D89A93" stroke-width="1.2"/><circle cx="9.6" cy="12" r="2" fill="none" stroke="#C4685E" stroke-width="1.3"/><path d="M11.8 12h6.2M16 12v2" stroke="#C4685E" stroke-width="1.3" stroke-linecap="round"/></svg>
+
+  <text x="362" y="793" class="sans text small" font-weight="600">server.key.old</text>
+
+  <text x="620" y="793" class="sans mono" font-size="10.5" fill="#4C6A62">/etc/ssl/private</text>
+
+  <text x="900" y="793" class="sans mono" font-size="11" fill="#1C302E">1.7 KB</text>
+
+  <text x="990" y="793" class="sans" font-size="10.5" fill="#4C6A62">2026-10-31 11:44:48</text>
+
+  <text x="1150" y="793" class="sans" font-size="10.5" fill="#4C6A62">18 小时</text>
+
+  <rect x="1272" y="776" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="792.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="776" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="792.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="818" x2="1390" y2="818" class="line" stroke-width="1"/>
+
+  <rect x="308" y="838" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="832" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#EEF3F1" stroke="#A9BAB4" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#A9BAB4" stroke-width="1.2" fill="none"/></svg>
+
+  <text x="362" y="847" class="sans text small" font-weight="600">disk.pl</text>
+
+  <text x="620" y="847" class="sans mono" font-size="10.5" fill="#4C6A62">/www</text>
+
+  <text x="900" y="847" class="sans mono" font-size="11" fill="#1C302E">5.00 B</text>
+
+  <text x="990" y="847" class="sans" font-size="10.5" fill="#4C6A62">2026-10-30 13:34:28</text>
+
+  <text x="1150" y="847" class="sans" font-size="10.5" fill="#4C6A62">6 小时</text>
+
+  <rect x="1272" y="830" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="846.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="830" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="846.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="300" y1="872" x2="1390" y2="872" class="line" stroke-width="1"/>
+
+  <rect x="308" y="892" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
+
+  <svg x="334" y="886" width="20" height="20" viewBox="0 0 24 24"><path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#F0B93F" stroke="#D89C22" stroke-width="1"/></svg>
+
+  <text x="362" y="901" class="sans text small" font-weight="600">.Recycle_bin/tmp-upload</text>
+
+  <text x="620" y="901" class="sans mono" font-size="10.5" fill="#4C6A62">/www/wwwroot</text>
+
+  <text x="900" y="901" class="sans mono" font-size="11" fill="#1C302E">48.2 MB</text>
+
+  <text x="990" y="901" class="sans" font-size="10.5" fill="#4C6A62">2026-10-30 03:00:00</text>
+
+  <text x="1150" y="901" class="sans" font-size="10.5" font-weight="600" fill="#B4544A">已过期</text>
+
+  <rect x="1194" y="888" width="54.5" height="18" rx="9" fill="#FDECEA"/><circle cx="1205" cy="897" r="3" fill="#C4685E"/><text x="1212" y="901" class="sans" font-size="9.5" font-weight="600" fill="#B4544A">待清理</text>
+
+  <rect x="1272" y="884" width="42" height="26" rx="8" fill="#EAF7F1" stroke="#CFEBDD" stroke-width="1"/><text x="1293" y="900.6" class="sans" font-size="10" font-weight="600" text-anchor="middle" fill="#228365">还原</text>
+
+  <rect x="1320" y="884" width="62" height="26" rx="8" fill="#FFFFFF" stroke="#EADADA" stroke-width="1"/><text x="1351" y="900.6" class="sans" font-size="10" text-anchor="middle" fill="#B45F58">彻底删除</text>
+
+  <line x1="308" y1="960" x2="1382" y2="960" class="line" stroke-width="1"/>
+
+  <text x="308" y="984" class="sans muted tiny">共 8 项 · 2.3 GB</text>
+
+  <text x="1382" y="984" class="sans muted tiny" text-anchor="end">彻底删除不可恢复；跨挂载点还原会退化为复制后再删除，需要足够剩余空间。</text>
+
+  <text x="284" y="1052" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 回收站</text><text x="1406" y="1052" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">回收站目录位于各节点本地（默认 <工作目录>/.Recycle_bin），控制中心不保存文件内容。</text>
+
+</svg>

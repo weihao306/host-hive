@@ -33,7 +33,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - SSH 管理和通用命令执行、操作审计。
 - 历史指标查询和完整监控功能。
 - Nginx 编译安装、Docker 安装及非 RedHat 系发行版的包管理器安装。
-- 数据库、文件、计划任务和安全管理功能。
+- 数据库、文件、计划任务和安全管理功能。其中文件管理只有设计稿（`docs/mockups/files/`，设计目标中「文件」已是节点控制台的正式导航项），没有任何后端能力、API 或页面实现；当前实现的侧边栏仍把「文件」放在「即将支持」分组，实现前不要按设计稿描述该能力。
 - 多用户和细粒度权限控制。
 
 不要把前端页面中的占位导航或静态文案当作已完成的后端能力。Nginx 安装 API 会在本机执行系统命令，仅允许回环连接；反向代理仍需自行配置访问控制，不能将其暴露给不可信网络。新增功能时应同时检查 API、持久化、页面状态和错误处理是否完整。
@@ -56,7 +56,7 @@ internal/storage/                   GORM SQLite 存储和数据库模型
 internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
 docs/                               swag 生成的 API 规范（docs.go 和 swagger.json）
-docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal）
+docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files）
 data/host-hive.db                   默认 SQLite 数据库
 ```
 
@@ -114,7 +114,7 @@ git diff --check
 8. 更新功能、运行方式、API 或当前限制后，必须同步更新 `README.md`。
 9. 不要删除或覆盖用户已有的未提交修改；发现相关冲突时先阅读并基于现状工作。
 10. 默认使用 ASCII 编辑文件，只有项目已有内容或需求明确需要时才引入其他字符集。
-11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
+11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal、files；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
 12. 新增或修改 API 时同步更新处理器的 swag 注解并运行 `make swagger`，把生成的 `docs/docs.go` 和 `docs/swagger.json` 一并提交；注解中的说明文字避免使用英文双引号（改用「」），防止 swag 解析歧义。
 
 ## Git 提交要求
