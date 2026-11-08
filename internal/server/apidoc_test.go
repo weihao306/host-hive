@@ -24,6 +24,7 @@ var uiOnlyRoutes = map[string]bool{
 	"GET /nodes/:id/websites": true,
 	"GET /nodes/:id/websites/:websiteID/edit": true,
 	"GET /nodes/:id/tasks":                    true,
+	"GET /nodes/:id/files":                    true,
 	"GET /nodes/:id/terminal":                 true,
 	"GET /nodes/:id/ssl":                      true,
 	"GET /nodes/:id/ssl/:certID":              true,

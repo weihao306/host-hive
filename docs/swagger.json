@@ -1360,6 +1360,325 @@
                 }
             }
         },
+        "/api/nodes/{id}/files": {
+            "get": {
+                "description": "读取本机节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。\npath 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，\n解析符号链接后仍须位于白名单内，否则返回 403。Agent 节点暂不支持（501）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "列出目录内容",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "目录绝对路径，省略时使用默认根目录",
+                        "name": "path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "是否包含隐藏文件（以点开头）",
+                        "name": "show_hidden",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "目录内容",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileList"
+                        }
+                    },
+                    "400": {
+                        "description": "路径格式无效或目标不是目录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "文件功能已停用或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或路径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/download": {
+            "get": {
+                "description": "以附件形式下载本机节点上的普通文件，响应带 Content-Disposition。\n路径必须是绝对路径且位于白名单内；目录不可下载。",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "下载文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件绝对路径",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文件内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "路径格式无效或目标是目录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "文件功能已停用或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或文件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/settings": {
+            "get": {
+                "description": "返回节点文件页的启用状态、默认根目录和白名单路径。从未保存过时返回\n默认值：启用、根目录 /、白名单仅包含 /。Agent 节点暂不支持（501）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "读取文件设置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文件设置",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileSettings"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "保存节点独立的文件页设置。白名单路径必须是绝对路径、互不重复且最多 32 条；\n启用时白名单不能为空，默认根目录必须位于白名单内。启用状态下白名单为空的\n请求会被拒绝；如需停用请设置 enabled 为 false。写请求要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "保存文件设置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "设置内容",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileSettingsInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已保存的设置",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "白名单或默认根目录无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失或不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/stat": {
+            "get": {
+                "description": "返回单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计\n文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true。\npath 必须是绝对路径且位于白名单内。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "读取路径属性",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件或目录绝对路径",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "路径属性",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileStat"
+                        }
+                    },
+                    "400": {
+                        "description": "路径格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "文件功能已停用或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或路径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/nginx/install": {
             "get": {
                 "description": "返回节点最近一次 Nginx 安装任务；本机节点由控制中心直接执行，返回的是已结束的任务记录。\n没有任何安装任务时返回 404。需要管理员会话。",
@@ -5052,6 +5371,203 @@
                 "secret": {
                     "description": "Secret 为 true 时页面用密码框展示，列表只显示掩码。",
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FileEntry": {
+            "type": "object",
+            "properties": {
+                "group": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "modified_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "symlink": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileList": {
+            "type": "object",
+            "properties": {
+                "dir_count": {
+                    "type": "integer"
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileEntry"
+                    }
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "file_size": {
+                    "type": "integer"
+                },
+                "hidden_count": {
+                    "type": "integer"
+                },
+                "mount": {
+                    "$ref": "#/definitions/types.FileMount"
+                },
+                "parent": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.FileMount": {
+            "type": "object",
+            "properties": {
+                "available_bytes": {
+                    "type": "integer"
+                },
+                "fs_type": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "total_bytes": {
+                    "type": "integer"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.FilePath": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.FileSettings": {
+            "type": "object",
+            "properties": {
+                "default_root": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "whitelist": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FilePath"
+                    }
+                }
+            }
+        },
+        "types.FileSettingsInput": {
+            "type": "object",
+            "properties": {
+                "default_root": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "whitelist": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FilePath"
+                    }
+                }
+            }
+        },
+        "types.FileStat": {
+            "type": "object",
+            "properties": {
+                "dir_count": {
+                    "type": "integer"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "modified_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "symlink": {
+                    "type": "string"
+                },
+                "total_size": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
                 }
             }
         },

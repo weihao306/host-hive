@@ -15,7 +15,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "ssl" | "tasks" | "terminal";
+    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -27,7 +27,7 @@
   } = $props();
 
   interface NodeNavItem {
-    key: "overview" | "websites" | "ssl" | "tasks" | "terminal";
+    key: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files";
     label: string;
     href: string;
     icon: string;
@@ -64,6 +64,12 @@
       href: `/nodes/${encodeURIComponent(nodeId)}/terminal`,
       icon: '<path d="m5 7 4 5-4 5M11 17h8"/>',
     },
+    {
+      key: "files",
+      label: "文件",
+      href: `/nodes/${encodeURIComponent(nodeId)}/files`,
+      icon: '<path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    },
   ]);
 
   const disabledNav: Array<{ label: string; icon: string }> = [
@@ -71,7 +77,6 @@
       label: "数据库",
       icon: '<ellipse cx="12" cy="6" rx="9" ry="6"/><path d="M3 6v13c0 3.3 4 6 9 6s9-2.7 9-6V6M3 12.5c0 3.3 4 6 9 6s9-2.7 9-6"/>',
     },
-    { label: "文件", icon: '<path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/>' },
     {
       label: "监控",
       icon: '<path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/>',

@@ -11,6 +11,7 @@
   import SSLCertificates from "./pages/SSLCertificates.svelte";
   import SSLCertDetail from "./pages/SSLCertDetail.svelte";
   import TaskLogs from "./pages/TaskLogs.svelte";
+  import NodeFiles from "./pages/NodeFiles.svelte";
   import NodeShell from "./lib/components/layout/NodeShell.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
@@ -25,6 +26,7 @@
     | { name: "ssl"; nodeId: string }
     | { name: "ssl-detail"; nodeId: string; certId: string }
     | { name: "tasks"; nodeId: string }
+    | { name: "files"; nodeId: string }
     | { name: "terminal"; nodeId: string }
     | { name: "not-found" };
 
@@ -54,13 +56,14 @@
       };
     }
     const nodeMatch = pathname.match(
-      /^\/nodes\/([^/]+)(\/websites|\/ssl|\/tasks|\/terminal)?\/?$/,
+      /^\/nodes\/([^/]+)(\/websites|\/ssl|\/tasks|\/terminal|\/files)?\/?$/,
     );
     if (nodeMatch) {
       const [, nodeId, sub] = nodeMatch;
       if (sub === "/websites") return { name: "websites", nodeId };
       if (sub === "/ssl") return { name: "ssl", nodeId };
       if (sub === "/tasks") return { name: "tasks", nodeId };
+      if (sub === "/files") return { name: "files", nodeId };
       if (sub === "/terminal") return { name: "terminal", nodeId };
       return { name: "node", nodeId };
     }
@@ -80,6 +83,7 @@
     ssl: "SSL 证书",
     "ssl-detail": "证书详情",
     tasks: "任务日志",
+    files: "文件",
     terminal: "终端",
     "not-found": "页面不存在",
   };
@@ -191,6 +195,8 @@
   <SSLCertDetail nodeId={route.nodeId} certId={route.certId} />
 {:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
+{:else if route.name === "files"}
+  <NodeFiles nodeId={route.nodeId} />
 {:else if route.name === "terminal"}
   <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->
   {#await loadTerminalPage()}

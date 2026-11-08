@@ -1,0 +1,498 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"host-hive/internal/storage"
+	"host-hive/internal/system"
+	"host-hive/pkg/types"
+
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	// maxFileWhitelistEntries 限制单个节点可配置的白名单路径数量。
+	maxFileWhitelistEntries = 32
+)
+
+var (
+	errFilePathInvalid = errors.New("invalid file path")
+	errFilePathDenied  = errors.New("file path outside whitelist")
+	errFileDisabled    = errors.New("file feature disabled")
+)
+
+// defaultFileSettings 是节点从未保存过文件设置时使用的默认值：
+// 默认根目录为 /，白名单仅包含 /。管理员可随后通过设置接口收紧范围。
+func defaultFileSettings(nodeID string) types.FileSettings {
+	return types.FileSettings{
+		NodeID:      nodeID,
+		Enabled:     true,
+		DefaultRoot: "/",
+		Whitelist:   []types.FilePath{{Path: "/", ReadOnly: false}},
+	}
+}
+
+// fileSettingsFor 读取节点设置；没有保存过记录时返回默认值。
+func (s *Server) fileSettingsFor(c *gin.Context, nodeID string) (types.FileSettings, error) {
+	setting, err := s.store.GetFileSetting(c.Request.Context(), nodeID)
+	if err != nil {
+		return types.FileSettings{}, err
+	}
+	if setting.UpdatedAt == "" {
+		return defaultFileSettings(nodeID), nil
+	}
+	return setting, nil
+}
+
+// fileNode 读取目标节点；不存在时写入 404，Agent 节点暂不支持文件功能时写入 501。
+func (s *Server) fileNode(c *gin.Context, id string) (types.Node, bool) {
+	node, err := s.store.GetNode(c.Request.Context(), id)
+	if errors.Is(err, storage.ErrNodeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		return types.Node{}, false
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+		return types.Node{}, false
+	}
+	if node.ConnectionType != "local" {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "Agent 节点的文件功能尚未实现"})
+		return types.Node{}, false
+	}
+	return node, true
+}
+
+// fileAccess 是校验通过的路径。Path 是用户看到的规范化路径，
+// RealPath 是解析符号链接后实际访问的路径，两者都必须在白名单内。
+type fileAccess struct {
+	Path     string
+	RealPath string
+	ReadOnly bool
+}
+
+// resolveFileAccess 校验请求路径：必须是绝对路径、位于白名单内，
+// 且解析符号链接后仍位于白名单内，防止借链接逃逸。
+func resolveFileAccess(settings types.FileSettings, requested string) (fileAccess, error) {
+	if !settings.Enabled {
+		return fileAccess{}, errFileDisabled
+	}
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		requested = settings.DefaultRoot
+	}
+	if requested == "" || strings.ContainsRune(requested, 0) || !filepath.IsAbs(requested) {
+		return fileAccess{}, errFilePathInvalid
+	}
+	cleaned := filepath.Clean(requested)
+	rule, ok := whitelistRule(settings.Whitelist, cleaned)
+	if !ok {
+		return fileAccess{}, errFilePathDenied
+	}
+	resolved, err := filepath.EvalSymlinks(cleaned)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// 路径尚不存在时保留清理后的绝对路径，由调用方返回 404。
+			return fileAccess{Path: cleaned, RealPath: cleaned, ReadOnly: rule.ReadOnly}, nil
+		}
+		return fileAccess{}, err
+	}
+	if _, ok := whitelistRule(settings.Whitelist, resolved); !ok {
+		return fileAccess{}, errFilePathDenied
+	}
+	return fileAccess{Path: cleaned, RealPath: resolved, ReadOnly: rule.ReadOnly}, nil
+}
+
+// whitelistRule 返回匹配 target 的最长白名单规则；白名单根目录是符号链接时
+// 同时比对解析后的真实路径。
+func whitelistRule(paths []types.FilePath, target string) (types.FilePath, bool) {
+	best := types.FilePath{}
+	bestLength := -1
+	for _, rule := range paths {
+		candidates := []string{rule.Path}
+		if resolved, err := filepath.EvalSymlinks(rule.Path); err == nil && resolved != rule.Path {
+			candidates = append(candidates, resolved)
+		}
+		for _, candidate := range candidates {
+			if system.PathWithin(target, candidate) && len(candidate) > bestLength {
+				best = rule
+				bestLength = len(candidate)
+			}
+		}
+	}
+	return best, bestLength >= 0
+}
+
+// writeFileAccessError 把路径校验错误映射为 HTTP 响应。
+func writeFileAccessError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, errFileDisabled):
+		c.JSON(http.StatusForbidden, gin.H{"error": "文件功能已在节点设置中停用"})
+	case errors.Is(err, errFilePathInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "路径必须是合法的绝对路径"})
+	case errors.Is(err, errFilePathDenied):
+		c.JSON(http.StatusForbidden, gin.H{"error": "路径不在该节点的文件白名单内"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法解析路径"})
+	}
+}
+
+// writeFileAccessFSError 把文件系统错误映射为 HTTP 响应。
+func writeFileAccessFSError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		c.JSON(http.StatusNotFound, gin.H{"error": "路径不存在"})
+	case errors.Is(err, os.ErrPermission):
+		c.JSON(http.StatusForbidden, gin.H{"error": "没有权限访问该路径"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法访问路径"})
+	}
+}
+
+// fileEntryFromInfo 把系统层条目转换为 API 结构。
+func fileEntryFromInfo(info system.FileEntryInfo, readOnly bool) types.FileEntry {
+	return types.FileEntry{
+		Name:       info.Name,
+		Path:       info.Path,
+		Type:       info.Type,
+		Size:       info.Size,
+		Mode:       info.Mode,
+		Owner:      info.Owner,
+		Group:      info.Group,
+		ModifiedAt: info.ModifiedAt.UTC().Format(time.RFC3339),
+		Hidden:     info.Hidden,
+		Symlink:    info.Link,
+		ReadOnly:   readOnly,
+	}
+}
+
+// ListFiles 列出节点上某个目录的内容。
+//
+// @Summary 列出目录内容
+// @Description 读取本机节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。
+// @Description path 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，
+// @Description 解析符号链接后仍须位于白名单内，否则返回 403。Agent 节点暂不支持（501）。
+// @Tags 文件
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param path query string false "目录绝对路径，省略时使用默认根目录"
+// @Param show_hidden query bool false "是否包含隐藏文件（以点开头）"
+// @Success 200 {object} types.FileList "目录内容"
+// @Failure 400 {object} apiError "路径格式无效或目标不是目录"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
+// @Failure 404 {object} apiError "节点或路径不存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Router /api/nodes/{id}/files [get]
+func (s *Server) ListFiles(c *gin.Context) {
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	settings, err := s.fileSettingsFor(c, node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	access, err := resolveFileAccess(settings, c.Query("path"))
+	if err != nil {
+		writeFileAccessError(c, err)
+		return
+	}
+	showHidden := c.Query("show_hidden") == "1" || c.Query("show_hidden") == "true"
+	infos, hiddenCount, err := system.ListDirectory(access.RealPath, showHidden)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "目录不存在"})
+			return
+		}
+		if errors.Is(err, os.ErrInvalid) || isNotDirectory(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "目标路径不是目录"})
+			return
+		}
+		writeFileAccessFSError(c, err)
+		return
+	}
+	list := types.FileList{
+		Path:        access.Path,
+		ReadOnly:    access.ReadOnly,
+		Entries:     make([]types.FileEntry, 0, len(infos)),
+		HiddenCount: hiddenCount,
+	}
+	for _, info := range infos {
+		entry := fileEntryFromInfo(info, access.ReadOnly)
+		// 列表项路径统一用用户侧路径拼接，避免符号链接解析结果泄露到导航路径。
+		entry.Path = filepath.Join(access.Path, info.Name)
+		list.Entries = append(list.Entries, entry)
+		if info.Type == "dir" {
+			list.DirCount++
+		} else {
+			list.FileCount++
+			if info.Type == "file" {
+				list.FileSize += info.Size
+			}
+		}
+	}
+	if access.Path != "/" {
+		list.Parent = filepath.Dir(access.Path)
+	}
+	if mount, err := system.MountInfo(access.RealPath); err == nil {
+		list.Mount = types.FileMount{
+			Path:           mount.Path,
+			FSType:         mount.FSType,
+			TotalBytes:     mount.TotalBytes,
+			UsedBytes:      mount.UsedBytes,
+			AvailableBytes: mount.AvailableBytes,
+		}
+	}
+	c.JSON(http.StatusOK, list)
+}
+
+// isNotDirectory 判断错误是否来自对普通文件调用 ReadDir。
+func isNotDirectory(err error) bool {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return strings.Contains(pathErr.Err.Error(), "not a directory")
+	}
+	return false
+}
+
+// GetFileStat 返回节点上单个路径的属性；目录会递归统计大小。
+//
+// @Summary 读取路径属性
+// @Description 返回单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计
+// @Description 文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true。
+// @Description path 必须是绝对路径且位于白名单内。
+// @Tags 文件
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param path query string true "文件或目录绝对路径"
+// @Success 200 {object} types.FileStat "路径属性"
+// @Failure 400 {object} apiError "路径格式无效"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
+// @Failure 404 {object} apiError "节点或路径不存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Router /api/nodes/{id}/files/stat [get]
+func (s *Server) GetFileStat(c *gin.Context) {
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	settings, err := s.fileSettingsFor(c, node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	access, err := resolveFileAccess(settings, c.Query("path"))
+	if err != nil {
+		writeFileAccessError(c, err)
+		return
+	}
+	info, err := system.ReadFileEntry(access.RealPath)
+	if err != nil {
+		writeFileAccessFSError(c, err)
+		return
+	}
+	entry := fileEntryFromInfo(info, access.ReadOnly)
+	entry.Path = access.Path
+	stat := types.FileStat{FileEntry: entry}
+	if info.Type == "dir" {
+		files, dirs, total, sizeErr := system.DirectorySummary(access.RealPath)
+		stat.FileCount = files
+		stat.DirCount = dirs
+		stat.TotalSize = total
+		stat.Truncated = errors.Is(sizeErr, system.ErrFileDirSizeLimit)
+		if sizeErr != nil && !stat.Truncated {
+			// 统计失败时仍返回基础属性，合计大小保持 0。
+			stat.TotalSize = 0
+		}
+	}
+	c.JSON(http.StatusOK, stat)
+}
+
+// DownloadFile 下载节点上的文件。
+//
+// @Summary 下载文件
+// @Description 以附件形式下载本机节点上的普通文件，响应带 Content-Disposition。
+// @Description 路径必须是绝对路径且位于白名单内；目录不可下载。
+// @Tags 文件
+// @Produce octet-stream
+// @Param id path string true "节点 ID"
+// @Param path query string true "文件绝对路径"
+// @Success 200 {file} file "文件内容"
+// @Failure 400 {object} apiError "路径格式无效或目标是目录"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
+// @Failure 404 {object} apiError "节点或文件不存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Router /api/nodes/{id}/files/download [get]
+func (s *Server) DownloadFile(c *gin.Context) {
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	settings, err := s.fileSettingsFor(c, node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	access, err := resolveFileAccess(settings, c.Query("path"))
+	if err != nil {
+		writeFileAccessError(c, err)
+		return
+	}
+	info, err := os.Stat(access.RealPath)
+	if err != nil {
+		writeFileAccessFSError(c, err)
+		return
+	}
+	if info.IsDir() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "目录不能直接下载"})
+		return
+	}
+	if !info.Mode().IsRegular() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能下载普通文件"})
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.FileAttachment(access.RealPath, info.Name())
+}
+
+// GetFileSettings 返回节点的文件页访问设置。
+//
+// @Summary 读取文件设置
+// @Description 返回节点文件页的启用状态、默认根目录和白名单路径。从未保存过时返回
+// @Description 默认值：启用、根目录 /、白名单仅包含 /。Agent 节点暂不支持（501）。
+// @Tags 文件
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Success 200 {object} types.FileSettings "文件设置"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Router /api/nodes/{id}/files/settings [get]
+func (s *Server) GetFileSettings(c *gin.Context) {
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	settings, err := s.fileSettingsFor(c, node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	c.JSON(http.StatusOK, settings)
+}
+
+// SaveFileSettings 保存节点的文件页访问设置。
+//
+// @Summary 保存文件设置
+// @Description 保存节点独立的文件页设置。白名单路径必须是绝对路径、互不重复且最多 32 条；
+// @Description 启用时白名单不能为空，默认根目录必须位于白名单内。启用状态下白名单为空的
+// @Description 请求会被拒绝；如需停用请设置 enabled 为 false。写请求要求同源 Origin。
+// @Tags 文件
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param body body types.FileSettingsInput true "设置内容"
+// @Success 200 {object} types.FileSettings "已保存的设置"
+// @Failure 400 {object} apiError "白名单或默认根目录无效"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "Origin 缺失或不一致"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Router /api/nodes/{id}/files/settings [put]
+func (s *Server) SaveFileSettings(c *gin.Context) {
+	if !sameOriginRequest(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+		return
+	}
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	var input types.FileSettingsInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+		return
+	}
+	settings, err := normalizeFileSettings(node.ID, input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := s.store.SaveFileSetting(c.Request.Context(), settings); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存文件设置"})
+		return
+	}
+	saved, err := s.store.GetFileSetting(c.Request.Context(), node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	c.JSON(http.StatusOK, saved)
+}
+
+// normalizeFileSettings 校验并规范化保存请求。
+func normalizeFileSettings(nodeID string, input types.FileSettingsInput) (types.FileSettings, error) {
+	if len(input.Whitelist) > maxFileWhitelistEntries {
+		return types.FileSettings{}, errors.New("白名单最多 32 条路径")
+	}
+	whitelist := make([]types.FilePath, 0, len(input.Whitelist))
+	seen := make(map[string]bool, len(input.Whitelist))
+	for _, item := range input.Whitelist {
+		clean, err := normalizeFilePath(item.Path)
+		if err != nil {
+			return types.FileSettings{}, err
+		}
+		if seen[clean] {
+			return types.FileSettings{}, errors.New("白名单路径不能重复")
+		}
+		seen[clean] = true
+		whitelist = append(whitelist, types.FilePath{
+			Path:     clean,
+			ReadOnly: item.ReadOnly,
+			Label:    strings.TrimSpace(item.Label),
+		})
+	}
+	if input.Enabled && len(whitelist) == 0 {
+		return types.FileSettings{}, errors.New("启用文件功能时白名单不能为空")
+	}
+	root := strings.TrimSpace(input.DefaultRoot)
+	if root == "" {
+		if len(whitelist) > 0 {
+			root = whitelist[0].Path
+		}
+	} else {
+		clean, err := normalizeFilePath(root)
+		if err != nil {
+			return types.FileSettings{}, err
+		}
+		root = clean
+	}
+	if root != "" {
+		if _, ok := whitelistRule(whitelist, root); !ok {
+			return types.FileSettings{}, errors.New("默认根目录必须位于白名单内")
+		}
+	}
+	return types.FileSettings{
+		NodeID:      nodeID,
+		Enabled:     input.Enabled,
+		DefaultRoot: root,
+		Whitelist:   whitelist,
+	}, nil
+}
+
+// normalizeFilePath 校验单条白名单路径。
+func normalizeFilePath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsRune(raw, 0) || !filepath.IsAbs(raw) {
+		return "", errors.New("路径必须是绝对路径")
+	}
+	return filepath.Clean(raw), nil
+}
