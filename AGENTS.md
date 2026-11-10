@@ -39,6 +39,19 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 
 不要把前端页面中的占位导航或静态文案当作已完成的后端能力。Nginx 安装 API 会在本机执行系统命令，仅允许回环连接；反向代理仍需自行配置访问控制，不能将其暴露给不可信网络。新增功能时应同时检查 API、持久化、页面状态和错误处理是否完整。
 
+## 开发进度
+
+按页面分区（对应 `docs/mockups/` 设计稿）的简略进度，详情见上文「项目概况」；设计稿领先实现的部分以代码为准。
+
+- 控制中心（control-center/）：✅ 已实现。本机仪表盘、节点接入审批、节点列表管理。
+- 概览（overview/）：✅ 已实现。节点详情与资源快照（30 秒采样、自动刷新）。
+- 网站（websites/）：🟡 部分实现。已实现：网站列表与增删改启停、访问日志、域名管理（别名）、URL 代理、重定向、配置文件直编、连通性探测。设计稿中尚未实现：Basic 认证（auth）、IP 允许/拒绝（allow/deny）、Gzip、WebSocket、其他设置（settings）。
+- SSL（ssl/）：✅ 已实现。acme.sh 签发（HTTP/DNS 验证）、续期、吊销、部署到网站、acme.sh 节点管理与 ACME 账户设置、证书文件查看下载。
+- 任务（tasks/）：✅ 已实现。任务日志列表与详情查看（Agent 固定任务执行记录）。
+- 终端（terminal/）：✅ 已实现。Web 终端任务。
+- 文件（files/）：🟡 第一批次。已实现本机节点只读浏览（列表、下载、属性、白名单设置 API）。其余仍为设计稿：编辑、上传、复制粘贴、权限、重命名、压缩解压、删除、搜索、远程下载、操作记录、收藏、网格视图、设置页面，以及 Agent 节点文件能力（当前返回 501）。
+- 尚未开始：SSH 管理、历史监控、数据库、计划任务、安全管理、多用户权限。
+
 ## 识图与 OCR
 
 - 需要分析截图、图片、设计稿或 PDF 时，使用 `mcp-vision` 工具，不要仅凭文件名或上下文猜测内容。
@@ -57,6 +70,7 @@ internal/storage/                   GORM SQLite 存储和数据库模型
 internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
 docs/                               swag 生成的 API 规范（docs.go 和 swagger.json）
+docs/project-structure.md           详细项目结构与开发指引
 docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files）
 data/host-hive.db                   默认 SQLite 数据库
 ```
