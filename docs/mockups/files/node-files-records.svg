@@ -248,7 +248,7 @@
 
   <text x="620" y="644" class="sans mono" font-size="10.5" fill="#38534C">/www/wwwroot/old-site</text>
 
-  <text x="620" y="660" class="sans muted" font-size="10">1.2 GB → 回收站</text>
+  <text x="620" y="660" class="sans muted" font-size="10">1.2 GB · 永久删除</text>
 
   <rect x="1046" y="637" width="45" height="20" rx="10" fill="#E7F7F0"/><circle cx="1057" cy="647" r="3" fill="#27B98F"/><text x="1064" y="651" class="sans" font-size="9.5" font-weight="600" fill="#228365">成功</text>
 

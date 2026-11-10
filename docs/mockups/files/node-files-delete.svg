@@ -94,33 +94,13 @@
   </g>
   <rect width="1440" height="940" fill="#0A1211" opacity=".62"/>
 
-  <!-- Delete confirm: recycle bin by default, permanent delete needs an extra step -->
+  <!-- Delete confirm: permanent delete, sensitive paths need an extra confirmation -->
 
   <g filter="url(#modal)"><rect x="108" y="76" width="640" height="760" rx="12" fill="#FFFFFF" stroke="#D7E2DD" stroke-width="1"/></g>
 
   <text x="132" y="110" class="sans text" font-size="15" font-weight="700">删除</text><text x="184" y="110" class="sans muted" font-size="11">5 项 · 2 个目录 · 3 个文件 · 合计 2.0 GB</text><text x="722" y="114" class="sans" font-size="23" text-anchor="middle" fill="#82928F">×</text><line x1="108" y1="132" x2="748" y2="132" stroke="#E0E9E5"/>
 
-  <text x="132" y="152" class="sans" font-size="12" fill="#38534C">删除方式</text>
-
-  <rect x="132" y="164" width="592" height="40" rx="9" fill="#F1F8F5" stroke="#27B98F" stroke-width="1.3"/>
-
-  <circle cx="148" cy="184" r="7.5" fill="none" stroke="#27B98F" stroke-width="1.5"/><circle cx="148" cy="184" r="3.4" fill="#27B98F"/>
-
-  <text x="166" y="182" class="sans text" font-size="12" font-weight="700">移入回收站</text>
-
-  <text x="238" y="182" class="sans" font-size="10.5" fill="#228365">推荐 · 保留 7 天后可还原</text>
-
-  <text x="708" y="182" class="sans" font-size="10" text-anchor="end" fill="#82928F">占用 2.0 GB 配额</text>
-
-  <rect x="132" y="210" width="592" height="40" rx="9" fill="#FBFDFC" stroke="#E4EBE8" stroke-width="1"/>
-
-  <circle cx="148" cy="230" r="7.5" fill="none" stroke="#C6D2CE" stroke-width="1.5"/>
-
-  <text x="166" y="228" class="sans text" font-size="12" font-weight="600">彻底删除</text>
-
-  <text x="226" y="228" class="sans" font-size="10.5" fill="#82928F">Shift+Delete · 不可恢复</text>
-
-  <text x="708" y="228" class="sans" font-size="10" text-anchor="end" fill="#82928F">直接释放 2.0 GB</text>
+  <rect x="132" y="164" width="592" height="66" rx="9" fill="#FDF3F2" stroke="#F0DAD7" stroke-width="1"/><circle cx="154" cy="186" r="9" fill="#B4544A" opacity=".28"/><text x="154" y="190" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#B4544A">!</text><text x="172" y="190" class="sans" font-size="11" font-weight="700" fill="#8E4A44">删除为永久删除，不可恢复</text><text x="172" y="212" class="sans" font-size="10" fill="#B4544A">删除直接释放 2.0 GB 空间，控制中心不保存任何副本，无法还原。</text>
 
   <text x="132" y="268" class="sans" font-size="12" fill="#38534C">将删除</text>
 
@@ -182,7 +162,7 @@
 
   <text x="154" y="610" class="sans" font-size="11.5" fill="#38534C">删除后刷新当前目录</text>
 
-  <line x1="108" y1="774" x2="748" y2="774" stroke="#E0E9E5"/><text x="132" y="804" class="sans muted" font-size="10">彻底删除时主按钮变为红色「永久删除」，并弹出下方的二次确认。</text><rect x="596" y="786" width="128" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="660" y="809.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">移入回收站</text><rect x="496" y="786" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="540" y="809.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
+  <line x1="108" y1="774" x2="748" y2="774" stroke="#E0E9E5"/><text x="132" y="804" class="sans muted" font-size="10">命中敏感路径时还需完成下方的二次确认。</text><rect x="596" y="786" width="128" height="38" rx="8" fill="#A94F47" stroke="#A94F47" stroke-width="1"/><text x="660" y="809.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#FFF6F4">永久删除</text><rect x="496" y="786" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="540" y="809.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
 
   <!-- Second confirm for permanent delete of a sensitive path -->
 
@@ -200,7 +180,7 @@
 
   <text x="856" y="300" class="sans" font-size="10" fill="#B4544A">/etc/nginx/nginx.conf 属于 Nginx 主配置，删除后服务无法重载。</text>
 
-  <text x="856" y="316" class="sans" font-size="10" fill="#B4544A">彻底删除不进回收站，控制中心不保存任何副本，无法还原。</text>
+  <text x="856" y="316" class="sans" font-size="10" fill="#B4544A">控制中心不保存任何副本，删除后无法还原。</text>
 
   <text x="812" y="356" class="sans" font-size="12" fill="#38534C">输入 DELETE 确认</text>
 
@@ -228,6 +208,6 @@
 
   <line x1="788" y1="634" x2="1332" y2="634" stroke="#E0E9E5"/><text x="812" y="664" class="sans muted" font-size="10">输入不匹配或未勾选确认时按钮禁用；删除进行中可取消，已删除的部分不会回滚。</text><rect x="1196" y="646" width="112" height="38" rx="8" fill="#A94F47" stroke="#A94F47" stroke-width="1"/><text x="1252" y="669.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#FFF6F4">永久删除</text><rect x="1080" y="646" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1132" y="669.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">返回上一步</text>
 
-  <text x="284" y="898" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 删除</text><text x="1406" y="898" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">默认移入节点本地回收站；彻底删除对敏感路径要求输入 DELETE，全部写入操作记录。</text>
+  <text x="284" y="898" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 删除</text><text x="1406" y="898" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">删除为永久删除、不可恢复；对敏感路径要求输入 DELETE 确认，全部写入操作记录。</text>
 
 </svg>

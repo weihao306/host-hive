@@ -4,7 +4,7 @@
 
   <rect width="1440" height="1196" fill="#F5F8F6"/>
 
-<!-- Node-scoped file settings: access scope, transfer limits, editor, recycle, audit, agent channel -->
+<!-- Node-scoped file settings: access scope, transfer limits, editor, audit, agent channel -->
 
   <rect width="250" height="1196" fill="#142A29"/>
   <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
@@ -214,27 +214,23 @@
 
   <text x="876" y="588" class="sans" font-size="11.5" fill="#38534C">编码检测</text><rect x="968" y="574" width="150" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="980" y="594" class="sans text" font-size="11">UTF-8 / GBK 自动</text><path d="m1098 588 4.5 4.5 4.5-4.5" stroke="#82928F" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="1130" y="595" class="sans" font-size="10" fill="#71817C">识别失败时只读</text>
 
-  <text x="876" y="628" class="sans" font-size="11.5" fill="#38534C">保存前备份</text><rect x="968" y="620" width="36" height="20" rx="10" fill="#27B98F"/><circle cx="994" cy="630" r="7.6" fill="#fff"/><text x="1014" y="635" class="sans muted" font-size="10">写入 <名称>.bak，保留最近 3 份</text>
+  <text x="876" y="628" class="sans" font-size="11.5" fill="#38534C">保存前备份</text><rect x="968" y="620" width="36" height="20" rx="10" fill="#27B98F"/><circle cx="994" cy="630" r="7.6" fill="#fff"/><text x="1014" y="635" class="sans muted" font-size="10">写入 &lt;名称&gt;.bak，保留最近 3 份</text>
 
   <text x="876" y="668" class="sans" font-size="11.5" fill="#38534C">冲突检测</text><rect x="968" y="660" width="36" height="20" rx="10" fill="#27B98F"/><circle cx="994" cy="670" r="7.6" fill="#fff"/><text x="1014" y="675" class="sans muted" font-size="10">比对 mtime，不一致时禁止直接保存</text>
 
   <text x="876" y="708" class="sans" font-size="11.5" fill="#38534C">扩展名过滤</text><rect x="968" y="694" width="260" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="981" y="714.5" class="sans" font-size="12" fill="#9AA9A5">留空表示不限制</text><text x="968" y="740" class="sans" font-size="10" fill="#71817C">逗号分隔，如 .conf,.ini,.sh</text>
 
-  <!-- Recycle bin, audit retention and the agent file-channel limits -->
+  <!-- Audit retention and the agent file-channel limits -->
 
-  <g filter="url(#shadow)"><rect x="284" y="780" width="554" height="260" rx="12" fill="#fff" stroke="#E8EFEC" stroke-width="1"/><rect x="852" y="780" width="554" height="260" rx="12" fill="#fff" stroke="#E8EFEC" stroke-width="1"/></g>
+  <g filter="url(#shadow)"><rect x="284" y="780" width="554" height="170" rx="12" fill="#fff" stroke="#E8EFEC" stroke-width="1"/><rect x="852" y="780" width="554" height="260" rx="12" fill="#fff" stroke="#E8EFEC" stroke-width="1"/></g>
 
-  <text x="308" y="814" class="sans text" font-size="15" font-weight="700">回收站与审计</text>
+  <text x="308" y="814" class="sans text" font-size="15" font-weight="700">操作审计</text>
 
-  <text x="308" y="846" class="sans" font-size="11.5" fill="#38534C">保留天数</text><rect x="400" y="832" width="88" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="413" y="852.5" class="sans mono text" font-size="12">7</text><text x="500" y="853" class="sans" font-size="10" fill="#71817C">设为 0 表示删除即彻底删除</text>
+  <text x="308" y="846" class="sans" font-size="11.5" fill="#38534C">记录保留</text><rect x="400" y="832" width="110" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="413" y="852.5" class="sans mono text" font-size="12">90 天</text><text x="522" y="853" class="sans" font-size="10" fill="#71817C">最多 50,000 条，超出按时间淘汰</text>
 
-  <text x="308" y="886" class="sans" font-size="11.5" fill="#38534C">容量上限</text><rect x="400" y="872" width="110" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="413" y="892.5" class="sans mono text" font-size="12">10 GB</text><text x="522" y="893" class="sans" font-size="10" fill="#71817C">超限自动清理最旧项</text>
+  <text x="308" y="886" class="sans" font-size="11.5" fill="#38534C">记录下载</text><rect x="400" y="878" width="36" height="20" rx="10" fill="#27B98F"/><circle cx="426" cy="888" r="7.6" fill="#fff"/>
 
-  <text x="308" y="926" class="sans" font-size="11.5" fill="#38534C">记录保留</text><rect x="400" y="912" width="110" height="32" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="413" y="932.5" class="sans mono text" font-size="12">90 天</text><text x="522" y="933" class="sans" font-size="10" fill="#71817C">最多 50,000 条，超出按时间淘汰</text>
-
-  <text x="308" y="966" class="sans" font-size="11.5" fill="#38534C">记录下载</text><rect x="400" y="958" width="36" height="20" rx="10" fill="#27B98F"/><circle cx="426" cy="968" r="7.6" fill="#fff"/>
-
-  <text x="308" y="1006" class="sans" font-size="11.5" fill="#38534C">记录预览</text><rect x="400" y="998" width="36" height="20" rx="10" fill="#D3DEDA"/><circle cx="410" cy="1008" r="7.6" fill="#fff"/><text x="446" y="1013" class="sans muted" font-size="10">默认不记录浏览与预览，避免噪声</text>
+  <text x="308" y="926" class="sans" font-size="11.5" fill="#38534C">记录预览</text><rect x="400" y="918" width="36" height="20" rx="10" fill="#D3DEDA"/><circle cx="410" cy="928" r="7.6" fill="#fff"/><text x="446" y="933" class="sans muted" font-size="10">默认不记录浏览与预览，避免噪声</text>
 
   <text x="876" y="814" class="sans text" font-size="15" font-weight="700">Agent 文件通道</text>
 

@@ -162,7 +162,7 @@
 
   <text x="530" y="528" class="sans" font-size="11.5">逐项决定</text>
 
-  <text x="220" y="546" class="sans" font-size="10" fill="#71817C">「覆盖」会先把原文件移入回收站；只读文件覆盖前需要先改权限。</text>
+  <text x="220" y="546" class="sans" font-size="10" fill="#71817C">「覆盖」会直接替换原文件、不可恢复；只读文件覆盖前需要先改权限。</text>
 
   <text x="132" y="570" class="sans" font-size="12" fill="#38534C">待粘贴</text>
 
