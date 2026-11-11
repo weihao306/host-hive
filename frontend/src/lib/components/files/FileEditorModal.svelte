@@ -1,7 +1,24 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ApiError } from "../../api/client";
-  import { getFileContent, saveFileContent } from "../../api/files";
+  import {
+    getFileContent,
+    saveFileContent,
+    createFileContent,
+  } from "../../api/files";
+  import {
+    decodeText,
+    encodeText,
+    detectLanguage,
+    findMatches as matchesFor,
+    replaceMatches,
+    nextMatch,
+    formatNginx,
+    highlightLine,
+    type Encoding,
+    type Ending,
+    type Language,
+  } from "../../utils/fileEditor";
   import { formatBytes } from "../../utils/format";
   import type { FileContent } from "../../types/files";
 
@@ -35,9 +52,32 @@
   let cursor = $state(0);
   let lastSaved = $state("");
   let textarea = $state<HTMLTextAreaElement>();
-  const dirty = $derived(Boolean(file && content !== file.content));
+  let currentPath = $state("");
+  let encoding = $state<Encoding>("UTF-8");
+  let ending = $state<Ending>("LF");
+  let language = $state<Language>("text");
+  let baseline = $state("");
+  let history = $state<
+    { content: string; encoding: Encoding; ending: Ending }[]
+  >([]);
+  let historyIndex = $state(0);
+  let fullscreen = $state(false);
+  let saveAsOpen = $state(false);
+  let saveAsPath = $state("");
+  let scrollTop = $state(0);
+  let scrollLeft = $state(0);
+  let viewportHeight = $state(600);
+  let findInput = $state<HTMLInputElement>();
+  let diskChangedAt = $state("");
+  let checkingDisk = false;
+  let disposed = false;
+  const diskLines = $derived(decodeText(diskContent).content.split("\n"));
+  const serialized = $derived(encodeText(content, encoding, ending));
+  const dirty = $derived(Boolean(file && serialized !== baseline));
   const canEdit = $derived(
-    Boolean(file?.editable && !readOnlyMode && !conflict),
+    Boolean(
+      file?.editable && !readOnlyMode && !conflict && !loading && !saving,
+    ),
   );
   const lines = $derived(
     content === "" ? ([] as string[]) : content.split("\n"),
@@ -46,6 +86,15 @@
     lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length,
   );
   const line = $derived(content.slice(0, cursor).split("\n").length);
+  const firstVisibleLine = $derived(
+    Math.max(0, Math.floor(scrollTop / 22) - 8),
+  );
+  const visibleLines = $derived(
+    (content === "" ? [""] : lines).slice(
+      firstVisibleLine,
+      firstVisibleLine + Math.ceil(viewportHeight / 22) + 17,
+    ),
+  );
   const column = $derived(
     (content.slice(0, cursor).split("\n").at(-1)?.length ?? 0) + 1,
   );
@@ -53,12 +102,24 @@
   async function load() {
     loading = true;
     error = "";
-    conflict = false;
     try {
-      file = await getFileContent(nodeId, path);
-      content = file.content;
+      file = await getFileContent(nodeId, currentPath);
+      conflict = false;
+      const decoded = decodeText(file.content);
+      content = decoded.content;
+      encoding = decoded.encoding;
+      ending = decoded.ending;
+      baseline = encodeText(content, encoding, ending);
+      history = [{ content, encoding, ending }];
+      historyIndex = 0;
+      diffOpen = false;
+      matchIndex = 0;
+      diskChangedAt = "";
+      scrollTop = 0;
+      scrollLeft = 0;
       readOnlyMode = !file.editable;
       cursor = 0;
+      requestAnimationFrame(() => textarea?.focus());
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "无法读取文件";
     } finally {
@@ -67,17 +128,17 @@
   }
 
   async function save() {
-    if (!file?.editable || !dirty || saving || conflict) return;
+    if (!canEdit || !file || !dirty) return;
     saving = true;
     error = "";
     conflict = false;
     try {
       file = await saveFileContent(nodeId, {
-        path,
-        content,
+        path: currentPath,
+        content: serialized,
         modified_ns: file.modified_ns,
       });
-      content = file.content;
+      baseline = file.content;
       lastSaved = new Date().toLocaleTimeString("zh-CN", { hour12: false });
       onsaved();
     } catch (cause) {
@@ -89,58 +150,159 @@
   }
 
   function close() {
+    if (saving) return;
     if (dirty && !window.confirm("文件有未保存的修改，确定关闭吗？")) return;
     onclose();
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (event.target instanceof Element && !event.target.closest(".editor"))
+      return;
+    if (event.key === "Tab" && event.target !== textarea) {
+      const dialog = (event.target as Element)?.closest(".editor");
+      const controls = dialog?.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea",
+      );
+      if (controls?.length) {
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && event.target === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && event.target === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      void save();
+      if (event.shiftKey) openSaveAs();
+      else void save();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      ["z", "y"].includes(event.key.toLowerCase()) &&
+      event.target === textarea
+    ) {
+      event.preventDefault();
+      travel(event.key.toLowerCase() === "y" || event.shiftKey ? 1 : -1);
     } else if (event.key === "Escape") {
-      if (findOpen) findOpen = false;
+      if (saveAsOpen) saveAsOpen = false;
+      else if (diffOpen) diffOpen = false;
+      else if (findOpen) findOpen = false;
       else close();
     } else if (
       (event.ctrlKey || event.metaKey) &&
       event.key.toLowerCase() === "f"
     ) {
       event.preventDefault();
-      findOpen = !findOpen;
+      openFind();
+    }
+  }
+
+  function record() {
+    const previous = history[historyIndex];
+    if (
+      previous?.content === content &&
+      previous.encoding === encoding &&
+      previous.ending === ending
+    )
+      return;
+    history = [
+      ...history.slice(0, historyIndex + 1),
+      { content, encoding, ending },
+    ].slice(-100);
+    let total = history.reduce(
+      (sum, entry) => sum + entry.content.length * 2,
+      0,
+    );
+    while (history.length > 2 && total > 20 * 1024 * 1024) {
+      total -= history[0].content.length * 2;
+      history.shift();
+    }
+    historyIndex = history.length - 1;
+  }
+
+  function travel(direction: number) {
+    if (!canEdit) return;
+    const next = historyIndex + direction;
+    if (!history[next]) return;
+    historyIndex = next;
+    ({ content, encoding, ending } = history[next]);
+    cursor = Math.min(cursor, content.length);
+  }
+
+  function openFind() {
+    findOpen = !findOpen;
+    if (findOpen) requestAnimationFrame(() => findInput?.focus());
+  }
+
+  function openSaveAs() {
+    if (!canEdit) return;
+    saveAsPath = currentPath + ".copy";
+    saveAsOpen = true;
+  }
+
+  async function saveAs() {
+    if (!canEdit || !saveAsPath.startsWith("/")) return;
+    saving = true;
+    error = "";
+    try {
+      file = await createFileContent(nodeId, {
+        path: saveAsPath,
+        content: serialized,
+      });
+      currentPath = file.path;
+      baseline = file.content;
+      saveAsOpen = false;
+      lastSaved = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      onsaved();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "另存为失败";
+    } finally {
+      saving = false;
+    }
+  }
+
+  function reload() {
+    if (
+      !loading &&
+      !saving &&
+      (!dirty || window.confirm("放弃未保存的修改并重新加载？"))
+    )
+      void load();
+  }
+
+  function formatDocument() {
+    if (!canEdit) return;
+    try {
+      if (language === "nginx") content = formatNginx(content);
+      else if (language === "json")
+        content = JSON.stringify(JSON.parse(content), null, 4) + "\n";
+      record();
+    } catch {
+      error = "JSON 格式无效，无法格式化";
     }
   }
 
   function findMatches(): number[] {
-    if (!findText) return [];
-    const haystack = matchCase ? content : content.toLocaleLowerCase();
-    const needle = matchCase ? findText : findText.toLocaleLowerCase();
-    const matches: number[] = [];
-    let from = 0;
-    while (from <= haystack.length - needle.length) {
-      const index = haystack.indexOf(needle, from);
-      if (index < 0) break;
-      matches.push(index);
-      from = index + needle.length;
-    }
-    return matches;
+    return matchesFor(content, findText, matchCase);
   }
 
-  function findNext(direction = 1) {
+  function findNext(direction = 1, includeCurrent = false, focus = true) {
     const matches = findMatches();
     if (!matches.length) return;
-    const next =
-      direction > 0
-        ? (matches.find((index) => index >= cursor) ?? matches[0])
-        : ([...matches].reverse().find((index) => index < cursor) ??
-          matches.at(-1)!);
+    const next = nextMatch(matches, cursor, direction, includeCurrent)!;
     matchIndex = matches.indexOf(next) + 1;
     cursor = next;
     requestAnimationFrame(() => {
-      textarea?.focus();
+      if (focus) textarea?.focus();
       textarea?.setSelectionRange(next, next + findText.length);
     });
   }
 
   function replaceCurrent() {
+    if (!canEdit) return;
     const match = findMatches().find((index) => index === cursor);
     if (match === undefined) return findNext();
     content =
@@ -148,66 +310,25 @@
       replaceText +
       content.slice(match + findText.length);
     cursor = match + replaceText.length;
-    findNext();
+    record();
+    findNext(1, true);
   }
 
   function replaceAll() {
-    if (!findText) return;
-    const escaped = findText.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
-    content = content.replace(
-      new RegExp(escaped, matchCase ? "g" : "gi"),
-      () => replaceText,
-    );
-  }
-
-  function formatText() {
-    if (!file?.path.toLowerCase().endsWith(".conf")) return;
-    const indent = " ".repeat(4);
-    let depth = 0;
-    let quote = "";
-    content = content
-      .split("\n")
-      .map((raw) => {
-        const text = raw.trim();
-        if (!text) return raw;
-        if (text.startsWith("#")) return indent.repeat(depth) + text;
-        if (text.startsWith("}")) depth = Math.max(0, depth - 1);
-        const result = indent.repeat(depth) + text;
-        let opens = 0;
-        let closes = 0;
-        let escaped = false;
-        for (const char of text) {
-          if (escaped) {
-            escaped = false;
-            continue;
-          }
-          if (char === "\\") {
-            escaped = true;
-            continue;
-          }
-          if (quote) {
-            if (char === quote) quote = "";
-            continue;
-          }
-          if (char === "'" || char === '"') {
-            quote = char;
-            continue;
-          }
-          if (char === "#") break;
-          if (char === "{") opens++;
-          if (char === "}") closes++;
-        }
-        depth = Math.max(0, depth + opens - closes);
-        return result;
-      })
-      .join("\n");
+    if (!canEdit || !findText) return;
+    content = replaceMatches(content, findText, replaceText, matchCase);
+    record();
+    matchIndex = 0;
   }
 
   async function compareDisk() {
     diffLoading = true;
     try {
-      const latest = await getFileContent(nodeId, path);
+      const latest = await getFileContent(nodeId, currentPath);
       diskContent = latest.content;
+      diskChangedAt = new Date(latest.modified_at).toLocaleString("zh-CN", {
+        hour12: false,
+      });
       diffOpen = true;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "无法读取磁盘版本";
@@ -216,8 +337,65 @@
     }
   }
 
+  async function checkDisk() {
+    if (
+      disposed ||
+      checkingDisk ||
+      loading ||
+      saving ||
+      conflict ||
+      !file?.editable ||
+      document.hidden
+    )
+      return;
+    checkingDisk = true;
+    const expected = file;
+    const expectedPath = currentPath;
+    try {
+      const latest = await getFileContent(nodeId, expectedPath);
+      if (
+        !disposed &&
+        !loading &&
+        !saving &&
+        file === expected &&
+        currentPath === expectedPath &&
+        latest.modified_ns !== expected.modified_ns
+      ) {
+        conflict = true;
+        diskContent = latest.content;
+        diskChangedAt = new Date(latest.modified_at).toLocaleString("zh-CN", {
+          hour12: false,
+        });
+      }
+    } catch {
+      // Keep local edits on transient read errors; saving still checks mtime.
+    } finally {
+      checkingDisk = false;
+    }
+  }
+
   onMount(() => {
+    const previousFocus = document.activeElement;
+    currentPath = path;
+    language = detectLanguage(path);
     void load();
+    const timer = window.setInterval(() => void checkDisk(), 10000);
+    const onFocus = () => void checkDisk();
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("beforeunload", beforeUnload);
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
   });
 </script>
 
@@ -232,6 +410,7 @@
 >
   <div
     class="editor"
+    class:fullscreen
     role="dialog"
     aria-modal="true"
     aria-label="文件预览与编辑"
@@ -239,10 +418,12 @@
   >
     <header class="titlebar">
       <div class="file-title">
-        <b>{path.split("/").at(-1)}</b><span class="path">{path}</span>
+        <b>{currentPath.split("/").at(-1)}</b><span class="path"
+          >{currentPath}</span
+        >
       </div>
       {#if file}<div class="meta">
-          <span>UTF-8</span><span>LF</span><span
+          <span>{encoding}</span><span>{ending}</span><span
             >{file.mode} · {file.owner}:{file.group}</span
           ><span>{formatBytes(file.size)} · {file.line_count} 行</span>
         </div>{/if}
@@ -262,12 +443,54 @@
           disabled={!canEdit || !dirty || saving}
           onclick={() => void save()}>{saving ? "保存中…" : "保存"}</button
         >
+        <button type="button" disabled={!canEdit} onclick={openSaveAs}
+          >另存为…</button
+        >
         <button
           type="button"
-          onclick={() => (findOpen = !findOpen)}
-          aria-expanded={findOpen}>查找替换</button
+          disabled={!canEdit || historyIndex === 0}
+          onclick={() => travel(-1)}>撤销</button
         >
-        <button type="button" onclick={formatText} disabled={!canEdit}
+        <button
+          type="button"
+          disabled={!canEdit || historyIndex === history.length - 1}
+          onclick={() => travel(1)}>重做</button
+        >
+        <select aria-label="语言模式" bind:value={language}>
+          <option value="nginx">nginx</option><option value="json">JSON</option
+          ><option value="shell">Shell</option><option value="text"
+            >纯文本</option
+          >
+        </select>
+        <select
+          aria-label="文件编码"
+          value={encoding}
+          disabled={!canEdit}
+          onchange={(event) => {
+            encoding = event.currentTarget.value as Encoding;
+            record();
+          }}
+        >
+          <option>UTF-8</option><option>UTF-8 BOM</option>
+        </select>
+        <select
+          aria-label="换行符"
+          value={ending}
+          disabled={!canEdit}
+          onchange={(event) => {
+            ending = event.currentTarget.value as Ending;
+            record();
+          }}
+        >
+          <option>LF</option><option>CRLF</option><option>CR</option>
+        </select>
+        <button type="button" onclick={openFind} aria-expanded={findOpen}
+          >查找替换</button
+        >
+        <button
+          type="button"
+          onclick={formatDocument}
+          disabled={!canEdit || !["nginx", "json"].includes(language)}
           >格式化</button
         >
         <label class="readonly-toggle"
@@ -277,17 +500,17 @@
             disabled={!file?.editable}
           /> 只读模式</label
         >
+        <button type="button" disabled={loading || saving} onclick={reload}
+          >重新加载</button
+        >
         <button
           type="button"
-          disabled={loading || saving}
-          onclick={() => {
-            if (!dirty || window.confirm("放弃未保存的修改并重新加载？"))
-              void load();
-          }}>重新加载</button
+          aria-label={fullscreen ? "退出全屏" : "全屏"}
+          onclick={() => (fullscreen = !fullscreen)}>⧉</button
         >
         {#if file && !file.editable}<span class="readonly"
             >{file.reason === "too_large"
-              ? "文件超过 5 MiB，仅支持只读查看"
+              ? "文件超过 5 MiB，仅预览前 512 KiB（只读）"
               : "白名单设置为只读"}</span
           >{/if}
       </div>
@@ -295,7 +518,11 @@
     {#if conflict}
       <div class="notice conflict">
         <div>
-          <b>磁盘上的文件已被其他进程修改</b><small
+          <b
+            >磁盘上的文件已被其他进程修改{diskChangedAt
+              ? `（${diskChangedAt}）`
+              : ""}</b
+          ><small
             >保存已停止，避免覆盖磁盘上的新内容。请重新加载磁盘版本后再继续编辑。</small
           >
         </div>
@@ -304,15 +531,37 @@
           onclick={() => void compareDisk()}
           disabled={diffLoading}>对比差异</button
         >
+        <button type="button" onclick={reload}>重新加载</button>
+      </div>
+    {/if}
+    {#if error}<div class="notice error" role="alert">{error}</div>{/if}
+    {#if saveAsOpen}
+      <form
+        class="save-as"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void saveAs();
+        }}
+      >
+        <label
+          >另存为绝对路径<input
+            aria-label="另存为路径"
+            bind:value={saveAsPath}
+            required
+            disabled={saving}
+          /></label
+        >
+        <span>仅创建白名单内的新文件，不覆盖已有文件。</span>
         <button
           type="button"
-          onclick={() => {
-            if (!dirty || window.confirm("放弃未保存的修改并重新加载？"))
-              void load();
-          }}>重新加载</button
+          disabled={saving}
+          onclick={() => (saveAsOpen = false)}>取消另存为</button
         >
-      </div>
-    {:else if error}<div class="notice error" role="alert">{error}</div>{/if}
+        <button type="submit" disabled={!canEdit || !saveAsPath.startsWith("/")}
+          >创建并保存</button
+        >
+      </form>
+    {/if}
     {#if diffOpen}
       <dialog class="diff-view" open aria-label="文件差异">
         <header>
@@ -322,14 +571,25 @@
             onclick={() => (diffOpen = false)}>×</button
           >
         </header>
+        <p class="diff-summary">
+          按行标色显示不同内容；编辑版本：{encoding} / {ending}，磁盘版本：{decodeText(
+            diskContent,
+          ).encoding} / {decodeText(diskContent).ending}
+        </p>
         <div class="diff-columns">
           <div>
             <h3>编辑内容</h3>
-            <pre>{content}</pre>
+            <pre>{#each lines as text, i}<span
+                  class:diff-changed={text !== diskLines[i]}
+                  >{text || " "}{"\n"}</span
+                >{/each}</pre>
           </div>
           <div>
             <h3>磁盘内容</h3>
-            <pre>{diskContent}</pre>
+            <pre>{#each diskLines as text, i}<span
+                  class:diff-changed={text !== lines[i]}
+                  >{text || " "}{"\n"}</span
+                >{/each}</pre>
           </div>
         </div>
       </dialog>
@@ -339,11 +599,13 @@
         <div class="find-row">
           <input
             aria-label="查找"
+            bind:this={findInput}
             placeholder="查找"
-            bind:value={findText}
-            oninput={() => {
+            value={findText}
+            oninput={(event) => {
+              findText = event.currentTarget.value;
               matchIndex = 0;
-              findNext();
+              findNext(1, true, false);
             }}
           /><span
             >{findMatches().length
@@ -360,7 +622,13 @@
           ><button
             type="button"
             class:active={matchCase}
-            onclick={() => (matchCase = !matchCase)}>Aa</button
+            aria-label="区分大小写"
+            aria-pressed={matchCase}
+            onclick={() => {
+              matchCase = !matchCase;
+              matchIndex = 0;
+              findNext(1, true, false);
+            }}>Aa</button
           >
         </div>
         <div class="find-row">
@@ -390,50 +658,72 @@
       </div>
     {:else if file}
       <div class="code-area">
-        <div class="gutter" aria-hidden="true">
-          {#each Array.from({ length: Math.max(1, lineCount) }, (_, i) => i + 1) as number}<span
-              >{number}</span
+        <div
+          class="gutter"
+          aria-hidden="true"
+          style:transform={`translateY(${firstVisibleLine * 22 - scrollTop}px)`}
+        >
+          {#each visibleLines.map((_, i) => firstVisibleLine + i + 1) as number}<span
+              class:current={number === line}>{number}</span
             >{/each}
         </div>
-        <textarea
-          aria-label="文件内容"
-          spellcheck="false"
-          autocapitalize="off"
-          autocomplete="off"
-          bind:value={content}
-          bind:this={textarea}
-          readonly={!canEdit}
-          onkeyup={(event) => {
-            cursor = event.currentTarget.selectionStart;
-          }}
-          onclick={(event) => {
-            cursor = event.currentTarget.selectionStart;
-          }}
-          onselect={(event) => {
-            cursor = event.currentTarget.selectionStart;
-          }}
-          oninput={(event) => {
-            cursor = event.currentTarget.selectionStart;
-          }}
-          onkeydown={(event) => {
-            if (event.key === "Tab" && canEdit) {
-              event.preventDefault();
-              const start = event.currentTarget.selectionStart;
-              const end = event.currentTarget.selectionEnd;
-              content = content.slice(0, start) + "    " + content.slice(end);
-              cursor = start + 4;
-              requestAnimationFrame(() =>
-                textarea?.setSelectionRange(cursor, cursor),
-              );
-            }
-          }}></textarea>
+        <div class="code-input" bind:clientHeight={viewportHeight}>
+          <pre
+            class="highlight"
+            aria-hidden="true"
+            style:transform={`translate(-${scrollLeft}px, ${firstVisibleLine * 22 - scrollTop}px)`}>{#each visibleLines as text, i}<span
+                class="code-line"
+                class:current={firstVisibleLine + i + 1 === line}
+                >{@html highlightLine(text, language) || " "}</span
+              >{/each}</pre>
+          <textarea
+            aria-label="文件内容"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            value={content}
+            bind:this={textarea}
+            readonly={!canEdit}
+            onkeyup={(event) => {
+              cursor = event.currentTarget.selectionStart;
+            }}
+            onclick={(event) => {
+              cursor = event.currentTarget.selectionStart;
+            }}
+            onselect={(event) => {
+              cursor = event.currentTarget.selectionStart;
+            }}
+            oninput={(event) => {
+              content = event.currentTarget.value;
+              cursor = event.currentTarget.selectionStart;
+              record();
+            }}
+            onscroll={(event) => {
+              scrollTop = event.currentTarget.scrollTop;
+              scrollLeft = event.currentTarget.scrollLeft;
+            }}
+            onkeydown={(event) => {
+              if (event.key === "Tab" && canEdit) {
+                event.preventDefault();
+                const start = event.currentTarget.selectionStart;
+                const end = event.currentTarget.selectionEnd;
+                content = content.slice(0, start) + "    " + content.slice(end);
+                record();
+                cursor = start + 4;
+                requestAnimationFrame(() =>
+                  textarea?.setSelectionRange(cursor, cursor),
+                );
+              }
+            }}></textarea>
+        </div>
       </div>
     {/if}
     {#if file?.reason !== "binary"}
       <footer class="status">
-        <span>行 {line}, 列 {column}</span><span>空格: 4</span><span>UTF-8</span
-        ><span>LF</span><span
-          >{path.toLowerCase().endsWith(".conf") ? "nginx" : "纯文本"}</span
+        <span>行 {line}, 列 {column}</span><span>空格: 4</span><span
+          >{encoding}</span
+        ><span>{ending}</span><span
+          >{language === "text" ? "纯文本" : language}</span
         ><span>{lineCount} 行</span><span class:changed={dirty}
           >{dirty
             ? "已修改 · 未保存"
@@ -443,9 +733,13 @@
         >
       </footer>
       <div class="footer">
-        <span>Ctrl+S 保存 · 关闭时会确认未保存的修改</span>
+        <span>Ctrl+S 保存 · Ctrl+F 查找替换 · 关闭时确认未保存变更</span>
         <div>
           <button type="button" onclick={close}>取消</button><button
+            type="button"
+            disabled={loading || saving}
+            onclick={reload}>重新加载</button
+          ><button
             class="primary"
             type="button"
             disabled={!canEdit || !dirty || saving}
@@ -473,6 +767,7 @@
     background: #0a1211a8;
   }
   .editor {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: min(1100px, 100%);
@@ -483,6 +778,56 @@
     background: #fff;
     box-shadow: 0 18px 60px #0004;
     color: #1c302e;
+  }
+  .editor.fullscreen {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    position: fixed;
+    inset: 0;
+    border-radius: 0;
+    box-sizing: border-box;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+    flex: none;
+  }
+  .toolbar select {
+    height: 32px;
+    max-width: 110px;
+    border: 1px solid #d2ded8;
+    border-radius: 7px;
+    background: #fafcfa;
+    color: #526662;
+    font-size: 11px;
+  }
+  .save-as {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    font-size: 11px;
+  }
+  .save-as label {
+    flex: 1;
+    min-width: 180px;
+  }
+  .save-as input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+  }
+  .save-as button {
+    padding: 7px 10px;
+    border: 1px solid #d2ded8;
+    border-radius: 7px;
+    background: #fff;
+    color: #526662;
+  }
+  .diff-changed {
+    background: #fbe8c5;
+    color: #6b4013;
   }
   .titlebar {
     display: flex;
@@ -583,8 +928,8 @@
   .find-panel {
     position: absolute;
     z-index: 2;
-    top: 166px;
-    right: max(calc((100% - 1100px) / 2 + 36px), 36px);
+    top: 150px;
+    right: 24px;
     display: grid;
     gap: 8px;
     width: min(360px, calc(100vw - 40px));
@@ -664,6 +1009,11 @@
     min-height: 0;
     flex: 1;
   }
+  .diff-summary {
+    margin: 8px 16px;
+    font-size: 11px;
+    color: #82928f;
+  }
   .diff-columns > div {
     min-width: 0;
     overflow: auto;
@@ -719,7 +1069,8 @@
     border: 1px solid #e4ebe8;
     border-radius: 8px;
     background: #fdfefd;
-    overflow: auto;
+    overflow: hidden;
+    position: relative;
   }
   .gutter {
     flex: none;
@@ -735,8 +1086,60 @@
       12px/22px ui-monospace,
       monospace;
     user-select: none;
+    align-self: flex-start;
+    z-index: 1;
+  }
+  .gutter .current {
+    color: #228365;
+    font-weight: bold;
+  }
+  .code-input {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .highlight {
+    position: absolute;
+    inset: 0 auto auto 0;
+    min-width: 100%;
+    margin: 0;
+    padding: 12px 14px;
+    box-sizing: border-box;
+    pointer-events: none;
+    white-space: pre;
+    tab-size: 4;
+    font:
+      12px/22px ui-monospace,
+      SFMono-Regular,
+      Consolas,
+      monospace;
+  }
+  .code-line {
+    display: block;
+    min-height: 22px;
+  }
+  .code-line.current {
+    background: #eaf7f1;
+  }
+  :global(.highlight .tok-comment) {
+    color: #879b92;
+  }
+  :global(.highlight .tok-string) {
+    color: #b77b34;
+  }
+  :global(.highlight .tok-keyword) {
+    color: #2f7d63;
+  }
+  :global(.highlight .tok-number) {
+    color: #6965c5;
   }
   .code-area textarea {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     flex: 1;
     min-width: 0;
     min-height: 100%;
@@ -745,7 +1148,8 @@
     border: 0;
     outline: 0;
     background: transparent;
-    color: #30413e;
+    color: transparent;
+    caret-color: #228365;
     white-space: pre;
     overflow: auto;
     tab-size: 4;
@@ -754,6 +1158,13 @@
       SFMono-Regular,
       Consolas,
       monospace;
+  }
+  .code-area textarea::selection {
+    background: #9adbc8a8;
+    color: #1c302e;
+  }
+  .code-area textarea:read-only {
+    cursor: text;
   }
   .state {
     flex: 1;
@@ -883,6 +1294,20 @@
     border-color: #364640;
   }
   :global(html[data-theme="dark"]) .code-area textarea {
+    color: transparent;
+    caret-color: #6de1be;
+  }
+  :global(html[data-theme="dark"]) .highlight {
     color: #d1ded9;
+  }
+  :global(html[data-theme="dark"]) .code-line.current {
+    background: #24413d;
+  }
+  :global(html[data-theme="dark"]) .toolbar select,
+  :global(html[data-theme="dark"]) .save-as input,
+  :global(html[data-theme="dark"]) .save-as button {
+    background: #202d29;
+    color: #d1ded9;
+    border-color: #364640;
   }
 </style>

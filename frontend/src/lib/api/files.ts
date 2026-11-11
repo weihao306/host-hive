@@ -1,5 +1,10 @@
 import { apiFetch } from "./client";
-import type { FileContent, FileList, FileSettings, FileStat } from "../types/files";
+import type {
+  FileContent,
+  FileList,
+  FileSettings,
+  FileStat,
+} from "../types/files";
 
 function base(nodeId: string): string {
   return `/api/nodes/${encodeURIComponent(nodeId)}/files`;
@@ -32,15 +37,33 @@ export async function getFileStat(
   );
 }
 
-export async function getFileContent(nodeId: string, path: string): Promise<FileContent> {
-  return apiFetch<FileContent>(`${base(nodeId)}/content?path=${encodeURIComponent(path)}`);
+export async function getFileContent(
+  nodeId: string,
+  path: string,
+): Promise<FileContent> {
+  return apiFetch<FileContent>(
+    `${base(nodeId)}/content?path=${encodeURIComponent(path)}`,
+  );
 }
 
 export async function saveFileContent(
   nodeId: string,
   input: { path: string; content: string; modified_ns: string },
 ): Promise<FileContent> {
-  return apiFetch<FileContent>(`${base(nodeId)}/content`, { method: "PUT", body: input });
+  return apiFetch<FileContent>(`${base(nodeId)}/content`, {
+    method: "PUT",
+    body: input,
+  });
+}
+
+export async function createFileContent(
+  nodeId: string,
+  input: { path: string; content: string },
+): Promise<FileContent> {
+  return apiFetch<FileContent>(`${base(nodeId)}/content`, {
+    method: "POST",
+    body: input,
+  });
 }
 
 export async function getFileSettings(

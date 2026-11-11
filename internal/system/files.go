@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -22,8 +23,11 @@ var ErrFileDirSizeLimit = errors.New("directory size limit reached")
 // 超过该大小的文件仍可浏览和下载，但编辑器以只读方式打开或直接拒绝。
 const MaxFileContentSize = 5 << 20
 
+// MaxFilePreviewSize bounds read-only previews of larger files.
+const MaxFilePreviewSize = 512 << 10
+
 // FileContentResult 是编辑器读取文件内容的结果。Editable 为 false 时
-// Reason 说明原因（too_large、binary 或 read_only），Content 为空。
+// Reason 说明原因（too_large 或 binary）；too_large 带有界文本预览，binary 不返回内容。
 type FileContentResult struct {
 	Content  string
 	Size     int64
@@ -31,7 +35,7 @@ type FileContentResult struct {
 	Reason   string
 }
 
-// ReadFileContent 读取普通文件内容供编辑器使用。超过 5 MiB 或内容中
+// ReadFileContent 读取普通文件内容供编辑器使用。超过 5 MiB 返回有界文本预览；内容中
 // 检出 NUL 字节（视为二进制）时返回不可编辑结果，不返回内容。
 func ReadFileContent(path string) (FileContentResult, error) {
 	info, err := os.Stat(path)
@@ -41,17 +45,59 @@ func ReadFileContent(path string) (FileContentResult, error) {
 	if !info.Mode().IsRegular() {
 		return FileContentResult{}, fmt.Errorf("not a regular file: %s", path)
 	}
-	if info.Size() > MaxFileContentSize {
-		return FileContentResult{Size: info.Size(), Reason: "too_large"}, nil
-	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return FileContentResult{}, err
+	}
+	defer file.Close()
+	limit := int64(MaxFileContentSize + 1)
+	if info.Size() > MaxFileContentSize {
+		limit = MaxFilePreviewSize
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	if err != nil {
+		return FileContentResult{}, err
+	}
+	tooLarge := info.Size() > MaxFileContentSize || len(data) > MaxFileContentSize
+	if tooLarge {
+		if len(data) > MaxFilePreviewSize {
+			data = data[:MaxFilePreviewSize]
+		}
+		// A bounded preview may end inside a UTF-8 rune.
+		end := len(data)
+		for end > 0 && end > len(data)-utf8.UTFMax && !utf8.RuneStart(data[end-1]) {
+			end--
+		}
+		if end > 0 && !utf8.Valid(data[end-1:]) {
+			data = data[:end-1]
+		}
 	}
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return FileContentResult{Size: info.Size(), Reason: "binary"}, nil
 	}
+	if tooLarge {
+		return FileContentResult{Content: string(data), Size: info.Size(), Reason: "too_large"}, nil
+	}
 	return FileContentResult{Content: string(data), Size: info.Size(), Editable: true}, nil
+}
+
+// CreateFileContentAtomic publishes a complete file without overwriting an
+// existing destination. The temporary file and destination share a directory.
+func CreateFileContentAtomic(path string, content []byte) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".host-hive-edit-*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	defer os.Remove(name)
+	if _, err := temp.Write(content); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Link(name, path)
 }
 
 // WriteFileContentAtomic 原子写回文件内容：先写入同目录临时文件，

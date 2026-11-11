@@ -95,6 +95,12 @@
   <rect width="1440" height="1048" fill="#0A1211" opacity=".62"/>
 
   <!-- Text editor modal: full-screen dialog over the browser -->
+  <!-- Implemented selectors: nginx/JSON/Shell/plain text; UTF-8/UTF-8 BOM;
+       LF/CRLF/CR. Formatting supports nginx indentation and JSON only.
+       Save As creates a new writable whitelist path without overwriting.
+       External changes are checked every 10 seconds and on window focus;
+       the notice reports disk mtime, not the identity of the writing process.
+       Diff view marks lines with different content in two columns. -->
 
   <g filter="url(#modal)"><rect x="170" y="80" width="1100" height="884" rx="12" fill="#FFFFFF" stroke="#D7E2DD" stroke-width="1"/></g>
 
@@ -150,9 +156,9 @@
 
   <text x="216" y="219" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#A9782E">!</text>
 
-  <text x="234" y="212" class="sans" font-size="11" font-weight="600" fill="#8E692F">磁盘上的文件已被其他进程修改（10:41:02，Nginx reload 写入）</text>
+  <text x="234" y="212" class="sans" font-size="11" font-weight="600" fill="#8E692F">磁盘上的文件已被其他进程修改（2026/11/11 10:41:02）</text>
 
-  <text x="234" y="228" class="sans" font-size="10" fill="#A9782E">直接保存会覆盖磁盘上的新内容；建议先对比差异或重新加载。</text>
+  <text x="234" y="228" class="sans" font-size="10" fill="#A9782E">已停止编辑和保存，避免覆盖磁盘新内容；请先对比差异或重新加载。</text>
 
   <rect x="1016" y="201" width="104" height="28" rx="8" fill="#FFF8EC" stroke="#F1E2C7" stroke-width="1"/><text x="1068" y="218.6" class="sans" font-size="10" text-anchor="middle" fill="#A9782E">对比差异</text>
 
@@ -390,8 +396,8 @@
 
   <text x="1232" y="874" class="sans muted" font-size="10" text-anchor="end">上次保存 10:38:41</text>
 
-  <line x1="170" y1="902" x2="1270" y2="902" stroke="#E0E9E5"/><text x="194" y="932" class="sans muted" font-size="10">Ctrl+S 保存 · Ctrl+F 查找替换 · 关闭时有未保存变更需要二次确认 · 超过 5 MB 或二进制文件以只读方式打开</text><rect x="1138" y="914" width="108" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="1192" y="937.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">保存</text><rect x="1022" y="914" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1074" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">重新加载</text><rect x="922" y="914" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="966" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
+  <line x1="170" y1="902" x2="1270" y2="902" stroke="#E0E9E5"/><text x="194" y="932" class="sans muted" font-size="10">Ctrl+S 保存 · Ctrl+F 查找替换 · 关闭时确认未保存变更 · 大于 5 MiB 预览前 512 KiB；二进制无法预览</text><rect x="1138" y="914" width="108" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="1192" y="937.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">保存</text><rect x="1022" y="914" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1074" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">重新加载</text><rect x="922" y="914" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="966" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
 
-  <text x="284" y="1006" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 文本编辑器</text><text x="1406" y="1006" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">编辑器读写走文件通道，不落库；支持查找替换、只读模式与 Ctrl+S；mtime 冲突时停止编辑并要求重新加载。</text>
+  <text x="284" y="1006" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 文本编辑器</text><text x="1406" y="1006" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">本机读写不落库；另存为仅创建新文件；UTF-8/BOM、LF/CRLF/CR；定期检查 mtime，冲突时停止编辑并要求重载。</text>
 
 </svg>

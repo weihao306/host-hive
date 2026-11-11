@@ -1433,7 +1433,7 @@
         },
         "/api/nodes/{id}/files/content": {
             "get": {
-                "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容\n含 NUL 字节（二进制）时 editable 为 false 且不返回内容；白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
+                "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容\n含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
                 "produces": [
                     "application/json"
                 ],
@@ -1565,6 +1565,81 @@
                     },
                     "501": {
                         "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "在白名单可写目录中创建新文件，权限为 0600，内容不落库；不覆盖已有文件。仅支持本机节点，要求同源 Origin。UTF-8 文本上限 5 MiB，允许 UTF-8 BOM。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "另存为文本文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "新文件路径和内容（不需要 modified_ns）",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileContentInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建后的文件内容与元数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileContent"
+                        }
+                    },
+                    "400": {
+                        "description": "路径或文本内容无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 无效或路径不可写",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或父目录不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "目标已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -5532,6 +5607,9 @@
                 "content": {
                     "type": "string"
                 },
+                "directory": {
+                    "type": "boolean"
+                },
                 "editable": {
                     "type": "boolean"
                 },
@@ -5599,6 +5677,9 @@
         "types.FileEntry": {
             "type": "object",
             "properties": {
+                "directory": {
+                    "type": "boolean"
+                },
                 "group": {
                     "type": "string"
                 },
@@ -5748,6 +5829,9 @@
             "properties": {
                 "dir_count": {
                     "type": "integer"
+                },
+                "directory": {
+                    "type": "boolean"
                 },
                 "file_count": {
                     "type": "integer"

@@ -77,7 +77,8 @@ type FileStat struct {
 
 // FileContent 是编辑器读取文件内容的响应。ModifiedNs 是加载时刻的
 // 修改时间（Unix 纳秒），保存时回传用于冲突检测。Editable 为 false 时
-// Reason 取值 too_large、binary 或 read_only，Content 为空。
+// Reason 取值 too_large、binary 或 read_only。binary 不返回内容，
+// too_large 返回最多 512 KiB 文本预览，read_only 返回完整文本。
 type FileContent struct {
 	FileEntry
 	Content    string `json:"content"`

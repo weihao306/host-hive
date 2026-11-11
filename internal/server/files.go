@@ -505,7 +505,7 @@ func normalizeFilePath(raw string) (string, error) {
 // @Summary 读取文件内容
 // @Description 以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与
 // @Description 修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容
-// @Description 含 NUL 字节（二进制）时 editable 为 false 且不返回内容；白名单只读路径
+// @Description 含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径
 // @Description 同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。
 // @Tags 文件
 // @Produce json
@@ -566,7 +566,7 @@ func (s *Server) readFileContent(c *gin.Context, nodeID, rawPath string) (types.
 	}
 	result.Content = loaded.Content
 	result.LineCount = countLines(loaded.Content)
-	if access.ReadOnly {
+	if access.ReadOnly && loaded.Editable {
 		// 只读路径仍然展示内容，但编辑器以只读模式打开。
 		result.Editable = false
 		result.Reason = "read_only"
@@ -691,4 +691,88 @@ func (s *Server) SaveFileContent(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, saved)
+}
+
+// CreateFileContent creates the editor's Save As destination.
+// @Summary 另存为文本文件
+// @Description 在白名单可写目录中创建新文件，权限为 0600，内容不落库；不覆盖已有文件。仅支持本机节点，要求同源 Origin。UTF-8 文本上限 5 MiB，允许 UTF-8 BOM。
+// @Tags 文件
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID"
+// @Param body body types.FileContentInput true "新文件路径和内容（不需要 modified_ns）"
+// @Success 201 {object} types.FileContent "创建后的文件内容与元数据"
+// @Failure 400 {object} apiError "路径或文本内容无效"
+// @Failure 401 {object} apiError "未登录"
+// @Failure 403 {object} apiError "Origin 无效或路径不可写"
+// @Failure 404 {object} apiError "节点或父目录不存在"
+// @Failure 409 {object} apiError "目标已存在"
+// @Failure 501 {object} apiError "Agent 节点暂不支持"
+// @Router /api/nodes/{id}/files/content [post]
+func (s *Server) CreateFileContent(c *gin.Context) {
+	if !sameOriginRequest(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+		return
+	}
+	node, ok := s.fileNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	var input types.FileContentInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+		return
+	}
+	input.Path = strings.TrimSpace(input.Path)
+	if !filepath.IsAbs(input.Path) || strings.ContainsRune(input.Path, 0) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "路径或请求格式无效"})
+		return
+	}
+	if len(input.Content) > system.MaxFileContentSize || strings.ContainsRune(input.Content, 0) || !utf8.ValidString(input.Content) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "内容必须为不含 NUL 的 UTF-8 文本，且不超过 5 MiB"})
+		return
+	}
+	settings, err := s.fileSettingsFor(c, node.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	path := filepath.Clean(input.Path)
+	rule, allowed := whitelistRule(settings.Whitelist, path)
+	if !settings.Enabled || !allowed || rule.ReadOnly {
+		writeFileAccessError(c, errFilePathDenied)
+		return
+	}
+	parent, err := resolveFileAccess(settings, filepath.Dir(path))
+	if err != nil {
+		writeFileAccessError(c, err)
+		return
+	}
+	parentInfo, err := os.Stat(parent.RealPath)
+	if err != nil {
+		writeFileAccessFSError(c, err)
+		return
+	}
+	if !parentInfo.IsDir() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "父路径不是目录"})
+		return
+	}
+	realPath := filepath.Join(parent.RealPath, filepath.Base(path))
+	realRule, allowed := whitelistRule(settings.Whitelist, realPath)
+	if parent.ReadOnly || !allowed || realRule.ReadOnly {
+		writeFileAccessError(c, errFilePathDenied)
+		return
+	}
+	if err := system.CreateFileContentAtomic(realPath, []byte(input.Content)); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			c.JSON(http.StatusConflict, gin.H{"error": "目标已存在，请选择新文件名"})
+			return
+		}
+		writeFileAccessFSError(c, err)
+		return
+	}
+	created, ok := s.readFileContent(c, node.ID, path)
+	if ok {
+		c.JSON(http.StatusCreated, created)
+	}
 }
