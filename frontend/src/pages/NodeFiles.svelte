@@ -9,7 +9,12 @@
     listFiles,
   } from "../lib/api/files";
   import { formatBytes } from "../lib/utils/format";
-  import type { FileEntry, FileList, FileSettings, FileStat } from "../lib/types/files";
+  import type {
+    FileEntry,
+    FileList,
+    FileSettings,
+    FileStat,
+  } from "../lib/types/files";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
@@ -85,7 +90,9 @@
   });
 
   const canGoBack = $derived(historyCursor > 0);
-  const canGoForward = $derived(historyCursor >= 0 && historyCursor < history.length - 1);
+  const canGoForward = $derived(
+    historyCursor >= 0 && historyCursor < history.length - 1,
+  );
   const canGoUp = $derived(Boolean(list?.parent));
   const usage = $derived(
     list?.mount && list.mount.total_bytes > 0
@@ -99,7 +106,8 @@
   }
 
   function syncURL(path: string) {
-    const suffix = path && path !== "/" ? `?path=${encodeURIComponent(path)}` : "";
+    const suffix =
+      path && path !== "/" ? `?path=${encodeURIComponent(path)}` : "";
     window.history.replaceState(
       null,
       "",
@@ -204,19 +212,27 @@
     if (/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/.test(name)) return "archive";
     if (/\.(conf|ini|yaml|yml|json|toml|xml)$/.test(name)) return "config";
     if (/\.(sh|bash|zsh|py|js|ts|go)$/.test(name)) return "script";
-    if (/\.(log|out)$/.test(name) || name.startsWith("id_") || name.endsWith(".key") || name.endsWith(".pem")) return "log";
+    if (
+      /\.(log|out)$/.test(name) ||
+      name.startsWith("id_") ||
+      name.endsWith(".key") ||
+      name.endsWith(".pem")
+    )
+      return "log";
     return "file";
   }
 
   onMount(() => {
     void (async () => {
-      const initialPath = new URLSearchParams(window.location.search).get("path") || "";
+      const initialPath =
+        new URLSearchParams(window.location.search).get("path") || "";
       const [nodeResult, settingsResult] = await Promise.allSettled([
         getNode(pathNodeID),
         getFileSettings(pathNodeID),
       ]);
       if (nodeResult.status === "fulfilled") node = nodeResult.value;
-      if (settingsResult.status === "fulfilled") settings = settingsResult.value;
+      if (settingsResult.status === "fulfilled")
+        settings = settingsResult.value;
       await loadPath(initialPath);
     })();
   });
@@ -252,8 +268,17 @@
   <!-- 文件服务状态条：挂载点与容量来自目录所在文件系统。 -->
   <section class="service-bar card">
     <span class="service-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path
+          d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+        />
       </svg>
     </span>
     <div class="service-text">
@@ -264,7 +289,9 @@
         {:else if settings && !settings.enabled}
           文件功能已在节点设置中停用
         {:else}
-          本机节点 · 控制中心直接读写文件系统 · 运行身份 root{list?.mount.path ? ` · 挂载点 ${list.mount.path}${list.mount.fs_type ? ` (${list.mount.fs_type})` : ""}` : ""}
+          本机节点 · 控制中心直接读写文件系统 · 运行身份 root{list?.mount.path
+            ? ` · 挂载点 ${list.mount.path}${list.mount.fs_type ? ` (${list.mount.fs_type})` : ""}`
+            : ""}
         {/if}
       </small>
     </div>
@@ -274,8 +301,14 @@
         <span class="usage-track" aria-hidden="true">
           <i style={`width:${usage.toFixed(1)}%`}></i>
         </span>
-        <b>{formatBytes(list.mount.used_bytes)} / {formatBytes(list.mount.total_bytes)}</b>
-        <span class="usage-free">可用 {formatBytes(list.mount.available_bytes)}</span>
+        <b
+          >{formatBytes(list.mount.used_bytes)} / {formatBytes(
+            list.mount.total_bytes,
+          )}</b
+        >
+        <span class="usage-free"
+          >可用 {formatBytes(list.mount.available_bytes)}</span
+        >
       </div>
     {/if}
   </section>
@@ -283,13 +316,47 @@
   <!-- 路径栏：历史导航、可点击的面包屑、手输绝对路径。 -->
   <section class="path-bar card">
     <div class="path-controls">
-      <button type="button" class="icon-button" onclick={goBack} disabled={!canGoBack} title="后退" aria-label="后退">‹</button>
-      <button type="button" class="icon-button" onclick={goForward} disabled={!canGoForward} title="前进" aria-label="前进">›</button>
-      <button type="button" class="icon-button" onclick={goUp} disabled={!canGoUp} title="上级目录" aria-label="上级目录">↑</button>
-      <button type="button" class="icon-button" onclick={() => void loadPath(currentPath, false)} disabled={loading} title="刷新" aria-label="刷新">⟳</button>
+      <button
+        type="button"
+        class="icon-button"
+        onclick={goBack}
+        disabled={!canGoBack}
+        title="后退"
+        aria-label="后退">‹</button
+      >
+      <button
+        type="button"
+        class="icon-button"
+        onclick={goForward}
+        disabled={!canGoForward}
+        title="前进"
+        aria-label="前进">›</button
+      >
+      <button
+        type="button"
+        class="icon-button"
+        onclick={goUp}
+        disabled={!canGoUp}
+        title="上级目录"
+        aria-label="上级目录">↑</button
+      >
+      <button
+        type="button"
+        class="icon-button"
+        onclick={() => void loadPath(currentPath, false)}
+        disabled={loading}
+        title="刷新"
+        aria-label="刷新">⟳</button
+      >
     </div>
     {#if pathEditing}
-      <form class="path-input" onsubmit={(event) => { event.preventDefault(); submitPath(); }}>
+      <form
+        class="path-input"
+        onsubmit={(event) => {
+          event.preventDefault();
+          submitPath();
+        }}
+      >
         <input
           bind:value={pathDraft}
           aria-label="输入绝对路径"
@@ -311,17 +378,27 @@
             type="button"
             class="crumb"
             class:current={index === breadcrumbs.length - 1}
-            onclick={() => void loadPath(crumb.path)}
-          >{crumb.label}</button>
+            onclick={() => void loadPath(crumb.path)}>{crumb.label}</button
+          >
         {/each}
         <button
           type="button"
           class="edit-path"
           title="输入绝对路径"
           aria-label="输入绝对路径"
-          onclick={() => { pathDraft = currentPath; pathEditing = true; }}
+          onclick={() => {
+            pathDraft = currentPath;
+            pathEditing = true;
+          }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
             <path d="M4 20l1-5L16 4l3 3L8 18z" /><path d="M14.5 5.5l3 3" />
           </svg>
         </button>
@@ -333,10 +410,20 @@
   <!-- 工具栏：目录内搜索与显示选项。写操作将在后续批次提供。 -->
   <section class="toolbar card">
     <label class="search-box">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      >
         <circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" />
       </svg>
-      <input bind:value={query} placeholder="搜索当前目录中的名称" aria-label="搜索当前目录中的名称" />
+      <input
+        bind:value={query}
+        placeholder="搜索当前目录中的名称"
+        aria-label="搜索当前目录中的名称"
+      />
     </label>
     <label class="check">
       <input
@@ -346,7 +433,9 @@
       />
       显示隐藏文件
     </label>
-    <span class="toolbar-note">可编辑白名单内的文本文件 · 新建与上传暂不可用</span>
+    <span class="toolbar-note"
+      >可编辑白名单内的文本文件 · 新建与上传暂不可用</span
+    >
   </section>
 
   {#if errorMessage}
@@ -358,7 +447,8 @@
       <div>
         <b>共 {list?.entries.length ?? 0} 项</b>
         <small>
-          {list?.dir_count ?? 0} 个目录 · {list?.file_count ?? 0} 个文件 · 文件合计 {formatBytes(list?.file_size)}
+          {list?.dir_count ?? 0} 个目录 · {list?.file_count ?? 0} 个文件 · 文件合计
+          {formatBytes(list?.file_size)}
           {#if list && list.hidden_count > 0}· 已隐藏 {list.hidden_count} 项{/if}
         </small>
       </div>
@@ -370,19 +460,31 @@
         <thead>
           <tr>
             <th class="col-name">
-              <button type="button" class="sort-head" onclick={() => toggleSort("name")}>
+              <button
+                type="button"
+                class="sort-head"
+                onclick={() => toggleSort("name")}
+              >
                 文件名 {sortKey === "name" ? (sortAsc ? "↑" : "↓") : ""}
               </button>
             </th>
             <th class="col-size">
-              <button type="button" class="sort-head" onclick={() => toggleSort("size")}>
+              <button
+                type="button"
+                class="sort-head"
+                onclick={() => toggleSort("size")}
+              >
                 大小 {sortKey === "size" ? (sortAsc ? "↑" : "↓") : ""}
               </button>
             </th>
             <th class="col-mode">权限</th>
             <th class="col-owner">所有者</th>
             <th class="col-time">
-              <button type="button" class="sort-head" onclick={() => toggleSort("time")}>
+              <button
+                type="button"
+                class="sort-head"
+                onclick={() => toggleSort("time")}
+              >
                 修改时间 {sortKey === "time" ? (sortAsc ? "↑" : "↓") : ""}
               </button>
             </th>
@@ -393,48 +495,117 @@
           {#if loading && !list}
             <tr><td colspan="6" class="state">正在读取目录…</td></tr>
           {:else if entries.length === 0}
-            <tr><td colspan="6" class="state">{query ? "没有匹配的条目" : "目录为空"}</td></tr>
+            <tr
+              ><td colspan="6" class="state"
+                >{query ? "没有匹配的条目" : "目录为空"}</td
+              ></tr
+            >
           {:else}
             {#each entries as entry (entry.path)}
               <tr>
                 <td class="col-name">
-                  <span class={`entry-icon kind-${fileKind(entry)}`} aria-hidden="true">
+                  <span
+                    class={`entry-icon kind-${fileKind(entry)}`}
+                    aria-hidden="true"
+                  >
                     {#if entry.type === "dir"}
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-                        <path d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        />
                       </svg>
                     {:else if entry.type === "symlink"}
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-                        <path d="M10 14a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1" /><path d="M14 10a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1" />
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                      >
+                        <path
+                          d="M10 14a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"
+                        /><path
+                          d="M14 10a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"
+                        />
                       </svg>
                     {:else}
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-                        <path d="M6.5 3.5h7l4 4v13h-11z" /><path d="M13.5 3.5v4h4" />
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M6.5 3.5h7l4 4v13h-11z" /><path
+                          d="M13.5 3.5v4h4"
+                        />
                       </svg>
                     {/if}
                   </span>
                   {#if entry.type === "dir" || entry.directory}
-                    <button type="button" class="entry-name dir" onclick={() => openEntry(entry)}>{entry.name}</button>
+                    <button
+                      type="button"
+                      class="entry-name dir"
+                      onclick={() => openEntry(entry)}>{entry.name}</button
+                    >
+                  {:else if entry.type === "file"}
+                    <button
+                      type="button"
+                      class="entry-name file-name"
+                      onclick={() => {
+                        editingPath = entry.path;
+                      }}>{entry.name}</button
+                    >
                   {:else}
                     <span class="entry-name">{entry.name}</span>
                   {/if}
                   {#if entry.hidden}<span class="chip">隐藏</span>{/if}
-                  {#if entry.symlink}<span class="chip">链接 → {entry.symlink}</span>{/if}
+                  {#if entry.symlink}<span class="chip"
+                      >链接 → {entry.symlink}</span
+                    >{/if}
                 </td>
-                <td class="col-size mono">{entry.type === "dir" ? "—" : formatBytes(entry.size)}</td>
+                <td class="col-size mono"
+                  >{entry.type === "dir" ? "—" : formatBytes(entry.size)}</td
+                >
                 <td class="col-mode mono">{entry.mode || "—"}</td>
                 <td class="col-owner">{entry.owner}:{entry.group}</td>
                 <td class="col-time">{formatModified(entry.modified_at)}</td>
                 <td class="col-actions">
                   {#if entry.type === "dir" || entry.directory}
-                    <button type="button" class="row-button" onclick={() => openEntry(entry)}>打开</button>
+                    <button
+                      type="button"
+                      class="row-button"
+                      onclick={() => openEntry(entry)}>打开</button
+                    >
                   {:else}
-                    <a class="row-button" href={fileDownloadURL(pathNodeID, entry.path)} download>下载</a>
+                    <a
+                      class="row-button"
+                      href={fileDownloadURL(pathNodeID, entry.path)}
+                      download>下载</a
+                    >
                     {#if entry.type === "file"}
-                      <button type="button" class="row-button" disabled={entry.read_only} title={entry.read_only ? "该路径为只读" : "编辑文件"} onclick={() => { editingPath = entry.path; }}>编辑</button>
+                      <button
+                        type="button"
+                        class="row-button"
+                        disabled={entry.read_only}
+                        title={entry.read_only ? "该路径为只读" : "编辑文件"}
+                        onclick={() => {
+                          editingPath = entry.path;
+                        }}>编辑</button
+                      >
                     {/if}
                   {/if}
-                  <button type="button" class="row-button" onclick={() => void showStat(entry)}>属性</button>
+                  <button
+                    type="button"
+                    class="row-button"
+                    onclick={() => void showStat(entry)}>属性</button
+                  >
                 </td>
               </tr>
             {/each}
@@ -444,18 +615,31 @@
     </div>
 
     <footer class="entry-foot">
-      <span>已加载 {list?.entries.length ?? 0} / {list?.entries.length ?? 0} 项</span>
+      <span
+        >已加载 {list?.entries.length ?? 0} / {list?.entries.length ?? 0} 项</span
+      >
       <span>路径必须在节点文件白名单内；符号链接解析后仍须位于白名单内。</span>
     </footer>
   </section>
 </NodeShell>
 
 {#if statEntry || statLoading || statError}
-  <div class="modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeStat(); }}>
+  <div
+    class="modal-backdrop"
+    role="presentation"
+    onclick={(event) => {
+      if (event.target === event.currentTarget) closeStat();
+    }}
+  >
     <div class="modal" role="dialog" aria-modal="true" aria-label="文件属性">
       <header>
         <h2>属性</h2>
-        <button type="button" class="close-button" onclick={closeStat} aria-label="关闭">×</button>
+        <button
+          type="button"
+          class="close-button"
+          onclick={closeStat}
+          aria-label="关闭">×</button
+        >
       </header>
       {#if statLoading}
         <p class="modal-state">正在读取属性…</p>
@@ -463,15 +647,51 @@
         <p class="modal-state error-text">{statError}</p>
       {:else if statEntry}
         <dl>
-          <div><dt>名称</dt><dd>{statEntry.name}</dd></div>
-          <div><dt>路径</dt><dd class="mono break">{statEntry.path}</dd></div>
-          <div><dt>类型</dt><dd>{statEntry.type === "dir" ? "目录" : statEntry.type === "file" ? "文件" : statEntry.type === "symlink" ? "符号链接" : "其他"}</dd></div>
-          <div><dt>大小</dt><dd>{statEntry.type === "dir" ? `${formatBytes(statEntry.total_size)}（${statEntry.dir_count} 个目录 · ${statEntry.file_count} 个文件${statEntry.truncated ? "，统计未完成" : ""}）` : formatBytes(statEntry.size)}</dd></div>
-          <div><dt>权限</dt><dd class="mono">{statEntry.mode || "—"}</dd></div>
-          <div><dt>所有者</dt><dd>{statEntry.owner}:{statEntry.group}</dd></div>
-          <div><dt>修改时间</dt><dd>{formatModified(statEntry.modified_at)}</dd></div>
+          <div>
+            <dt>名称</dt>
+            <dd>{statEntry.name}</dd>
+          </div>
+          <div>
+            <dt>路径</dt>
+            <dd class="mono break">{statEntry.path}</dd>
+          </div>
+          <div>
+            <dt>类型</dt>
+            <dd>
+              {statEntry.type === "dir"
+                ? "目录"
+                : statEntry.type === "file"
+                  ? "文件"
+                  : statEntry.type === "symlink"
+                    ? "符号链接"
+                    : "其他"}
+            </dd>
+          </div>
+          <div>
+            <dt>大小</dt>
+            <dd>
+              {statEntry.type === "dir"
+                ? `${formatBytes(statEntry.total_size)}（${statEntry.dir_count} 个目录 · ${statEntry.file_count} 个文件${statEntry.truncated ? "，统计未完成" : ""}）`
+                : formatBytes(statEntry.size)}
+            </dd>
+          </div>
+          <div>
+            <dt>权限</dt>
+            <dd class="mono">{statEntry.mode || "—"}</dd>
+          </div>
+          <div>
+            <dt>所有者</dt>
+            <dd>{statEntry.owner}:{statEntry.group}</dd>
+          </div>
+          <div>
+            <dt>修改时间</dt>
+            <dd>{formatModified(statEntry.modified_at)}</dd>
+          </div>
           {#if statEntry.symlink}
-            <div><dt>链接目标</dt><dd class="mono break">{statEntry.symlink}</dd></div>
+            <div>
+              <dt>链接目标</dt>
+              <dd class="mono break">{statEntry.symlink}</dd>
+            </div>
           {/if}
         </dl>
       {/if}
@@ -483,7 +703,9 @@
   <FileEditorModal
     nodeId={pathNodeID}
     path={editingPath}
-    onclose={() => { editingPath = ""; }}
+    onclose={() => {
+      editingPath = "";
+    }}
     onsaved={() => void loadPath(currentPath, false)}
   />
 {/if}
@@ -902,8 +1124,20 @@
   }
 
   .entry-name {
+    border: 0;
+    background: none;
+    padding: 0;
     color: #1c302e;
     font-size: 12.5px;
+  }
+
+  .entry-name.file-name {
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .entry-name.file-name:hover {
+    color: #228365;
   }
 
   .entry-name.dir {
