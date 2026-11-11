@@ -122,6 +122,7 @@ type FileEntryInfo struct {
 	ModifiedAt time.Time
 	Hidden     bool
 	Link       string
+	Directory  bool
 }
 
 // FileMountInfo 是路径所在文件系统的挂载点和容量。
@@ -189,6 +190,9 @@ func ReadFileEntry(path string) (FileEntryInfo, error) {
 		entry.Type = "symlink"
 		if target, err := os.Readlink(path); err == nil {
 			entry.Link = target
+		}
+		if targetInfo, err := os.Stat(path); err == nil && targetInfo.IsDir() {
+			entry.Directory = true
 		}
 	default:
 		if info.Mode().IsRegular() {

@@ -168,6 +168,7 @@ func fileEntryFromInfo(info system.FileEntryInfo, readOnly bool) types.FileEntry
 		ModifiedAt: info.ModifiedAt.UTC().Format(time.RFC3339),
 		Hidden:     info.Hidden,
 		Symlink:    info.Link,
+		Directory:  info.Directory,
 		ReadOnly:   readOnly,
 	}
 }

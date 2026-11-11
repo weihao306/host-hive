@@ -47,6 +47,7 @@ type FileEntry struct {
 	ModifiedAt string `json:"modified_at"`
 	Hidden     bool   `json:"hidden"`
 	Symlink    string `json:"symlink,omitempty"`
+	Directory  bool   `json:"directory"`
 	ReadOnly   bool   `json:"read_only"`
 }
 

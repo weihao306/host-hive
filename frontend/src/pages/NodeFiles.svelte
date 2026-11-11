@@ -56,8 +56,8 @@
       ? items.filter((item) => item.name.toLowerCase().includes(keyword))
       : items;
     return [...filtered].sort((left, right) => {
-      const leftDir = left.type === "dir";
-      const rightDir = right.type === "dir";
+      const leftDir = left.type === "dir" || left.directory;
+      const rightDir = right.type === "dir" || right.directory;
       if (leftDir !== rightDir) return leftDir ? -1 : 1;
       let order = 0;
       if (sortKey === "size") {
@@ -149,7 +149,7 @@
   }
 
   function openEntry(entry: FileEntry) {
-    if (entry.type === "dir") {
+    if (entry.type === "dir" || entry.directory) {
       void loadPath(entry.path);
     }
   }
@@ -413,7 +413,7 @@
                       </svg>
                     {/if}
                   </span>
-                  {#if entry.type === "dir"}
+                  {#if entry.type === "dir" || entry.directory}
                     <button type="button" class="entry-name dir" onclick={() => openEntry(entry)}>{entry.name}</button>
                   {:else}
                     <span class="entry-name">{entry.name}</span>
@@ -426,7 +426,7 @@
                 <td class="col-owner">{entry.owner}:{entry.group}</td>
                 <td class="col-time">{formatModified(entry.modified_at)}</td>
                 <td class="col-actions">
-                  {#if entry.type === "dir"}
+                  {#if entry.type === "dir" || entry.directory}
                     <button type="button" class="row-button" onclick={() => openEntry(entry)}>打开</button>
                   {:else}
                     <a class="row-button" href={fileDownloadURL(pathNodeID, entry.path)} download>下载</a>

@@ -35,6 +35,7 @@ export interface FileEntry {
   modified_at: string;
   hidden: boolean;
   symlink?: string;
+  directory: boolean;
   read_only: boolean;
 }
 

@@ -121,6 +121,57 @@ func TestListFilesSortsAndFiltersHidden(t *testing.T) {
 	}
 }
 
+func TestListFilesMarksDirectorySymlinkAndCountsItAsDirectory(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "inside.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "directory-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(root), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	var list types.FileList
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	var directoryLink *types.FileEntry
+	for i := range list.Entries {
+		if list.Entries[i].Name == "directory-link" {
+			directoryLink = &list.Entries[i]
+			break
+		}
+	}
+	if directoryLink == nil {
+		t.Fatal("directory symlink missing from listing")
+	}
+	if directoryLink.Type != "symlink" || !directoryLink.Directory {
+		t.Fatalf("directory symlink metadata = %+v", *directoryLink)
+	}
+	if list.DirCount != 1 || list.FileCount != 1 {
+		t.Fatalf("directory/file counts = %d/%d, want 1/1 (physical directory only)", list.DirCount, list.FileCount)
+	}
+
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(link), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("list through directory symlink status=%d body=%s", response.Code, response.Body)
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Path != link || len(list.Entries) != 1 || list.Entries[0].Path != filepath.Join(link, "inside.txt") {
+		t.Fatalf("listing through link = %+v", list)
+	}
+}
+
 func TestListFilesDefaultRootAndRejectsOutsideWhitelist(t *testing.T) {
 	_, router, root := newFileTestRouter(t)
 	writeTestFile(t, filepath.Join(root, "a.txt"), "a")
