@@ -392,6 +392,6 @@
 
   <line x1="170" y1="902" x2="1270" y2="902" stroke="#E0E9E5"/><text x="194" y="932" class="sans muted" font-size="10">Ctrl+S 保存 · Ctrl+F 查找替换 · 关闭时有未保存变更需要二次确认 · 超过 5 MB 或二进制文件以只读方式打开</text><rect x="1138" y="914" width="108" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="1192" y="937.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">保存</text><rect x="1022" y="914" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1074" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">重新加载</text><rect x="922" y="914" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="966" y="937.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
 
-  <text x="284" y="1006" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 文本编辑器</text><text x="1406" y="1006" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">编辑器读写走文件通道，不落库；保存前做 mtime 冲突检测，冲突时禁用保存并要求重新加载或对比。</text>
+  <text x="284" y="1006" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 文本编辑器</text><text x="1406" y="1006" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">编辑器读写走文件通道，不落库；保存前做 mtime 冲突检测，冲突时禁用保存并要求重新加载。</text>
 
 </svg>

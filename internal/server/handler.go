@@ -264,6 +264,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.PUT("/nodes/:id/files/settings", s.SaveFileSettings)
 	r.GET("/nodes/:id/files/stat", s.GetFileStat)
 	r.GET("/nodes/:id/files/download", s.DownloadFile)
+	r.GET("/nodes/:id/files/content", s.GetFileContent)
+	r.PUT("/nodes/:id/files/content", s.SaveFileContent)
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
 	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)

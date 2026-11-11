@@ -73,3 +73,29 @@ type FileStat struct {
 	TotalSize int64 `json:"total_size"`
 	Truncated bool  `json:"truncated"`
 }
+
+// FileContent 是编辑器读取文件内容的响应。ModifiedNs 是加载时刻的
+// 修改时间（Unix 纳秒），保存时回传用于冲突检测。Editable 为 false 时
+// Reason 取值 too_large、binary 或 read_only，Content 为空。
+type FileContent struct {
+	FileEntry
+	Content    string `json:"content"`
+	Editable   bool   `json:"editable"`
+	Reason     string `json:"reason,omitempty"`
+	ModifiedNs string `json:"modified_ns"`
+	LineCount  int    `json:"line_count"`
+}
+
+// FileContentInput 是保存文件内容的请求体。ModifiedNs 必须与磁盘上
+// 当前的修改时间一致，否则返回 409 要求重新加载。
+type FileContentInput struct {
+	Path       string `json:"path" binding:"required"`
+	Content    string `json:"content"`
+	ModifiedNs string `json:"modified_ns"`
+}
+
+// FileConflict 是保存冲突（409）时返回的磁盘现状，供前端提示并重新加载。
+type FileConflict struct {
+	Error      string `json:"error"`
+	ModifiedNs string `json:"modified_ns"`
+}

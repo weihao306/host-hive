@@ -1431,6 +1431,147 @@
                 }
             }
         },
+        "/api/nodes/{id}/files/content": {
+            "get": {
+                "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容\n含 NUL 字节（二进制）时 editable 为 false 且不返回内容；白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "读取文件内容",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "文件绝对路径",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文件内容与元数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileContent"
+                        }
+                    },
+                    "400": {
+                        "description": "路径格式无效或目标不是普通文件",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "文件功能已停用或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或文件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "写回本机节点上普通文件的内容。请求携带读取时的 modified_ns 做冲突检测，\n与磁盘当前修改时间不一致时返回 409 及磁盘现状，要求重新加载后重试。\n内容超过 5 MiB、含 NUL 字节或非法 UTF-8 时拒绝；白名单只读路径拒绝（403）。\n写入通过同目录临时文件加重命名原子替换，保留原权限与属主。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "保存文件内容",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "保存内容",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileContentInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存后的文件内容与元数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileContent"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式、路径或内容无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin 缺失、白名单只读或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或文件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "磁盘文件已被其他进程修改",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileConflict"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 节点暂不支持文件功能",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/files/download": {
             "get": {
                 "description": "以附件形式下载本机节点上的普通文件，响应带 Content-Disposition。\n路径必须是绝对路径且位于白名单内；目录不可下载。",
@@ -5371,6 +5512,87 @@
                 "secret": {
                     "description": "Secret 为 true 时页面用密码框展示，列表只显示掩码。",
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FileConflict": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "modified_ns": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileContent": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "editable": {
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "line_count": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "modified_at": {
+                    "type": "string"
+                },
+                "modified_ns": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "symlink": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileContentInput": {
+            "type": "object",
+            "required": [
+                "path"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "modified_ns": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
                 }
             }
         },

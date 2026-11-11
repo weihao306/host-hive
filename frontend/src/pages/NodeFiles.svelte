@@ -12,6 +12,7 @@
   import type { FileEntry, FileList, FileSettings, FileStat } from "../lib/types/files";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -34,6 +35,7 @@
   let statEntry = $state<FileStat | null>(null);
   let statLoading = $state(false);
   let statError = $state("");
+  let editingPath = $state("");
 
   // 浏览历史保存在内存中；地址栏同步当前路径，刷新页面后可恢复到同一目录。
   let history = $state<string[]>([]);
@@ -344,7 +346,7 @@
       />
       显示隐藏文件
     </label>
-    <span class="toolbar-note">只读浏览 · 新建、上传与编辑将在后续批次提供</span>
+    <span class="toolbar-note">可编辑白名单内的文本文件 · 新建与上传暂不可用</span>
   </section>
 
   {#if errorMessage}
@@ -428,6 +430,9 @@
                     <button type="button" class="row-button" onclick={() => openEntry(entry)}>打开</button>
                   {:else}
                     <a class="row-button" href={fileDownloadURL(pathNodeID, entry.path)} download>下载</a>
+                    {#if entry.type === "file"}
+                      <button type="button" class="row-button" disabled={entry.read_only} title={entry.read_only ? "该路径为只读" : "编辑文件"} onclick={() => { editingPath = entry.path; }}>编辑</button>
+                    {/if}
                   {/if}
                   <button type="button" class="row-button" onclick={() => void showStat(entry)}>属性</button>
                 </td>
@@ -472,6 +477,15 @@
       {/if}
     </div>
   </div>
+{/if}
+
+{#if editingPath}
+  <FileEditorModal
+    nodeId={pathNodeID}
+    path={editingPath}
+    onclose={() => { editingPath = ""; }}
+    onsaved={() => void loadPath(currentPath, false)}
+  />
 {/if}
 
 <style>

@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -11,10 +12,99 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrFileDirSizeLimit 表示递归统计目录大小时达到条目上限，结果是已统计的部分。
 var ErrFileDirSizeLimit = errors.New("directory size limit reached")
+
+// MaxFileContentSize 是文件编辑器允许读取和写回的最大文件字节数；
+// 超过该大小的文件仍可浏览和下载，但编辑器以只读方式打开或直接拒绝。
+const MaxFileContentSize = 5 << 20
+
+// FileContentResult 是编辑器读取文件内容的结果。Editable 为 false 时
+// Reason 说明原因（too_large、binary 或 read_only），Content 为空。
+type FileContentResult struct {
+	Content  string
+	Size     int64
+	Editable bool
+	Reason   string
+}
+
+// ReadFileContent 读取普通文件内容供编辑器使用。超过 5 MiB 或内容中
+// 检出 NUL 字节（视为二进制）时返回不可编辑结果，不返回内容。
+func ReadFileContent(path string) (FileContentResult, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return FileContentResult{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return FileContentResult{}, fmt.Errorf("not a regular file: %s", path)
+	}
+	if info.Size() > MaxFileContentSize {
+		return FileContentResult{Size: info.Size(), Reason: "too_large"}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return FileContentResult{}, err
+	}
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+		return FileContentResult{Size: info.Size(), Reason: "binary"}, nil
+	}
+	return FileContentResult{Content: string(data), Size: info.Size(), Editable: true}, nil
+}
+
+// WriteFileContentAtomic 原子写回文件内容：先写入同目录临时文件，
+// 保留原文件的权限与属主，再重命名替换，避免写入中途失败留下半截文件。
+func WriteFileContentAtomic(path string, content []byte, expectedModTime time.Time) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, ".host-hive-edit-*")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	cleanup := func() {
+		_ = temp.Close()
+		_ = os.Remove(tempName)
+	}
+	if _, err := temp.Write(content); err != nil {
+		cleanup()
+		return err
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		// 非 root 时 chown 会失败，属主保持为运行身份即可。
+		_ = os.Chown(tempName, int(stat.Uid), int(stat.Gid))
+	}
+	if err := temp.Chmod(info.Mode().Perm()); err != nil {
+		cleanup()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	current, err := os.Stat(path)
+	if err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	if !current.ModTime().Equal(expectedModTime) {
+		_ = os.Remove(tempName)
+		return ErrFileChanged
+	}
+	if err := os.Rename(tempName, path); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	return nil
+}
+
+// ErrFileChanged 表示原子替换前文件又被其他进程修改。
+var ErrFileChanged = errors.New("file changed during save")
 
 // maxFileSizeEntries 限制一次目录大小统计遍历的条目数，避免在超大目录上长时间阻塞。
 const maxFileSizeEntries = 200_000

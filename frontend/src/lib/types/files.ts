@@ -56,3 +56,11 @@ export interface FileStat extends FileEntry {
   total_size: number;
   truncated: boolean;
 }
+
+export interface FileContent extends FileEntry {
+  content: string;
+  editable: boolean;
+  reason?: "too_large" | "binary" | "read_only";
+  modified_ns: string;
+  line_count: number;
+}

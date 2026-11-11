@@ -2,15 +2,18 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"host-hive/internal/system"
 	"host-hive/pkg/types"
 
 	"github.com/gin-gonic/gin"
@@ -160,6 +163,221 @@ func TestListFilesRejectsSymlinkEscape(t *testing.T) {
 	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(filepath.Join(root, "escape")), nil)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("symlink escape status=%d want 403 body=%s", response.Code, response.Body)
+	}
+}
+
+func TestGetFileContentEditable(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	path := filepath.Join(root, "nginx.conf")
+	writeTestFile(t, path, "user www www;\nworker_processes auto;\n")
+
+	target := "/api/nodes/local/files/content?path=" + url.QueryEscape(path)
+	response := fileConsoleRequest(t, router, http.MethodGet, target, nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	var content types.FileContent
+	if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content.Content != "user www www;\nworker_processes auto;\n" {
+		t.Fatalf("content=%q", content.Content)
+	}
+	if !content.Editable || content.Reason != "" {
+		t.Fatalf("editable=%v reason=%q", content.Editable, content.Reason)
+	}
+	if content.LineCount != 2 || content.ModifiedNs == "" {
+		t.Fatalf("line_count=%d modified_ns=%s", content.LineCount, content.ModifiedNs)
+	}
+	if content.Mode == "" || content.Owner == "" || content.Type != "file" {
+		t.Fatalf("entry meta missing: %+v", content.FileEntry)
+	}
+
+	// 目录与不存在路径分别返回 400 / 404。
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(root), nil)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("directory status=%d want 400", response.Code)
+	}
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(filepath.Join(root, "missing.txt")), nil)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("missing status=%d want 404", response.Code)
+	}
+}
+
+func TestGetFileContentBinaryAndTooLarge(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	binaryPath := filepath.Join(root, "blob.bin")
+	writeTestFile(t, binaryPath, "ok\x00binary")
+	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(binaryPath), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("binary status=%d body=%s", response.Code, response.Body)
+	}
+	var content types.FileContent
+	if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content.Editable || content.Reason != "binary" || content.Content != "" {
+		t.Fatalf("binary result=%+v", content)
+	}
+
+	largePath := filepath.Join(root, "large.txt")
+	if err := os.WriteFile(largePath, make([]byte, system.MaxFileContentSize+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(largePath), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("large status=%d body=%s", response.Code, response.Body)
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content.Editable || content.Reason != "too_large" || content.Size <= system.MaxFileContentSize {
+		t.Fatalf("large result=%+v", content)
+	}
+}
+
+func TestSaveFileContentUpdatesFile(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	path := filepath.Join(root, "edit.txt")
+	writeTestFile(t, path, "old content")
+
+	target := "/api/nodes/local/files/content"
+	load := fileConsoleRequest(t, router, http.MethodGet, target+"?path="+url.QueryEscape(path), nil)
+	if load.Code != http.StatusOK {
+		t.Fatalf("load status=%d body=%s", load.Code, load.Body)
+	}
+	var loaded types.FileContent
+	if err := json.Unmarshal(load.Body.Bytes(), &loaded); err != nil {
+		t.Fatal(err)
+	}
+
+	body := fmt.Sprintf(`{"path":%s,"content":"new content\n","modified_ns":%q}`, strconvQuote(path), loaded.ModifiedNs)
+	response := fileConsoleRequest(t, router, http.MethodPut, target, []byte(body))
+	if response.Code != http.StatusOK {
+		t.Fatalf("save status=%d body=%s", response.Code, response.Body)
+	}
+	var saved types.FileContent
+	if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Content != "new content\n" || !saved.Editable || saved.LineCount != 1 {
+		t.Fatalf("saved=%+v", saved)
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(onDisk) != "new content\n" {
+		t.Fatalf("disk=%q", onDisk)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("perm=%v want 600", info.Mode().Perm())
+	}
+}
+
+func TestSaveFileContentConflictDetection(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	path := filepath.Join(root, "conflict.txt")
+	writeTestFile(t, path, "base")
+
+	// 修改时间基准不一致时返回 409 与磁盘现状。
+	body := fmt.Sprintf(`{"path":%s,"content":"mine","modified_ns":%q}`, strconvQuote(path), strconv.FormatInt(time.Now().UnixNano(), 10))
+	response := fileConsoleRequest(t, router, http.MethodPut, "/api/nodes/local/files/content", []byte(body))
+	if response.Code != http.StatusConflict {
+		t.Fatalf("conflict status=%d body=%s", response.Code, response.Body)
+	}
+	var conflict types.FileConflict
+	if err := json.Unmarshal(response.Body.Bytes(), &conflict); err != nil {
+		t.Fatal(err)
+	}
+	if conflict.ModifiedNs == "" || conflict.Error == "" {
+		t.Fatalf("conflict=%+v", conflict)
+	}
+	onDisk, _ := os.ReadFile(path)
+	if string(onDisk) != "base" {
+		t.Fatalf("conflict must not write, disk=%q", onDisk)
+	}
+
+	// 缺少基准时拒绝，不能盲目覆盖。
+	body = fmt.Sprintf(`{"path":%s,"content":"mine","modified_ns":"0"}`, strconvQuote(path))
+	response = fileConsoleRequest(t, router, http.MethodPut, "/api/nodes/local/files/content", []byte(body))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("missing base status=%d want 400", response.Code)
+	}
+}
+
+func TestSaveFileContentValidation(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	path := filepath.Join(root, "rules.txt")
+	writeTestFile(t, path, "x")
+	load := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(path), nil)
+	var loaded types.FileContent
+	if err := json.Unmarshal(load.Body.Bytes(), &loaded); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		body string
+		code int
+	}{
+		{"outside whitelist", fmt.Sprintf(`{"path":%s,"content":"x","modified_ns":%q}`, strconvQuote(t.TempDir()), loaded.ModifiedNs), http.StatusForbidden},
+		{"relative path", fmt.Sprintf(`{"path":"relative","content":"x","modified_ns":%q}`, loaded.ModifiedNs), http.StatusBadRequest},
+		{"nul byte", fmt.Sprintf(`{"path":%s,"content":"a\u0000b","modified_ns":%q}`, strconvQuote(path), loaded.ModifiedNs), http.StatusBadRequest},
+		{"missing file", fmt.Sprintf(`{"path":%s,"content":"x","modified_ns":%q}`, strconvQuote(filepath.Join(root, "no.txt")), loaded.ModifiedNs), http.StatusNotFound},
+		{"directory", fmt.Sprintf(`{"path":%s,"content":"x","modified_ns":%q}`, strconvQuote(root), loaded.ModifiedNs), http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		response := fileConsoleRequest(t, router, http.MethodPut, "/api/nodes/local/files/content", []byte(tc.body))
+		if response.Code != tc.code {
+			t.Fatalf("%s status=%d want %d body=%s", tc.name, response.Code, tc.code, response.Body)
+		}
+	}
+
+	// 写请求缺少 Origin 时拒绝。
+	request := httptest.NewRequest(http.MethodPut, "/api/nodes/local/files/content", strings.NewReader(
+		fmt.Sprintf(`{"path":%s,"content":"x","modified_ns":%q}`, strconvQuote(path), loaded.ModifiedNs)))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("missing origin status=%d want 403", recorder.Code)
+	}
+}
+
+func TestFileContentReadOnlyWhitelist(t *testing.T) {
+	s, router, root := newFileTestRouter(t)
+	readOnlyRoot := t.TempDir()
+	writeTestFile(t, filepath.Join(readOnlyRoot, "ro.txt"), "read me")
+	if err := s.store.SaveFileSetting(t.Context(), types.FileSettings{
+		NodeID: localNodeID, Enabled: true, DefaultRoot: root,
+		Whitelist: []types.FilePath{{Path: root}, {Path: readOnlyRoot, ReadOnly: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(readOnlyRoot, "ro.txt")
+	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(path), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	var content types.FileContent
+	if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content.Editable || content.Reason != "read_only" || content.Content != "read me" {
+		t.Fatalf("read-only result=%+v", content)
+	}
+
+	body := fmt.Sprintf(`{"path":%s,"content":"write","modified_ns":%q}`, strconvQuote(path), content.ModifiedNs)
+	response = fileConsoleRequest(t, router, http.MethodPut, "/api/nodes/local/files/content", []byte(body))
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("save on read-only status=%d want 403 body=%s", response.Code, response.Body)
 	}
 }
 
