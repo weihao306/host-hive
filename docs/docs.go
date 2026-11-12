@@ -1440,7 +1440,7 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/files/content": {
             "get": {
-                "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容\n含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
+                "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。line_count 按 LF、CRLF 和 CR 统计。超过 5 MiB 或内容\n含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
                 "produces": [
                     "application/json"
                 ],

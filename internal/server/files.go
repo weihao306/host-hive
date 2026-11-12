@@ -504,7 +504,7 @@ func normalizeFilePath(raw string) (string, error) {
 //
 // @Summary 读取文件内容
 // @Description 以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与
-// @Description 修改时间（modified_ns，保存时回传用于冲突检测）。超过 5 MiB 或内容
+// @Description 修改时间（modified_ns，保存时回传用于冲突检测）。line_count 按 LF、CRLF 和 CR 统计。超过 5 MiB 或内容
 // @Description 含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径
 // @Description 同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。
 // @Tags 文件
@@ -582,9 +582,23 @@ func countLines(content string) int {
 	if content == "" {
 		return 0
 	}
-	lines := strings.Count(content, "\n")
-	if !strings.HasSuffix(content, "\n") {
+	lines := 1
+	for i := 0; i < len(content); i++ {
+		if content[i] != '\n' && content[i] != '\r' {
+			continue
+		}
+		if content[i] == '\n' {
+			lines++
+			continue
+		}
+		// CRLF 计为一行换行符；独立的 CR 同样计为一行。
+		if i+1 < len(content) && content[i+1] == '\n' {
+			i++
+		}
 		lines++
+	}
+	if strings.HasSuffix(content, "\n") || strings.HasSuffix(content, "\r") {
+		lines--
 	}
 	return lines
 }

@@ -441,21 +441,32 @@
           class="primary"
           type="button"
           disabled={!canEdit || !dirty || saving}
-          onclick={() => void save()}>{saving ? "保存中…" : "保存"}</button
+          onclick={() => void save()}
+          ><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"
+            ><path d="M5 4h11l3 3v13H5zM9 4v5h6V4M8 13h8" /></svg
+          >{saving ? "保存中…" : "保存"}</button
         >
         <button type="button" disabled={!canEdit} onclick={openSaveAs}
           >另存为…</button
         >
+        <span class="tool-separator" aria-hidden="true"></span>
         <button
           type="button"
           disabled={!canEdit || historyIndex === 0}
-          onclick={() => travel(-1)}>撤销</button
+          onclick={() => travel(-1)}
+          ><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"
+            ><path d="m9 5-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-3" /></svg
+          >撤销</button
         >
         <button
           type="button"
           disabled={!canEdit || historyIndex === history.length - 1}
-          onclick={() => travel(1)}>重做</button
+          onclick={() => travel(1)}
+          ><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"
+            ><path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3" /></svg
+          >重做</button
         >
+        <span class="tool-separator" aria-hidden="true"></span>
         <select aria-label="语言模式" bind:value={language}>
           <option value="nginx">nginx</option><option value="json">JSON</option
           ><option value="shell">Shell</option><option value="text"
@@ -484,21 +495,28 @@
         >
           <option>LF</option><option>CRLF</option><option>CR</option>
         </select>
-        <button type="button" onclick={openFind} aria-expanded={findOpen}
-          >查找替换</button
-        >
         <button
           type="button"
           onclick={formatDocument}
           disabled={!canEdit || !["nginx", "json"].includes(language)}
           >格式化</button
         >
+        <button
+          type="button"
+          class="find-toggle"
+          onclick={openFind}
+          aria-expanded={findOpen && !saveAsOpen}
+          ><svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"
+            ><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></svg
+          >查找替换</button
+        >
         <label class="readonly-toggle"
           ><input
             type="checkbox"
             bind:checked={readOnlyMode}
             disabled={!file?.editable}
-          /> 只读模式</label
+          /><span class="readonly-switch" aria-hidden="true"
+          ></span>只读模式</label
         >
         <button type="button" disabled={loading || saving} onclick={reload}
           >重新加载</button
@@ -594,7 +612,7 @@
         </div>
       </dialog>
     {/if}
-    {#if findOpen}
+    {#if findOpen && !saveAsOpen}
       <div class="find-panel" role="region" aria-label="查找替换">
         <div class="find-row">
           <input
@@ -724,13 +742,11 @@
           >{encoding}</span
         ><span>{ending}</span><span
           >{language === "text" ? "纯文本" : language}</span
-        ><span>{lineCount} 行</span><span class:changed={dirty}
-          >{dirty
-            ? "已修改 · 未保存"
-            : lastSaved
-              ? `上次保存 ${lastSaved}`
-              : "未修改"}</span
+        ><span>{lineCount} 行</span><span
+          class="save-state"
+          class:changed={dirty}>{dirty ? "已修改 · 未保存" : "未修改"}</span
         >
+        {#if lastSaved}<span>上次保存 {lastSaved}</span>{/if}
       </footer>
       <div class="footer">
         <span>Ctrl+S 保存 · Ctrl+F 查找替换 · 关闭时确认未保存变更</span>
@@ -800,6 +816,32 @@
     background: #fafcfa;
     color: #526662;
     font-size: 11px;
+  }
+  .toolbar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .tool-icon {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .tool-separator {
+    height: 24px;
+    border-left: 1px solid #e4ebe8;
+    margin: 0 3px;
+  }
+  .toolbar .find-toggle {
+    background: #eaf7f1;
+    border-color: #cfebdd;
+    color: #228365;
   }
   .save-as {
     display: flex;
@@ -914,6 +956,7 @@
     font-size: 11px;
   }
   .readonly-toggle {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -923,7 +966,49 @@
     white-space: nowrap;
   }
   .readonly-toggle input {
-    accent-color: #228365;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .readonly-switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: #d3deda;
+    transition: background 0.15s ease;
+  }
+  .readonly-switch::after {
+    content: "";
+    position: absolute;
+    top: 2.4px;
+    left: 2.4px;
+    width: 15.2px;
+    height: 15.2px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px #1c302e33;
+    transition: transform 0.15s ease;
+  }
+  .readonly-toggle input:checked + .readonly-switch {
+    background: #228365;
+  }
+  .readonly-toggle input:checked + .readonly-switch::after {
+    transform: translateX(16px);
+  }
+  .readonly-toggle input:focus-visible + .readonly-switch {
+    outline: 2px solid #228365;
+    outline-offset: 2px;
+  }
+  .readonly-toggle input:disabled + .readonly-switch {
+    opacity: 0.5;
   }
   .find-panel {
     position: absolute;
@@ -1190,9 +1275,11 @@
   .status span:first-child {
     padding-left: 0;
   }
-  .status span:last-child {
+  .status .save-state {
     margin-left: auto;
-    border: 0;
+  }
+  .status span:last-child {
+    border-right: 0;
   }
   .status .changed {
     color: #b77b34;
@@ -1309,5 +1396,17 @@
     background: #202d29;
     color: #d1ded9;
     border-color: #364640;
+  }
+  :global(html[data-theme="dark"]) .readonly-toggle {
+    color: #d1ded9;
+  }
+  :global(html[data-theme="dark"]) .readonly-switch {
+    background: #364640;
+  }
+  :global(html[data-theme="dark"])
+    .readonly-toggle
+    input:checked
+    + .readonly-switch {
+    background: #228365;
   }
 </style>

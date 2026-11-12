@@ -96,11 +96,14 @@
 
   <!-- Text editor modal: full-screen dialog over the browser -->
   <!-- Implemented selectors: nginx/JSON/Shell/plain text; UTF-8/UTF-8 BOM;
-       LF/CRLF/CR. Formatting supports nginx indentation and JSON only.
+       LF/CRLF/CR. Toolbar order matches implementation: format before find/replace.
+       Formatting supports nginx indentation and JSON only.
        Save As creates a new writable whitelist path without overwriting.
+       The find popover is hidden while Save As is open and returns when it closes.
        External changes are checked every 10 seconds and on window focus;
        the notice reports disk mtime, not the identity of the writing process.
-       Diff view marks lines with different content in two columns. -->
+       Diff view marks lines with different content in two columns.
+       Status bar can show modified state and last save time simultaneously. -->
 
   <g filter="url(#modal)"><rect x="170" y="80" width="1100" height="884" rx="12" fill="#FFFFFF" stroke="#D7E2DD" stroke-width="1"/></g>
 

@@ -272,7 +272,7 @@ func TestGetFileContentBinaryAndTooLarge(t *testing.T) {
 	}
 
 	largePath := filepath.Join(root, "large.txt")
-	if err := os.WriteFile(largePath, make([]byte, system.MaxFileContentSize+1), 0o600); err != nil {
+	if err := os.WriteFile(largePath, []byte(strings.Repeat("a", system.MaxFileContentSize+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(largePath), nil)
@@ -284,6 +284,61 @@ func TestGetFileContentBinaryAndTooLarge(t *testing.T) {
 	}
 	if content.Editable || content.Reason != "too_large" || content.Size <= system.MaxFileContentSize {
 		t.Fatalf("large result=%+v", content)
+	}
+	if len(content.Content) != system.MaxFilePreviewSize {
+		t.Fatalf("large preview=%d want %d", len(content.Content), system.MaxFilePreviewSize)
+	}
+
+	// 大于上限的二进制内容仍按二进制处理，不返回被截断的内容。
+	largeBinaryPath := filepath.Join(root, "large.bin")
+	if err := os.WriteFile(largeBinaryPath, make([]byte, system.MaxFileContentSize+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(largeBinaryPath), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("large binary status=%d body=%s", response.Code, response.Body)
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content.Editable || content.Reason != "binary" || content.Content != "" || content.Size <= system.MaxFileContentSize {
+		t.Fatalf("large binary result=%+v", content)
+	}
+}
+
+func TestGetFileContentCountsLineEndings(t *testing.T) {
+	_, router, root := newFileTestRouter(t)
+	cases := []struct {
+		name    string
+		content string
+		lines   int
+	}{
+		{"empty", "", 0},
+		{"lf without trailing newline", "a\nb", 2},
+		{"lf with trailing newline", "a\nb\n", 2},
+		{"crlf", "a\r\nb\r\n", 2},
+		{"cr only", "a\rb\rc\r", 3},
+		{"cr without trailing newline", "a\rb\rc", 3},
+		{"blank cr lines", "\r\r", 2},
+		{"blank crlf line", "\r\n", 1},
+		{"mixed endings", "a\r\nb\rc\nd", 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, "lines.txt")
+			writeTestFile(t, path, tc.content)
+			response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files/content?path="+url.QueryEscape(path), nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body)
+			}
+			var content types.FileContent
+			if err := json.Unmarshal(response.Body.Bytes(), &content); err != nil {
+				t.Fatal(err)
+			}
+			if content.LineCount != tc.lines {
+				t.Fatalf("line_count=%d want %d", content.LineCount, tc.lines)
+			}
+		})
 	}
 }
 
