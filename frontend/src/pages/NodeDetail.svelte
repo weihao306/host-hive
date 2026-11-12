@@ -245,12 +245,12 @@
       ? "读取当前节点的 Nginx 安装状态。"
       : nginx?.installed
         ? nginx.version
-          ? `版本 ${nginx.version} · 网站管理功能尚未开放。`
+          ? `版本 ${nginx.version} · 可前往网站管理配置反向代理。`
           : "已找到 nginx 可执行文件，版本信息不可用。"
         : "当前节点未找到 nginx 可执行文件，可查看可用的安装方式。",
   );
   const websiteActionText = $derived(
-    node === null ? "检测中" : nginx?.installed ? "查看状态" : "安装选项",
+    node === null ? "检测中" : nginx?.installed ? "管理网站" : "安装选项",
   );
 
   async function loadNode() {

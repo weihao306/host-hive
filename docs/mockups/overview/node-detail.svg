@@ -117,12 +117,12 @@
 
   <!-- Lower overview panels -->
   <g filter="url(#shadow)"><rect x="284" y="610" width="694" height="294" rx="14" class="card"/><rect x="994" y="610" width="412" height="294" rx="14" class="card"/></g>
-  <text x="308" y="647" class="sans text" font-size="16" font-weight="700">网站服务</text><text x="308" y="669" class="sans muted tiny">当前节点的反向代理配置</text><rect x="838" y="628" width="116" height="30" rx="7" fill="#EAF7F1"/><text x="853" y="647" class="sans" fill="#228365" font-size="10" font-weight="600">查看状态</text>
+  <text x="308" y="647" class="sans text" font-size="16" font-weight="700">网站服务</text><text x="308" y="669" class="sans muted tiny">当前节点的反向代理配置</text><rect x="838" y="628" width="116" height="30" rx="7" fill="#EAF7F1"/><text x="853" y="647" class="sans" fill="#228365" font-size="10" font-weight="600">管理网站</text>
   <!-- Nginx detected: website management entry, no site list here -->
   <rect x="308" y="692" width="646" height="150" rx="10" fill="#F8FAF9" stroke="#DFE9E5" stroke-dasharray="5 4"/>
   <rect x="332" y="748" width="38" height="38" rx="11" fill="#EAF7F2"/><circle cx="351" cy="767" r="10" fill="none" stroke="#35A98A" stroke-width="1.5"/><path d="M341 767h20M351 757a12 12 0 0 1 0 20M351 757a12 12 0 0 0 0 20" stroke="#35A98A" stroke-width="1.5" fill="none"/>
   <text x="386" y="761" class="sans" fill="#526662" font-size="12" font-weight="700">Nginx 已安装</text>
-  <text x="386" y="781" class="sans muted" font-size="10">版本 1.26.3 · 网站管理功能尚未开放。</text>
+  <text x="386" y="781" class="sans muted" font-size="10">版本 1.26.3 · 可前往网站管理配置反向代理。</text>
 
   <text x="1018" y="647" class="sans text" font-size="16" font-weight="700">最近操作</text><text x="1018" y="669" class="sans muted tiny">本节点最近的数据采集记录</text>
   <rect x="1018" y="692" width="364" height="52" rx="8" fill="#F8FAF9"/><circle cx="1040" cy="718" r="12" fill="#E8F7F1"/><path d="m1036 718 4 4 7-8" stroke="#2AAA84" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><text x="1062" y="714" class="sans text small" font-weight="600">采集节点资源</text><text x="1062" y="731" class="sans muted tiny">读取系统负载与根分区 · 11:02:18</text><text x="1314" y="721" class="sans" fill="#278D6E" font-size="10" font-weight="600">成功</text>
