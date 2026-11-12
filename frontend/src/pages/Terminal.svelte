@@ -13,6 +13,7 @@
   let { nodeId }: { nodeId: string } = $props();
   const id = $derived(decodeURIComponent(nodeId));
   let node = $state<Node | null>(null);
+  const isLocal = $derived(node?.connection_type === "local");
   let users = $state<{ id: string; name: string }[]>([]);
   let userID = $state("");
   let confirmed = $state(false);
@@ -69,11 +70,10 @@
   async function refreshUsers(signal?: AbortSignal) {
     try {
       node = await getNode(id, signal);
-      if (node.connection_type !== "agent") throw new Error("当前仅支持 Agent 节点终端，本机终端尚未开放。");
       const result = await apiFetch<{ users: { id: string; name: string }[] }>(`/api/nodes/${encodeURIComponent(id)}/terminal/users`, { signal });
       users = result.users;
       userID = users[0]?.id ?? "";
-      error = users.length ? "" : "Agent 未提供可用用户，请确认 Agent 以 root 运行。";
+      error = users.length ? "" : isLocal ? "本机没有可用的交互账号，请检查控制中心运行用户的 shell。" : "Agent 未提供可用用户，请确认 Agent 以 root 运行。";
     } catch (e) {
       if (!signal?.aborted) error = e instanceof Error ? e.message : "无法获取终端用户";
     }
@@ -134,7 +134,7 @@
         else if (m.type === "exit") { status = `会话已结束：${m.reason}`; ws.close(); }
       } catch { error = "终端消息格式无效"; ws.close(); }
     };
-    ws.onerror = () => { error = "终端连接失败，请检查登录状态、HTTPS 配置和 Agent 连接。"; };
+    ws.onerror = () => { error = isLocal ? "终端连接失败，请检查登录状态、HTTPS 配置和本机运行用户权限。" : "终端连接失败，请检查登录状态、HTTPS 配置和 Agent 连接。"; };
     ws.onclose = () => {
       sessions = sessions.filter((item) => item.id !== session.id);
       session.terminal.dispose();
@@ -167,10 +167,10 @@
 <NodeShell nodeId={id} active="terminal" nodeName={node?.name ?? "节点"} statusLabel={node?.status ?? "未知"} online={node?.status === "online"} address={node?.ip ?? "—"}>
   <section class="terminal-page">
     <div class="page-heading">
-      <div><p class="eyebrow">NODE PANEL <span>/</span> AGENT TERMINAL</p><h1>终端</h1><p class="subtitle">通过安全 WebSocket 连接 Agent 节点并执行交互式命令</p></div>
+      <div><p class="eyebrow">NODE PANEL <span>/</span> {isLocal ? "LOCAL TERMINAL" : "AGENT TERMINAL"}</p><h1>终端</h1><p class="subtitle">通过安全 WebSocket 连接{isLocal ? "控制节点本机" : " Agent 节点"}并执行交互式命令</p></div>
     </div>
     <section class="session-bar" aria-label="终端会话控制">
-      <div class="session-info"><i class:offline={!connected && !busy}></i><div><strong>Agent 终端会话 · {node?.name ?? "节点"}</strong><small>{status}　·　{#if connected}{users.find((user) => user.id === userID)?.name ?? userID}　·　已连接 {elapsed}{:else}未建立连接{/if}</small></div></div>
+      <div class="session-info"><i class:offline={!connected && !busy}></i><div><strong>{isLocal ? "本机" : "Agent"}终端会话 · {node?.name ?? "节点"}</strong><small>{status}　·　{#if connected}{users.find((user) => user.id === userID)?.name ?? userID}　·　已连接 {elapsed}{:else}未建立连接{/if}</small></div></div>
       <div class="controls">
         <label class="user-select"><span>运行用户</span><select bind:value={userID} disabled={busy || connected || users.length === 0}>{#each users as user}<option value={user.id}>{user.name}</option>{/each}</select></label>
         <button class="secondary" onclick={toggleFullscreen} title="切换全屏">⛶ <span>全屏</span></button>
@@ -189,9 +189,9 @@
       <small>{sessions.length}/10</small>
     </div>
     <section class="terminal-frame" bind:this={terminalPanel} aria-label="终端">
-      <div class="terminal-toolbar"><span class="prompt-mark">›_</span><span class="traffic"><i></i><i></i><i></i></span><span class="terminal-label">AGENT · PTY · UTF-8</span><span class="live-state"><i class:offline={!connected}></i>{connected ? "实时连接" : "未连接"}</span></div>
+      <div class="terminal-toolbar"><span class="prompt-mark">›_</span><span class="traffic"><i></i><i></i><i></i></span><span class="terminal-label">{isLocal ? "LOCAL" : "AGENT"} · PTY · UTF-8</span><span class="live-state"><i class:offline={!connected}></i>{connected ? "实时连接" : "未连接"}</span></div>
       <div class="terminal" bind:this={container}>{#each sessions as session (session.id)}<div class="terminal-host" class:visible={selectedSession === session.id} data-session-id={session.id}></div>{/each}</div>
-      {#if !sessions.length}<div class="terminal-overlay"><p>终端尚未连接</p><span>确认运行用户及操作权限后连接 Agent</span></div>{/if}
+      {#if !sessions.length}<div class="terminal-overlay"><p>终端尚未连接</p><span>确认运行用户及操作权限后连接{isLocal ? "本机" : " Agent"}</span></div>{/if}
     </section>
     <div class="command-row">
       <span class="command-symbol">$</span>
@@ -199,7 +199,7 @@
       <button class="send" onclick={() => terminal.focus()} disabled={!connected} title="聚焦终端">聚焦终端 <kbd>↵</kbd></button>
     </div>
     <section class="security-row">
-      <div><h2>会话安全</h2><p>Agent 仅声明固定用户；终端内容不保存，也不构成命令审计。root 用户拥有节点完整系统权限。</p><button class="refresh-users" onclick={() => refreshUsers()} disabled={connected || busy}>↻ 刷新可用用户</button></div>
+      <div><h2>会话安全</h2><p>{isLocal ? "本机终端权限受控制中心运行账号限制；" : "Agent 仅声明固定用户；"}终端内容不保存，也不构成命令审计。root 用户拥有节点完整系统权限。</p><button class="refresh-users" onclick={() => refreshUsers()} disabled={connected || busy}>↻ 刷新可用用户</button></div>
        <aside><b>连接与保留限制</b><span>每节点最多 10 个活动会话 · 最长 30 分钟 · 空闲 10 分钟自动结束</span><span>断开连接或刷新页面后，终端内容将清除</span></aside>
     </section>
     <section class="history-section" aria-labelledby="session-history-title">

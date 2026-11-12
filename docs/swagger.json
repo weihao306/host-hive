@@ -4017,7 +4017,7 @@
         },
         "/api/nodes/{id}/terminal/users": {
             "get": {
-                "description": "返回目标节点已连接 Agent 从其本机账号数据库声明的、具有可交互 shell 的固定用户列表。\n浏览器只能从中选择，不能自由指定系统用户名。终端仅支持 Agent 节点，本机终端未开放；\n节点不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。",
+                "description": "返回本机账号数据库或已连接 Agent 声明的、具有可交互 shell 的固定用户列表。\n本机以非 root 运行时仅提供当前账号，以 root 运行时提供 root 和 UID 不小于 1000 的交互账号。\n浏览器只能从中选择。非本机且不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。",
                 "produces": [
                     "application/json"
                 ],
@@ -4028,7 +4028,7 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "节点 ID，必须是活跃的 Agent 节点",
+                        "description": "节点 ID，本机或活跃的 Agent 节点",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4048,7 +4048,7 @@
                         }
                     },
                     "403": {
-                        "description": "终端要求活跃的 Agent 节点",
+                        "description": "终端要求本机或活跃的 Agent 节点",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -4070,7 +4070,7 @@
         },
         "/api/nodes/{id}/terminal/ws": {
             "get": {
-                "description": "管理员会话建立浏览器终端 WebSocket。浏览器只持有会话 Cookie，不会收到 Agent 地址或凭据；\n连接要求 Origin 与 Host 一致，默认要求 HTTPS/WSS，仅在显式设置\nallow_insecure_agent_connections 时允许开发环境 HTTP/WS。\n消息为 JSON：浏览器发送 open（附 user_id、columns、rows）、data、resize、ping 和 close，\n服务端返回 data、users、pong、exit 和 close（附 reason）。\n每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。\n终端内容只在内存中转发，数据库只记录会话元数据。",
+                "description": "管理员会话建立浏览器终端 WebSocket。浏览器只持有会话 Cookie，不会收到 Agent 地址或凭据；\n连接要求 Origin 与 Host 一致，默认要求 HTTPS/WSS，仅在显式设置\nallow_insecure_agent_connections 时允许开发环境 HTTP/WS。\n消息为 JSON：浏览器发送 open（附 user_id、columns、rows）、data、resize、ping 和 close，\n服务端返回 data、users、pong、exit 和 close（附 reason）。\n每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。\n终端内容只在内存中转发，数据库只记录会话元数据。\n本机节点由控制中心直接启动 PTY，无需 Agent 或 SSH 服务；权限受控制中心运行账号限制。",
                 "produces": [
                     "application/json"
                 ],
@@ -4081,7 +4081,7 @@
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "节点 ID，必须是活跃的 Agent 节点",
+                        "description": "节点 ID，本机或活跃的 Agent 节点",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -4098,7 +4098,7 @@
                         }
                     },
                     "403": {
-                        "description": "Origin 被拒绝、要求 HTTPS，或终端要求活跃的 Agent 节点",
+                        "description": "Origin 被拒绝、要求 HTTPS，或节点不支持终端",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }

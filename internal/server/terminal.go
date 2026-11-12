@@ -56,6 +56,7 @@ type liveTerminal struct {
 	metadata  storage.TerminalSession
 	browser   *terminalPeer
 	agent     *terminalConnection
+	local     *localTerminal
 	lastInput time.Time
 	window    time.Time
 	output    int
@@ -108,25 +109,33 @@ func (s *Server) terminalNode(c *gin.Context) bool {
 		c.JSON(404, gin.H{"error": "node not found"})
 		return false
 	}
-	if node.ConnectionType != "agent" || node.Disabled || node.Status == "pending" {
-		c.JSON(403, gin.H{"error": "terminal requires an active Agent node"})
+	if (node.ID != localNodeID || node.ConnectionType != "local") && (node.ConnectionType != "agent" || node.Disabled || node.Status == "pending") {
+		c.JSON(403, gin.H{"error": "terminal requires the local node or an active Agent node"})
 		return false
+	}
+	if node.ID == localNodeID && node.ConnectionType == "local" {
+		s.terminal.Lock()
+		if s.terminal.nodes[node.ID] == nil {
+			s.terminal.nodes[node.ID] = &terminalConnection{sessions: make(map[string]*liveTerminal)}
+		}
+		s.terminal.nodes[node.ID].users = localTerminalUsers()
+		s.terminal.Unlock()
 	}
 	return true
 }
 
-// listTerminalUsers 返回已连接 Agent 声明的可交互系统用户列表。
+// listTerminalUsers 返回本机或已连接 Agent 的可交互系统用户列表。
 //
 // @Summary 获取终端可选用户
-// @Description 返回目标节点已连接 Agent 从其本机账号数据库声明的、具有可交互 shell 的固定用户列表。
-// @Description 浏览器只能从中选择，不能自由指定系统用户名。终端仅支持 Agent 节点，本机终端未开放；
-// @Description 节点不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。
+// @Description 返回本机账号数据库或已连接 Agent 声明的、具有可交互 shell 的固定用户列表。
+// @Description 本机以非 root 运行时仅提供当前账号，以 root 运行时提供 root 和 UID 不小于 1000 的交互账号。
+// @Description 浏览器只能从中选择。非本机且不是活跃 Agent 时返回 403，Agent 终端尚未连接时返回 503。需要管理员会话。
 // @Tags 终端
 // @Produce json
-// @Param id path string true "节点 ID，必须是活跃的 Agent 节点"
+// @Param id path string true "节点 ID，本机或活跃的 Agent 节点"
 // @Success 200 {object} terminalUsersResponse
 // @Failure 401 {object} apiError "未登录或会话已过期"
-// @Failure 403 {object} apiError "终端要求活跃的 Agent 节点"
+// @Failure 403 {object} apiError "终端要求本机或活跃的 Agent 节点"
 // @Failure 404 {object} apiError "节点不存在"
 // @Failure 503 {object} apiError "Agent 终端尚未连接"
 // @Router /api/nodes/{id}/terminal/users [get]
@@ -153,7 +162,11 @@ func (s *Server) endTerminal(t *liveTerminal, reason string) {
 	delete(t.agent.sessions, t.metadata.ID)
 	metadata := t.metadata
 	s.terminal.Unlock()
-	_ = writeTerminal(t.agent.agent, terminalMessage{Type: "close", SessionID: metadata.ID, Reason: reason})
+	if t.local != nil {
+		t.local.stop()
+	} else {
+		_ = writeTerminal(t.agent.agent, terminalMessage{Type: "close", SessionID: metadata.ID, Reason: reason})
+	}
 	_ = writeTerminal(t.browser, terminalMessage{Type: "exit", Reason: reason})
 	_ = t.browser.conn.Close()
 	if err := s.store.FinishTerminalSession(context.Background(), metadata.ID, reason, metadata.InputBytes, metadata.OutputBytes, metadata.Columns, metadata.Rows); err != nil {
@@ -173,7 +186,9 @@ func (s *Server) disconnectTerminalAgent(node string, connection *terminalConnec
 	for _, t := range sessions {
 		s.endTerminal(t, reason)
 	}
-	_ = connection.agent.conn.Close()
+	if connection.agent != nil {
+		_ = connection.agent.conn.Close()
+	}
 }
 func (s *Server) closeNodeTerminal(node, reason string) {
 	if s.terminal == nil {
@@ -320,12 +335,13 @@ func (s *Server) agentTerminal(c *gin.Context) {
 // @Description 服务端返回 data、users、pong、exit 和 close（附 reason）。
 // @Description 每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。
 // @Description 终端内容只在内存中转发，数据库只记录会话元数据。
+// @Description 本机节点由控制中心直接启动 PTY，无需 Agent 或 SSH 服务；权限受控制中心运行账号限制。
 // @Tags 终端
 // @Produce json
-// @Param id path string true "节点 ID，必须是活跃的 Agent 节点"
+// @Param id path string true "节点 ID，本机或活跃的 Agent 节点"
 // @Success 101 "连接已升级为 WebSocket"
 // @Failure 401 {object} apiError "未登录或会话已过期"
-// @Failure 403 {object} apiError "Origin 被拒绝、要求 HTTPS，或终端要求活跃的 Agent 节点"
+// @Failure 403 {object} apiError "Origin 被拒绝、要求 HTTPS，或节点不支持终端"
 // @Failure 404 {object} apiError "节点不存在"
 // @Router /api/nodes/{id}/terminal/ws [get]
 func (s *Server) browserTerminal(c *gin.Context) {
@@ -417,8 +433,21 @@ func (s *Server) browserTerminal(c *gin.Context) {
 				m.Rows = 24
 			}
 			active = &liveTerminal{metadata: storage.TerminalSession{ID: hex.EncodeToString(raw), NodeID: c.Param("id"), Owner: c.GetString("username"), UserID: m.UserID, Status: "running", StartedAt: time.Now().UTC(), Columns: m.Columns, Rows: m.Rows}, browser: browser, agent: agent, lastInput: time.Now()}
+			if agent.agent == nil {
+				active.local, err = startLocalTerminal(m.UserID, m.Columns, m.Rows)
+				if err != nil {
+					active = nil
+					s.terminal.Unlock()
+					_ = writeTerminal(browser, terminalMessage{Type: "error", Reason: "local PTY could not start"})
+					return
+				}
+			}
 			err := s.store.CreateTerminalSession(c.Request.Context(), active.metadata)
 			if err != nil {
+				if active.local != nil {
+					active.local.stop()
+					_ = active.local.command.Wait()
+				}
 				active = nil
 				s.terminal.Unlock()
 				return
@@ -426,10 +455,13 @@ func (s *Server) browserTerminal(c *gin.Context) {
 			agent.sessions[active.metadata.ID] = active
 			s.terminal.Unlock()
 			m.SessionID = active.metadata.ID
-			if writeTerminal(agent.agent, m) != nil {
+			if active.local == nil && writeTerminal(agent.agent, m) != nil {
 				return
 			}
 			_ = writeTerminal(browser, terminalMessage{Type: "opened", SessionID: active.metadata.ID})
+			if active.local != nil {
+				go s.readLocalTerminal(active)
+			}
 			cookie, _ := c.Cookie(authCookieName)
 			go s.watchTerminal(active, cookie)
 			continue
@@ -454,7 +486,11 @@ func (s *Server) browserTerminal(c *gin.Context) {
 		switch m.Type {
 		case "input", "resize":
 			m.SessionID = active.metadata.ID
-			if writeTerminal(active.agent.agent, m) != nil {
+			if active.local != nil {
+				if active.local.send(m) != nil {
+					return
+				}
+			} else if writeTerminal(active.agent.agent, m) != nil {
 				return
 			}
 		case "close":

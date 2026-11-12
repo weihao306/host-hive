@@ -170,7 +170,7 @@ type taskDetailResponse struct {
 	LogOffset  int        `json:"log_offset" example:"46"`
 }
 
-// terminalUsersResponse 返回已连接 Agent 声明的固定终端用户列表。
+// terminalUsersResponse 返回本机或已连接 Agent 的固定终端用户列表。
 type terminalUsersResponse struct {
 	Users []terminalUser `json:"users"`
 }
