@@ -18,6 +18,7 @@
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
+  import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -41,6 +42,7 @@
   let statLoading = $state(false);
   let statError = $state("");
   let editingPath = $state("");
+  let uploadOpen = $state(false);
 
   // 浏览历史保存在内存中；地址栏同步当前路径，刷新页面后可恢复到同一目录。
   let history = $state<string[]>([]);
@@ -255,14 +257,21 @@
         本机节点 · {node?.hostname || "—"} · 控制中心以 root 身份直接读写主机文件系统
       </p>
     </div>
-    <button
-      class="refresh-button"
-      type="button"
-      onclick={() => void loadPath(currentPath, false)}
-      disabled={loading}
-    >
-      <span aria-hidden="true">⟳</span> 刷新
-    </button>
+    <div class="heading-actions">
+      <button
+        class="refresh-button"
+        type="button"
+        disabled={!list || list.read_only || loading}
+        onclick={() => (uploadOpen = true)}>↑ 上传文件</button
+      ><button
+        class="refresh-button"
+        type="button"
+        onclick={() => void loadPath(currentPath, false)}
+        disabled={loading}
+      >
+        <span aria-hidden="true">⟳</span> 刷新
+      </button>
+    </div>
   </div>
 
   <!-- 文件服务状态条：挂载点与容量来自目录所在文件系统。 -->
@@ -434,7 +443,7 @@
       显示隐藏文件
     </label>
     <span class="toolbar-note"
-      >可编辑白名单内的文本文件 · 新建与上传暂不可用</span
+      >支持本机文件上传与文本编辑 · 其他写操作暂不可用</span
     >
   </section>
 
@@ -710,7 +719,24 @@
   />
 {/if}
 
+{#if uploadOpen}
+  <FileUploadModal
+    nodeId={pathNodeID}
+    path={currentPath}
+    onclose={() => (uploadOpen = false)}
+    onuploaded={() => void loadPath(currentPath, false)}
+    onopen={(path) => {
+      uploadOpen = false;
+      void loadPath(path);
+    }}
+  />
+{/if}
+
 <style>
+  .heading-actions {
+    display: flex;
+    gap: 10px;
+  }
   .page-heading {
     margin-bottom: 22px;
   }

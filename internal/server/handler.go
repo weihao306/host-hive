@@ -49,6 +49,8 @@ type Server struct {
 	terminal                      *terminalRegistry
 	// taskWake 登记长轮询等待任务的 Agent，任务入队后立即唤醒，见 agent_task_wake.go。
 	taskWake *agentTaskWake
+	uploadMu sync.Mutex
+	uploads  map[string]*fileUpload
 }
 
 type HandlerOptions struct{ AllowInsecureAgentConnections bool }
@@ -87,6 +89,13 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 		}
 	}
 	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}, allowInsecureAgentConnections: options.AllowInsecureAgentConnections, terminal: newTerminalRegistry(), taskWake: newAgentTaskWake()}
+	defer func() {
+		s.uploadMu.Lock()
+		defer s.uploadMu.Unlock()
+		for id := range s.uploads {
+			s.removeUpload(id)
+		}
+	}()
 	if options.AllowInsecureAgentConnections {
 		logger.Warn("insecure agent WebSocket connections enabled; use only for development")
 	}
@@ -267,6 +276,12 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.GET("/nodes/:id/files/content", s.GetFileContent)
 	r.PUT("/nodes/:id/files/content", s.SaveFileContent)
 	r.POST("/nodes/:id/files/content", s.CreateFileContent)
+	r.POST("/nodes/:id/files/uploads", s.CreateFileUpload)
+	r.GET("/nodes/:id/files/uploads/:uploadID", s.GetFileUpload)
+	r.PUT("/nodes/:id/files/uploads/:uploadID", s.WriteFileUpload)
+	r.POST("/nodes/:id/files/uploads/:uploadID/complete", s.CompleteFileUpload)
+	r.DELETE("/nodes/:id/files/uploads/:uploadID", s.CancelFileUpload)
+	r.POST("/nodes/:id/files/directories", s.CreateFileDirectory)
 	r.POST("/nodes/:id/websites", s.CreateWebsite)
 	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
 	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)

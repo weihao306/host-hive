@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { apiFetch, ApiError } from "./client";
 import type {
   FileContent,
   FileList,
@@ -86,4 +86,84 @@ export async function saveFileSettings(
 // 下载地址交给浏览器直接访问，由服务端以附件形式返回文件内容。
 export function fileDownloadURL(nodeId: string, path: string): string {
   return `${base(nodeId)}/download?path=${encodeURIComponent(path)}`;
+}
+
+export interface UploadResult {
+  id: string;
+  offset: number;
+  chunk_size: number;
+  path?: string;
+  status?: "completed" | "skipped";
+  sha256?: string;
+}
+
+export function createUpload(
+  nodeId: string,
+  input: {
+    path: string;
+    name: string;
+    size: number;
+    policy: string;
+    modified_ms: number;
+    mode: string;
+    owner_www: boolean;
+  },
+): Promise<UploadResult> {
+  return apiFetch(`${base(nodeId)}/uploads`, { method: "POST", body: input });
+}
+
+export function getUpload(nodeId: string, id: string): Promise<UploadResult> {
+  return apiFetch(`${base(nodeId)}/uploads/${id}`);
+}
+
+export async function uploadChunk(
+  nodeId: string,
+  id: string,
+  offset: number,
+  chunk: Blob,
+  signal: AbortSignal,
+): Promise<UploadResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${base(nodeId)}/uploads/${id}?offset=${offset}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      credentials: "same-origin",
+      body: chunk,
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError(0, "网络连接失败，可重试继续传输");
+  }
+  if (!response.ok) {
+    if (response.status === 401) window.location.assign("/login");
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(
+      response.status,
+      data.error || `上传失败（${response.status}）`,
+    );
+  }
+  return response.json();
+}
+
+export function completeUpload(
+  nodeId: string,
+  id: string,
+): Promise<UploadResult> {
+  return apiFetch(`${base(nodeId)}/uploads/${id}/complete`, { method: "POST" });
+}
+
+export function cancelUpload(nodeId: string, id: string): Promise<void> {
+  return apiFetch(`${base(nodeId)}/uploads/${id}`, { method: "DELETE" });
+}
+
+export function createDirectory(
+  nodeId: string,
+  path: string,
+): Promise<{ path: string }> {
+  return apiFetch(`${base(nodeId)}/directories`, {
+    method: "POST",
+    body: { path },
+  });
 }
