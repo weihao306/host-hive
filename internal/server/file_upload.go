@@ -121,9 +121,9 @@ func writableUploadPath(settings types.FileSettings, path string) bool {
 	return settings.Enabled && ok && !rule.ReadOnly
 }
 
-// CreateFileUpload starts a bounded, expiring local upload session.
+// CreateFileUpload starts a bounded, expiring upload session on the owning host.
 // @Summary 创建文件上传会话
-// @Description 本机节点，单文件最大 2 GiB，最多 50 个活动会话；4 MiB 分块，空闲 30 分钟过期。name 为相对文件路径，文件夹上传会创建其中的子目录；path 必须已存在。要求同源 Origin 和可写白名单。policy 为 keep_both、overwrite 或 skip；mode 可选三/四位八进制权限，owner_www 要求系统存在 www 用户和组。
+// @Description 本机及 Agent 节点，单文件最大 2 GiB，每个执行端最多 50 个活动会话；4 MiB 分块，空闲 30 分钟过期。name 为相对文件路径，文件夹上传会创建其中的子目录；path 必须已存在。要求同源 Origin 和可写白名单。policy 为 keep_both、overwrite 或 skip；mode 可选三/四位八进制权限，owner_www 要求目标节点存在 www 用户和组。Agent 通过 WSS 文件通道执行，断线清理未完成会话，未连接返回 503，超时返回 504。
 // @Tags 文件
 // @Accept json
 // @Produce json
@@ -136,7 +136,8 @@ func writableUploadPath(settings types.FileSettings, path string) bool {
 // @Failure 404 {object} apiError
 // @Failure 413 {object} apiError
 // @Failure 429 {object} apiError
-// @Failure 501 {object} apiError
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/uploads [post]
 func (s *Server) CreateFileUpload(c *gin.Context) {
 	if !sameOriginRequest(c) {
@@ -352,6 +353,8 @@ func (s *Server) lockedUpload(c *gin.Context) (*fileUpload, bool) {
 // @Failure 403 {object} apiError
 // @Failure 404 {object} apiError
 // @Failure 409 {object} apiError "上传目录已被移动或替换"
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/uploads/{uploadID} [get]
 func (s *Server) GetFileUpload(c *gin.Context) {
 	s.uploadMu.Lock()
@@ -382,6 +385,8 @@ func (s *Server) GetFileUpload(c *gin.Context) {
 // @Failure 404 {object} apiError
 // @Failure 409 {object} apiError
 // @Failure 413 {object} apiError
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/uploads/{uploadID} [put]
 func (s *Server) WriteFileUpload(c *gin.Context) {
 	s.uploadMu.Lock()
@@ -448,6 +453,8 @@ func (s *Server) WriteFileUpload(c *gin.Context) {
 // @Failure 403 {object} apiError
 // @Failure 404 {object} apiError
 // @Failure 409 {object} apiError
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/uploads/{uploadID}/complete [post]
 func (s *Server) CompleteFileUpload(c *gin.Context) {
 	s.uploadMu.Lock()
@@ -561,6 +568,8 @@ func (s *Server) CompleteFileUpload(c *gin.Context) {
 // @Failure 401 {object} apiError
 // @Failure 403 {object} apiError
 // @Failure 404 {object} apiError
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/uploads/{uploadID} [delete]
 func (s *Server) CancelFileUpload(c *gin.Context) {
 	if !sameOriginRequest(c) {
@@ -591,7 +600,8 @@ func (s *Server) CancelFileUpload(c *gin.Context) {
 // @Failure 403 {object} apiError
 // @Failure 404 {object} apiError
 // @Failure 409 {object} apiError
-// @Failure 501 {object} apiError
+// @Failure 503 {object} apiError
+// @Failure 504 {object} apiError
 // @Router /api/nodes/{id}/files/directories [post]
 func (s *Server) CreateFileDirectory(c *gin.Context) {
 	if !sameOriginRequest(c) {

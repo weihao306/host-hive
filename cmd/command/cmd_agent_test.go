@@ -40,6 +40,8 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 			}
 			nodeID, credential = "agent_test", "secret-credential"
 			_ = json.NewEncoder(w).Encode(map[string]string{"node_id": nodeID, "credential": credential})
+		case "/api/agent/files":
+			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case "/api/agent/heartbeat":
 			if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer "+credential {
 				t.Errorf("heartbeat request method/auth = %s/%q", r.Method, r.Header.Get("Authorization"))
@@ -140,6 +142,8 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 			}})
 		case r.URL.Path == "/api/agent/ssl/certificates" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"certificates":[]}`))
+		case r.URL.Path == "/api/agent/files":
+			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
@@ -228,6 +232,8 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 			_, _ = w.Write([]byte(`{"websites":[]}`))
 		case r.URL.Path == "/api/agent/ssl/certificates" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"certificates":[]}`))
+		case r.URL.Path == "/api/agent/files":
+			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
@@ -326,6 +332,8 @@ func TestRunAgentWokenClaimDrainsFilesWithoutFallbackPoll(t *testing.T) {
 			}
 			// 模拟控制中心因证书文件读取请求唤醒长轮询：无任务，带 wake 标记返回。
 			_, _ = w.Write([]byte(`{"task":null,"wake":true}`))
+		case r.URL.Path == "/api/agent/files":
+			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			mu.Lock()
 			done := fileReport != nil

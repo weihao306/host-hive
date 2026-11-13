@@ -87,7 +87,7 @@ func agentCommand() *cobra.Command {
 	return cmd
 }
 
-// runAgent 首次运行时用注册令牌换取凭据并写入配置文件，之后并行运行两个循环：
+// runAgent 首次运行时用注册令牌换取凭据并写入配置文件，之后并行运行上报、任务和文件通道：
 // 心跳与连通性探测按 30 秒周期上报，任务通过长轮询即时领取；
 // 任一请求失败都按指数退避重试，最长 30 秒。
 func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
@@ -146,7 +146,11 @@ func runAgent(ctx context.Context, serverURL, enrollmentToken, name, configPath 
 	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
-	loops.Add(2)
+	loops.Add(3)
+	go func() {
+		defer loops.Done()
+		runAgentFiles(ctx, base, config.Credential, logger)
+	}()
 	go func() {
 		defer loops.Done()
 		runAgentReportLoop(ctx, client, base, config.Credential, config.NodeID, name, collect, logger)

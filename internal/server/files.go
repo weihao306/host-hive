@@ -41,6 +41,9 @@ func defaultFileSettings(nodeID string) types.FileSettings {
 
 // fileSettingsFor 读取节点设置；没有保存过记录时返回默认值。
 func (s *Server) fileSettingsFor(c *gin.Context, nodeID string) (types.FileSettings, error) {
+	if settings, ok := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); ok {
+		return settings, nil
+	}
 	setting, err := s.store.GetFileSetting(c.Request.Context(), nodeID)
 	if err != nil {
 		return types.FileSettings{}, err
@@ -53,6 +56,9 @@ func (s *Server) fileSettingsFor(c *gin.Context, nodeID string) (types.FileSetti
 
 // fileNode 读取目标节点；不存在时写入 404，Agent 节点暂不支持文件功能时写入 501。
 func (s *Server) fileNode(c *gin.Context, id string) (types.Node, bool) {
+	if _, ok := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); ok && id == localNodeID {
+		return types.Node{ID: localNodeID, ConnectionType: "local"}, true
+	}
 	node, err := s.store.GetNode(c.Request.Context(), id)
 	if errors.Is(err, storage.ErrNodeNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
@@ -62,7 +68,7 @@ func (s *Server) fileNode(c *gin.Context, id string) (types.Node, bool) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
 		return types.Node{}, false
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != "local" && !(node.ConnectionType == "agent" && strings.HasSuffix(c.FullPath(), "/settings")) {
 		c.JSON(http.StatusNotImplemented, gin.H{"error": "Agent 节点的文件功能尚未实现"})
 		return types.Node{}, false
 	}
@@ -176,9 +182,9 @@ func fileEntryFromInfo(info system.FileEntryInfo, readOnly bool) types.FileEntry
 // ListFiles 列出节点上某个目录的内容。
 //
 // @Summary 列出目录内容
-// @Description 读取本机节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。
+// @Description 读取本机或 Agent 节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。
 // @Description path 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，
-// @Description 解析符号链接后仍须位于白名单内，否则返回 403。Agent 节点暂不支持（501）。
+// @Description 解析符号链接后仍须位于白名单内，否则返回 403。Agent 通过文件通道读取；未连接返回 503，操作超时返回 504。
 // @Tags 文件
 // @Produce json
 // @Param id path string true "节点 ID"
@@ -189,7 +195,8 @@ func fileEntryFromInfo(info system.FileEntryInfo, readOnly bool) types.FileEntry
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
 // @Failure 404 {object} apiError "节点或路径不存在"
-// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Failure 503 {object} apiError "Agent 文件通道未连接"
+// @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files [get]
 func (s *Server) ListFiles(c *gin.Context) {
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -377,7 +384,6 @@ func (s *Server) DownloadFile(c *gin.Context) {
 // @Success 200 {object} types.FileSettings "文件设置"
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 404 {object} apiError "节点不存在"
-// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
 // @Router /api/nodes/{id}/files/settings [get]
 func (s *Server) GetFileSettings(c *gin.Context) {
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -408,7 +414,6 @@ func (s *Server) GetFileSettings(c *gin.Context) {
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 403 {object} apiError "Origin 缺失或不一致"
 // @Failure 404 {object} apiError "节点不存在"
-// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
 // @Router /api/nodes/{id}/files/settings [put]
 func (s *Server) SaveFileSettings(c *gin.Context) {
 	if !sameOriginRequest(c) {
@@ -424,7 +429,7 @@ func (s *Server) SaveFileSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 		return
 	}
-	settings, err := normalizeFileSettings(node.ID, input)
+	settings, err := normalizeFileSettings(node, input)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -442,7 +447,7 @@ func (s *Server) SaveFileSettings(c *gin.Context) {
 }
 
 // normalizeFileSettings 校验并规范化保存请求。
-func normalizeFileSettings(nodeID string, input types.FileSettingsInput) (types.FileSettings, error) {
+func normalizeFileSettings(node types.Node, input types.FileSettingsInput) (types.FileSettings, error) {
 	if len(input.Whitelist) > maxFileWhitelistEntries {
 		return types.FileSettings{}, errors.New("白名单最多 32 条路径")
 	}
@@ -479,12 +484,21 @@ func normalizeFileSettings(nodeID string, input types.FileSettingsInput) (types.
 		root = clean
 	}
 	if root != "" {
-		if _, ok := whitelistRule(whitelist, root); !ok {
+		allowed := false
+		if node.ConnectionType == "agent" {
+			// Remote paths must never be resolved against the control center's filesystem.
+			for _, rule := range whitelist {
+				allowed = allowed || system.PathWithin(root, rule.Path)
+			}
+		} else {
+			_, allowed = whitelistRule(whitelist, root)
+		}
+		if !allowed {
 			return types.FileSettings{}, errors.New("默认根目录必须位于白名单内")
 		}
 	}
 	return types.FileSettings{
-		NodeID:      nodeID,
+		NodeID:      node.ID,
 		Enabled:     input.Enabled,
 		DefaultRoot: root,
 		Whitelist:   whitelist,

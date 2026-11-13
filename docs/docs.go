@@ -71,6 +71,37 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/agent/files": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建目录和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "tags": [
+                    "Agent"
+                ],
+                "summary": "Agent 文件通道",
+                "responses": {
+                    "101": {
+                        "description": "连接升级为 WebSocket"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/heartbeat": {
             "put": {
                 "security": [
@@ -1369,7 +1400,7 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/files": {
             "get": {
-                "description": "读取本机节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。\npath 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，\n解析符号链接后仍须位于白名单内，否则返回 403。Agent 节点暂不支持（501）。",
+                "description": "读取本机或 Agent 节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。\npath 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，\n解析符号链接后仍须位于白名单内，否则返回 403。Agent 通过文件通道读取；未连接返回 503，操作超时返回 504。",
                 "produces": [
                     "application/json"
                 ],
@@ -1429,8 +1460,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
-                    "501": {
-                        "description": "Agent 节点暂不支持文件功能",
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -1721,8 +1758,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
-                    "501": {
-                        "description": "Not Implemented",
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -1833,12 +1876,6 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
-                    },
-                    "501": {
-                        "description": "Agent 节点暂不支持文件功能",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
                     }
                 }
             },
@@ -1899,12 +1936,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "节点不存在",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    },
-                    "501": {
-                        "description": "Agent 节点暂不支持文件功能",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -1980,7 +2011,7 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/files/uploads": {
             "post": {
-                "description": "本机节点，单文件最大 2 GiB，最多 50 个活动会话；4 MiB 分块，空闲 30 分钟过期。name 为相对文件路径，文件夹上传会创建其中的子目录；path 必须已存在。要求同源 Origin 和可写白名单。policy 为 keep_both、overwrite 或 skip；mode 可选三/四位八进制权限，owner_www 要求系统存在 www 用户和组。",
+                "description": "本机及 Agent 节点，单文件最大 2 GiB，每个执行端最多 50 个活动会话；4 MiB 分块，空闲 30 分钟过期。name 为相对文件路径，文件夹上传会创建其中的子目录；path 必须已存在。要求同源 Origin 和可写白名单。policy 为 keep_both、overwrite 或 skip；mode 可选三/四位八进制权限，owner_www 要求目标节点存在 www 用户和组。Agent 通过 WSS 文件通道执行，断线清理未完成会话，未连接返回 503，超时返回 504。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2052,8 +2083,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
-                    "501": {
-                        "description": "Not Implemented",
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -2114,6 +2151,18 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "上传目录已被移动或替换",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -2205,6 +2254,18 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
                     }
                 }
             },
@@ -2247,6 +2308,18 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -2313,6 +2386,18 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }

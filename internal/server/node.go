@@ -153,6 +153,7 @@ func (s *Server) SetNodeStatus(c *gin.Context) {
 	}
 	if request.Disabled {
 		s.closeNodeTerminal(c.Param("id"), "node_disabled")
+		s.closeNodeFiles(c.Param("id"))
 	}
 	c.JSON(http.StatusOK, gin.H{"status": map[bool]string{true: "disabled", false: "enabled"}[request.Disabled]})
 }
@@ -180,6 +181,7 @@ func (s *Server) DeleteNode(c *gin.Context) {
 		return
 	}
 	s.closeNodeTerminal(c.Param("id"), "node_deleted")
+	s.closeNodeFiles(c.Param("id"))
 	c.JSON(http.StatusOK, gin.H{"status": "deleted"})
 }
 

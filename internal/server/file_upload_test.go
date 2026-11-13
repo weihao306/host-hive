@@ -263,7 +263,7 @@ func TestFileUploadDirectoryAndNodeErrors(t *testing.T) {
 	for _, tc := range []struct {
 		id     string
 		status int
-	}{{"missing", 404}, {"agent-upload", 501}} {
+ }{{"missing", 404}, {"agent-upload", 503}} {
 		body, _ := json.Marshal(FileUploadInput{Path: root, Name: "a", Policy: "skip"})
 		r := fileConsoleRequest(t, router, "POST", "/api/nodes/"+tc.id+"/files/uploads", body)
 		if r.Code != tc.status {

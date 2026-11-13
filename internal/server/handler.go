@@ -48,9 +48,10 @@ type Server struct {
 	allowInsecureAgentConnections bool
 	terminal                      *terminalRegistry
 	// taskWake 登记长轮询等待任务的 Agent，任务入队后立即唤醒，见 agent_task_wake.go。
-	taskWake *agentTaskWake
-	uploadMu sync.Mutex
-	uploads  map[string]*fileUpload
+	taskWake   *agentTaskWake
+	uploadMu   sync.Mutex
+	uploads    map[string]*fileUpload
+	fileAgents *fileAgentRegistry
 }
 
 type HandlerOptions struct{ AllowInsecureAgentConnections bool }
@@ -126,6 +127,7 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 }
 
 func newRouter(s *Server) (*gin.Engine, error) {
+	s.fileAgents = &fileAgentRegistry{nodes: make(map[string]*fileAgentConnection)}
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
@@ -134,8 +136,10 @@ func newRouter(s *Server) (*gin.Engine, error) {
 	}
 	// 控制台 API 统一要求会话认证；Agent 接口使用 Bearer 凭据，登录接口单独注册。
 	api := r.Group("/api", s.requireAPIAuth())
+	api.Use(s.forwardAgentFiles)
 	registerAPIRoutes(api, s)
 	registerAgentRoutes(r, s)
+	r.GET("/api/agent/files", s.agentFiles)
 	registerTerminalRoutes(r, s)
 	registerAuthRoutes(r, s)
 	registerSwaggerRoutes(r, s)

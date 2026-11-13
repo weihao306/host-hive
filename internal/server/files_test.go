@@ -630,8 +630,8 @@ func TestFileFeatureRequiresLocalNodeAndEnabledSetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/agent-1/files", nil)
-	if response.Code != http.StatusNotImplemented {
-		t.Fatalf("agent status=%d want 501 body=%s", response.Code, response.Body)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("agent status=%d want 503 body=%s", response.Code, response.Body)
 	}
 }
 

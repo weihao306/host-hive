@@ -1,0 +1,80 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"host-hive/pkg/types"
+)
+
+type agentFileSettingsKey struct{}
+
+// AgentFileHandler reuses the local file implementation on the destination host.
+// Each connection owns its upload sessions; Close removes unfinished files.
+type AgentFileHandler struct {
+	server *Server
+	router *gin.Engine
+}
+
+func NewAgentFileHandler() *AgentFileHandler {
+	s := &Server{}
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.GET("/api/nodes/:id/files", s.ListFiles)
+	r.GET("/api/nodes/:id/files/settings", s.GetFileSettings)
+	r.POST("/api/nodes/:id/files/directories", s.CreateFileDirectory)
+	r.POST("/api/nodes/:id/files/uploads", s.CreateFileUpload)
+	r.GET("/api/nodes/:id/files/uploads/:uploadID", s.GetFileUpload)
+	r.PUT("/api/nodes/:id/files/uploads/:uploadID", s.WriteFileUpload)
+	r.POST("/api/nodes/:id/files/uploads/:uploadID/complete", s.CompleteFileUpload)
+	r.DELETE("/api/nodes/:id/files/uploads/:uploadID", s.CancelFileUpload)
+	return &AgentFileHandler{server: s, router: r}
+}
+
+func (h *AgentFileHandler) Close() {
+	h.server.uploadMu.Lock()
+	defer h.server.uploadMu.Unlock()
+	for id := range h.server.uploads {
+		h.server.removeUpload(id)
+	}
+}
+
+type fileChannelWriter struct {
+	header http.Header
+	status int
+	bytes.Buffer
+}
+
+func (w *fileChannelWriter) Header() http.Header { return w.header }
+func (w *fileChannelWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+func (w *fileChannelWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.status = 200
+	}
+	return w.Buffer.Write(data)
+}
+
+func (h *AgentFileHandler) Execute(ctx context.Context, input types.FileChannelRequest) types.FileChannelResponse {
+	u, err := url.ParseRequestURI(input.Path)
+	if err != nil || u.IsAbs() || u.Path != "/api/nodes/local/files" && !strings.HasPrefix(u.Path, "/api/nodes/local/files/") || len(input.Data) > uploadChunkSize {
+		return types.FileChannelResponse{Status: 400, Data: []byte(`{"error":"invalid file request"}`)}
+	}
+	ctx = context.WithValue(ctx, agentFileSettingsKey{}, input.Settings)
+	request, err := http.NewRequestWithContext(ctx, input.Method, "http://agent.local"+input.Path, bytes.NewReader(input.Data))
+	if err != nil {
+		return types.FileChannelResponse{Status: 400}
+	}
+	request.Header.Set("Origin", "http://agent.local")
+	request.Header.Set("Content-Type", "application/json")
+	writer := &fileChannelWriter{header: make(http.Header)}
+	h.router.ServeHTTP(writer, request)
+	return types.FileChannelResponse{Status: writer.status, Data: writer.Bytes()}
+}

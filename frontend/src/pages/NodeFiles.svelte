@@ -55,6 +55,7 @@
   );
   const online = $derived(node === null || node.status === "online");
   const address = $derived(node?.ip || node?.hostname || "—");
+  const isAgent = $derived(node?.connection_type === "agent");
 
   const entries = $derived.by(() => {
     const items = list?.entries ?? [];
@@ -254,7 +255,7 @@
       <p class="eyebrow">NODE PANEL <span>/</span> FILES</p>
       <h1>文件</h1>
       <p class="subtitle">
-        本机节点 · {node?.hostname || "—"} · 控制中心以 root 身份直接读写主机文件系统
+        {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent ? "通过 Agent 文件通道浏览目录和上传文件" : "控制中心直接读写主机文件系统"}
       </p>
     </div>
     <div class="heading-actions">
@@ -298,7 +299,7 @@
         {:else if settings && !settings.enabled}
           文件功能已在节点设置中停用
         {:else}
-          本机节点 · 控制中心直接读写文件系统 · 运行身份 root{list?.mount.path
+          {isAgent ? "Agent 节点 · 文件通道已连接" : "本机节点 · 控制中心直接读写文件系统"}{list?.mount.path
             ? ` · 挂载点 ${list.mount.path}${list.mount.fs_type ? ` (${list.mount.fs_type})` : ""}`
             : ""}
         {/if}
@@ -443,7 +444,7 @@
       显示隐藏文件
     </label>
     <span class="toolbar-note"
-      >支持本机文件上传与文本编辑 · 其他写操作暂不可用</span
+      >{isAgent ? "支持目录浏览与文件上传 · 下载、编辑及属性暂不可用" : "支持本机文件上传与文本编辑 · 其他写操作暂不可用"}</span
     >
   </section>
 
@@ -563,7 +564,7 @@
                       class="entry-name dir"
                       onclick={() => openEntry(entry)}>{entry.name}</button
                     >
-                  {:else if entry.type === "file"}
+                  {:else if entry.type === "file" && !isAgent}
                     <button
                       type="button"
                       class="entry-name file-name"
@@ -592,7 +593,7 @@
                       class="row-button"
                       onclick={() => openEntry(entry)}>打开</button
                     >
-                  {:else}
+                  {:else if !isAgent}
                     <a
                       class="row-button"
                       href={fileDownloadURL(pathNodeID, entry.path)}
@@ -613,6 +614,8 @@
                   <button
                     type="button"
                     class="row-button"
+                    disabled={isAgent}
+                    title={isAgent ? "Agent 节点属性暂不可用" : "查看属性"}
                     onclick={() => void showStat(entry)}>属性</button
                   >
                 </td>
