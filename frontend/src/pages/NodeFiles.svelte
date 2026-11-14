@@ -12,6 +12,7 @@
   import { formatBytes } from "../lib/utils/format";
   import type {
     FileEntry,
+    FileDeleteResult,
     FileList,
     FileMutation,
     FileSettings,
@@ -20,6 +21,7 @@
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
   import FileCreateModal from "../lib/components/files/FileCreateModal.svelte";
+  import FileDeleteModal from "../lib/components/files/FileDeleteModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
@@ -47,12 +49,17 @@
   let editingPath = $state("");
   let uploadOpen = $state(false);
   let createOpen = $state(false);
+  let selectedPaths = $state<string[]>([]);
+  let selectionError = $state("");
+  let deletePaths = $state<string[]>([]);
+  let deleteNotice = $state("");
   let highlightedPath = $state("");
   let renamingPath = $state("");
   let renameDraft = $state("");
   let renameError = $state("");
   let renameSaving = $state(false);
   let renameInput = $state<HTMLInputElement>();
+  let selectAllInput = $state<HTMLInputElement>();
   let referenceWarning = $state<FileMutation | null>(null);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -90,6 +97,23 @@
       return sortAsc ? order : -order;
     });
   });
+
+  const selectedEntries = $derived(
+    (list?.entries ?? []).filter((entry) => selectedPaths.includes(entry.path)),
+  );
+  const selectableEntries = $derived(
+    entries.filter(
+      (entry) =>
+        !list?.read_only && !entry.read_only && renamingPath !== entry.path,
+    ),
+  );
+  const allVisibleSelected = $derived(
+    selectableEntries.length > 0 &&
+      selectableEntries.every((entry) => selectedPaths.includes(entry.path)),
+  );
+  const someVisibleSelected = $derived(
+    selectableEntries.some((entry) => selectedPaths.includes(entry.path)),
+  );
 
   const breadcrumbs = $derived.by(() => {
     const path = currentPath || "/";
@@ -141,6 +165,8 @@
       list = result;
       currentPath = result.path;
       pathDraft = result.path;
+      selectedPaths = [];
+      selectionError = "";
       syncURL(result.path);
       if (remember) {
         history = [...history.slice(0, historyCursor + 1), result.path];
@@ -149,6 +175,8 @@
     } catch (error) {
       if (seq !== requestSeq) return;
       list = null;
+      selectedPaths = [];
+      selectionError = "";
       errorMessage = errorText(error);
     } finally {
       if (seq === requestSeq) loading = false;
@@ -174,6 +202,54 @@
   function openEntry(entry: FileEntry) {
     if (entry.type === "dir" || entry.directory) {
       void loadPath(entry.path);
+    }
+  }
+
+  function toggleSelection(entry: FileEntry, checked: boolean) {
+    selectionError = "";
+    if (checked) {
+      if (list?.read_only || entry.read_only) return;
+      if (selectedPaths.includes(entry.path)) return;
+      if (selectedPaths.length >= 64) {
+        selectionError = "单次最多删除 64 项，请先处理当前选择";
+        return;
+      }
+      selectedPaths = [...selectedPaths, entry.path];
+    } else {
+      selectedPaths = selectedPaths.filter((path) => path !== entry.path);
+    }
+  }
+
+  function toggleVisibleSelection(checked: boolean) {
+    selectionError = "";
+    if (!checked) {
+      const visible = new Set(selectableEntries.map((entry) => entry.path));
+      selectedPaths = selectedPaths.filter((path) => !visible.has(path));
+      return;
+    }
+    const additions = selectableEntries.filter(
+      (entry) => !selectedPaths.includes(entry.path),
+    );
+    if (selectedPaths.length + additions.length > 64) {
+      selectionError = "当前选择将超过 64 项，请缩小筛选范围或分批删除";
+      return;
+    }
+    selectedPaths = [...selectedPaths, ...additions.map((entry) => entry.path)];
+  }
+
+  function requestDelete(paths: string[]) {
+    deleteNotice = "";
+    selectionError = "";
+    deletePaths = [...paths];
+  }
+
+  async function handleDeleteChanged(result?: FileDeleteResult) {
+    await loadPath(currentPath, false);
+    selectedPaths = [];
+    if (result) {
+      deleteNotice = result.error
+        ? `删除已停止：永久删除 ${result.deleted.length} 项，剩余 ${result.remaining.length} 项；已删除项目不会回滚。`
+        : `已永久删除 ${result.deleted.length} 项，目录已刷新。`;
     }
   }
 
@@ -274,6 +350,12 @@
     }
   });
 
+  $effect(() => {
+    if (selectAllInput) {
+      selectAllInput.indeterminate = someVisibleSelected && !allVisibleSelected;
+    }
+  });
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       sortAsc = !sortAsc;
@@ -368,7 +450,7 @@
       <h1>文件</h1>
       <p class="subtitle">
         {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent
-          ? "通过 Agent 文件通道浏览、新建、重命名和上传文件"
+          ? "通过 Agent 文件通道浏览、新建、重命名、上传和删除文件"
           : "控制中心直接读写主机文件系统"}
       </p>
     </div>
@@ -567,8 +649,8 @@
     </label>
     <span class="toolbar-note"
       >{isAgent
-        ? "支持目录浏览、新建、重命名与文件上传 · 下载、编辑及属性暂不可用"
-        : "支持新建、重命名、文件上传与文本编辑"}</span
+        ? "支持目录浏览、新建、重命名、上传与删除 · 下载、编辑及属性暂不可用"
+        : "支持新建、重命名、上传、永久删除与文本编辑"}</span
     >
   </section>
 
@@ -614,6 +696,42 @@
     </section>
   {/if}
 
+  {#if selectedEntries.length}
+    <section class="selection-bar" aria-live="polite">
+      <span>已选择 <b>{selectedEntries.length}</b> 项</span>
+      <small>永久删除，不可恢复；目录将递归删除</small>
+      <div>
+        <button
+          type="button"
+          class="selection-delete"
+          onclick={() =>
+            requestDelete(selectedEntries.map((entry) => entry.path))}
+          >删除所选</button
+        >
+        <button
+          type="button"
+          onclick={() => {
+            selectedPaths = [];
+            selectionError = "";
+          }}>取消选择</button
+        >
+      </div>
+    </section>
+  {/if}
+  {#if selectionError}<div class="selection-error" role="alert">
+      {selectionError}
+    </div>{/if}
+  {#if deleteNotice}
+    <section class="delete-notice" role="status">
+      <span>{deleteNotice}</span>
+      <button
+        type="button"
+        aria-label="关闭删除结果"
+        onclick={() => (deleteNotice = "")}>×</button
+      >
+    </section>
+  {/if}
+
   <section class="entry-card card">
     <header class="entry-head">
       <div>
@@ -631,6 +749,17 @@
       <table>
         <thead>
           <tr>
+            <th class="col-select">
+              <input
+                bind:this={selectAllInput}
+                type="checkbox"
+                aria-label="选择当前显示的全部可删除条目"
+                checked={allVisibleSelected}
+                disabled={!selectableEntries.length || loading}
+                onchange={(event) =>
+                  toggleVisibleSelection(event.currentTarget.checked)}
+              />
+            </th>
             <th class="col-name">
               <button
                 type="button"
@@ -665,16 +794,36 @@
         </thead>
         <tbody>
           {#if loading && !list}
-            <tr><td colspan="6" class="state">正在读取目录…</td></tr>
+            <tr><td colspan="7" class="state">正在读取目录…</td></tr>
           {:else if entries.length === 0}
             <tr
-              ><td colspan="6" class="state"
+              ><td colspan="7" class="state"
                 >{query ? "没有匹配的条目" : "目录为空"}</td
               ></tr
             >
           {:else}
             {#each entries as entry (entry.path)}
-              <tr class:highlighted={highlightedPath === entry.path}>
+              <tr
+                class:highlighted={highlightedPath === entry.path}
+                class:selected={selectedPaths.includes(entry.path)}
+              >
+                <td class="col-select">
+                  <input
+                    type="checkbox"
+                    aria-label={`选择 ${entry.name}`}
+                    checked={selectedPaths.includes(entry.path)}
+                    disabled={list?.read_only ||
+                      entry.read_only ||
+                      renamingPath === entry.path ||
+                      (!selectedPaths.includes(entry.path) &&
+                        selectedPaths.length >= 64)}
+                    title={list?.read_only || entry.read_only
+                      ? "该路径为只读"
+                      : "选择后可批量永久删除"}
+                    onchange={(event) =>
+                      toggleSelection(entry, event.currentTarget.checked)}
+                  />
+                </td>
                 <td class="col-name">
                   <span
                     class={`entry-icon kind-${fileKind(entry)}`}
@@ -830,6 +979,15 @@
                       title={isAgent ? "Agent 节点属性暂不可用" : "查看属性"}
                       onclick={() => void showStat(entry)}>属性</button
                     >
+                    <button
+                      type="button"
+                      class="row-button danger"
+                      disabled={list?.read_only || entry.read_only}
+                      title={list?.read_only || entry.read_only
+                        ? "该路径为只读"
+                        : "永久删除，不可恢复"}
+                      onclick={() => requestDelete([entry.path])}>删除</button
+                    >
                   {/if}
                 </td>
               </tr>
@@ -843,7 +1001,7 @@
       <span
         >已加载 {list?.entries.length ?? 0} / {list?.entries.length ?? 0} 项</span
       >
-      <span>路径必须在节点文件白名单内；符号链接解析后仍须位于白名单内。</span>
+      <span>删除最多 64 项，目录递归删除且不可恢复；软链接只删除自身。</span>
     </footer>
   </section>
 </NodeShell>
@@ -957,6 +1115,15 @@
     oncreated={(mutation) => void handleCreated(mutation)}
     onopen={(path) => void loadPath(path)}
     onedit={(path) => (editingPath = path)}
+  />
+{/if}
+
+{#if deletePaths.length}
+  <FileDeleteModal
+    nodeId={pathNodeID}
+    paths={deletePaths}
+    onclose={() => (deletePaths = [])}
+    onchanged={(result) => void handleDeleteChanged(result)}
   />
 {/if}
 
@@ -1285,6 +1452,66 @@
     font-size: 18px;
   }
 
+  .selection-bar,
+  .delete-notice {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+    padding: 11px 16px;
+    border: 1px solid #cfebdd;
+    border-radius: 10px;
+    background: #eaf7f1;
+    color: #385e52;
+    font-size: 11px;
+  }
+
+  .selection-bar small {
+    color: #5c8578;
+    font-size: 10px;
+  }
+
+  .selection-bar > div {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .selection-bar button,
+  .delete-notice button {
+    padding: 6px 12px;
+    border: 1px solid #c8ded4;
+    border-radius: 7px;
+    background: #fff;
+    color: #526662;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  .selection-bar button.selection-delete {
+    border-color: #eadada;
+    color: #b4544a;
+  }
+
+  .selection-error {
+    margin: -4px 0 14px;
+    color: #b4544a;
+    font-size: 11px;
+  }
+
+  .delete-notice {
+    justify-content: space-between;
+    border-color: #dceee6;
+    background: #f1f8f5;
+  }
+
+  .delete-notice button {
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    font-size: 18px;
+  }
+
   .entry-head {
     display: flex;
     align-items: baseline;
@@ -1336,7 +1563,7 @@
 
   th:first-child,
   td:first-child {
-    padding-left: 24px;
+    padding-left: 18px;
   }
 
   th:last-child,
@@ -1358,8 +1585,28 @@
   }
 
   .col-name {
-    width: 40%;
+    width: 37%;
     min-width: 260px;
+  }
+
+  .col-select {
+    width: 34px;
+    min-width: 34px;
+    padding-right: 0;
+    text-align: center;
+  }
+
+  .col-select input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #173e37;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  .col-select input:disabled {
+    cursor: not-allowed;
   }
 
   .col-size {
@@ -1559,6 +1806,30 @@
     color: #228365;
   }
 
+  .row-button.danger {
+    border-color: #eadada;
+    color: #b45f58;
+  }
+
+  .row-button.danger:hover:enabled {
+    border-color: #d8aaa4;
+    background: #fdf3f2;
+    color: #a94f47;
+  }
+
+  .row-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  tr.selected td {
+    background: #eff8f3;
+  }
+
+  tr.selected td:first-child {
+    box-shadow: inset 3px 0 #54d6b0;
+  }
+
   .state {
     padding: 34px 24px;
     color: var(--muted);
@@ -1728,6 +1999,27 @@
     border-color: #5d4d2d;
     background: #342f22;
     color: #e1c88f;
+  }
+
+  :global(html[data-theme="dark"]) .selection-bar,
+  :global(html[data-theme="dark"]) .delete-notice {
+    border-color: #365e47;
+    background: #203e31;
+    color: #b5d8c1;
+  }
+
+  :global(html[data-theme="dark"]) .selection-bar button {
+    border-color: #3e5e51;
+    background: #203a33;
+    color: #d3e5dc;
+  }
+
+  :global(html[data-theme="dark"]) .delete-notice button {
+    background: none;
+  }
+
+  :global(html[data-theme="dark"]) tr.selected td {
+    background: #203e31;
   }
 
   :global(html[data-theme="dark"]) tr.highlighted td {

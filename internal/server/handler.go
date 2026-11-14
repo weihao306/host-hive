@@ -275,6 +275,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.GET("/nodes/:id/files", s.ListFiles)
 	r.POST("/nodes/:id/files", s.CreateFile)
 	r.PUT("/nodes/:id/files", s.RenameFile)
+	r.DELETE("/nodes/:id/files", s.DeleteFiles)
+	r.POST("/nodes/:id/files/delete/preflight", s.PreviewFileDelete)
 	r.GET("/nodes/:id/files/settings", s.GetFileSettings)
 	r.PUT("/nodes/:id/files/settings", s.SaveFileSettings)
 	r.GET("/nodes/:id/files/stat", s.GetFileStat)

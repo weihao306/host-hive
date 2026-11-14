@@ -237,6 +237,9 @@ func (s *Server) ListFiles(c *gin.Context) {
 		entry := fileEntryFromInfo(info, access.ReadOnly)
 		// 列表项路径统一用用户侧路径拼接，避免符号链接解析结果泄露到导航路径。
 		entry.Path = filepath.Join(access.Path, info.Name)
+		// 白名单根目录可写时，更具体的只读规则仍需单独标记，避免页面把只读条目
+		// 显示为可编辑或可删除。实际写操作仍由各处理器重新校验。
+		entry.ReadOnly = entry.ReadOnly || !writableMutationPath(settings, entry.Path, info.Path)
 		list.Entries = append(list.Entries, entry)
 		if info.Type == "dir" {
 			list.DirCount++

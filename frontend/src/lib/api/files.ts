@@ -2,6 +2,9 @@ import { apiFetch, ApiError } from "./client";
 import type {
   FileContent,
   FileCreateInput,
+  FileDeleteInput,
+  FileDeletePreview,
+  FileDeleteResult,
   FileMutation,
   FileList,
   FileRenameInput,
@@ -41,6 +44,26 @@ export async function renameFile(
   input: FileRenameInput,
 ): Promise<FileMutation> {
   return apiFetch<FileMutation>(base(nodeId), { method: "PUT", body: input });
+}
+
+export async function previewFileDelete(
+  nodeId: string,
+  paths: string[],
+): Promise<FileDeletePreview> {
+  return apiFetch<FileDeletePreview>(`${base(nodeId)}/delete/preflight`, {
+    method: "POST",
+    body: { paths } satisfies FileDeleteInput,
+  });
+}
+
+export async function deleteFiles(
+  nodeId: string,
+  input: FileDeleteInput,
+): Promise<FileDeleteResult> {
+  return apiFetch<FileDeleteResult>(base(nodeId), {
+    method: "DELETE",
+    body: input,
+  });
 }
 
 export async function getFileStat(

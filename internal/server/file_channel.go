@@ -43,7 +43,7 @@ func (s *Server) closeNodeFiles(nodeID string) {
 
 // agentFiles accepts the Agent-initiated, transient upload channel.
 // @Summary Agent 文件通道
-// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
+// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
 // @Tags Agent
 // @Success 101 "连接升级为 WebSocket"
 // @Failure 401 {object} apiError
@@ -143,9 +143,10 @@ func (s *Server) forwardAgentFiles(c *gin.Context) {
 	if strings.HasSuffix(route, "/settings") {
 		return
 	}
-	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") {
+	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") {
 		return
 	}
+	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete
 	if c.Request.Method != http.MethodGet && !sameOriginRequest(c) {
 		c.AbortWithStatusJSON(403, gin.H{"error": "request origin rejected"})
 		return
@@ -161,6 +162,9 @@ func (s *Server) forwardAgentFiles(c *gin.Context) {
 	if c.Request.Method == http.MethodPut {
 		limit = uploadChunkSize
 	}
+	if deleteRoute || strings.HasSuffix(route, "/delete/preflight") {
+		limit = 64 << 10
+	}
 	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	if err != nil {
 		var large *http.MaxBytesError
@@ -170,6 +174,15 @@ func (s *Server) forwardAgentFiles(c *gin.Context) {
 		}
 		c.AbortWithStatusJSON(status, gin.H{"error": "请求体读取失败或超过上限"})
 		return
+	}
+	// Reference and system-path confirmation is enforced by the control center
+	// before forwarding; the destination Agent cannot inspect this database.
+	if deleteRoute || strings.HasSuffix(route, "/delete/preflight") {
+		var deleteInput types.FileDeleteInput
+		if json.Unmarshal(data, &deleteInput) == nil && deleteRoute && s.remoteFileDeleteNeedsConfirmation(c.Request.Context(), node.ID, deleteInput) && deleteInput.Confirm != fileDeleteConfirmation {
+			c.AbortWithStatusJSON(400, gin.H{"error": "包含敏感路径，请输入 DELETE 完成二次确认"})
+			return
+		}
 	}
 	peer.operation.Lock()
 	defer peer.operation.Unlock()
@@ -222,6 +235,9 @@ func (s *Server) forwardAgentFiles(c *gin.Context) {
 					response.Data = encoded
 				}
 			}
+		}
+		if response.Status == http.StatusOK && (strings.HasSuffix(route, "/delete/preflight") || deleteRoute) {
+			s.enrichRemoteFileDeleteResponse(c.Request.Context(), node.ID, strings.HasSuffix(route, "/delete/preflight"), data, &response)
 		}
 		c.Data(response.Status, "application/json; charset=utf-8", response.Data)
 		c.Abort()

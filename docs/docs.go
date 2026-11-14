@@ -78,7 +78,7 @@ const docTemplate = `{
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
                 "tags": [
                     "Agent"
                 ],
@@ -1635,6 +1635,81 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "delete": {
+                "description": "在本机或 Agent 节点的可写白名单内永久删除最多 64 项。先完整预检，再按请求顺序执行；目录递归删除，软链接只删除自身，目录包含更具体的只读白名单子路径时拒绝。可见或解析后的实际路径命中 /etc、/usr、/var、/boot，以及网站、证书引用路径时 confirm 必须精确为 DELETE。执行失败即停止并返回 200，failed_path、remaining 和 deleted 用于区分结果；已删除项目不会回滚，也不生成文件操作记录。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "永久删除文件系统条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "待删除路径与敏感路径确认",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileDeleteInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "全部或部分删除结果",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileDeleteResult"
+                        }
+                    },
+                    "400": {
+                        "description": "请求无效、路径重复或嵌套、敏感路径未输入 DELETE",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单或只读路径拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、父目录或待删除条目不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
             }
         },
         "/api/nodes/{id}/files/content": {
@@ -1846,6 +1921,83 @@ const docTemplate = `{
                     },
                     "501": {
                         "description": "Agent 节点暂不支持",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/delete/preflight": {
+            "post": {
+                "description": "校验本机或 Agent 节点最多 64 个待删除路径，返回条目、敏感原因以及受影响的网站和证书记录。所有路径通过白名单、只读和存在性检查后才会返回预检结果；目录包含更具体的只读白名单子路径时拒绝递归删除。不删除任何内容。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "预检永久删除",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "待删除绝对路径，confirm 可省略",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileDeleteInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "删除预检结果",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileDeletePreview"
+                        }
+                    },
+                    "400": {
+                        "description": "路径为空、重复、嵌套、包含根目录或请求无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单或只读路径拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、父目录或待删除条目不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -6437,6 +6589,134 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "types.FileDeleteInput": {
+            "type": "object",
+            "required": [
+                "paths"
+            ],
+            "properties": {
+                "confirm": {
+                    "type": "string"
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.FileDeleteItem": {
+            "type": "object",
+            "properties": {
+                "directory": {
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "modified_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "sensitive": {
+                    "type": "boolean"
+                },
+                "sensitive_reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "symlink": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileDeletePreview": {
+            "type": "object",
+            "properties": {
+                "affected_certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "affected_websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileDeleteItem"
+                    }
+                },
+                "requires_confirmation": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.FileDeleteResult": {
+            "type": "object",
+            "properties": {
+                "affected_certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "affected_websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "deleted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "failed_path": {
+                    "type": "string"
+                },
+                "remaining": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

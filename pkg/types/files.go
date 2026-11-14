@@ -101,6 +101,40 @@ type FileMutation struct {
 	AffectedCertificates []FileReference `json:"affected_certificates"`
 }
 
+// FileDeleteInput 是删除预检或永久删除请求。Paths 最多 64 条，不能包含
+// 根目录、重复路径或互为父子目录的路径；敏感路径要求 Confirm 精确等于 DELETE。
+type FileDeleteInput struct {
+	Paths   []string `json:"paths" binding:"required"`
+	Confirm string   `json:"confirm,omitempty"`
+}
+
+// FileDeleteItem 是删除预检中的一个条目。SensitiveReasons 同时包含系统
+// 关键目录和网站、证书引用等原因；目录 Size 不递归统计。
+type FileDeleteItem struct {
+	FileEntry
+	Sensitive        bool     `json:"sensitive"`
+	SensitiveReasons []string `json:"sensitive_reasons"`
+}
+
+// FileDeletePreview 是执行前预检结果。受影响配置只用于提示，删除不会自动修改。
+type FileDeletePreview struct {
+	Items                []FileDeleteItem `json:"items"`
+	RequiresConfirmation bool             `json:"requires_confirmation"`
+	AffectedWebsites     []FileReference  `json:"affected_websites"`
+	AffectedCertificates []FileReference  `json:"affected_certificates"`
+}
+
+// FileDeleteResult 按请求顺序记录删除结果。失败即停止，FailedPath 是失败项，
+// Remaining 包含失败项及尚未尝试的路径；已删除项目不会回滚。
+type FileDeleteResult struct {
+	Deleted              []string        `json:"deleted"`
+	FailedPath           string          `json:"failed_path,omitempty"`
+	Remaining            []string        `json:"remaining"`
+	Error                string          `json:"error,omitempty"`
+	AffectedWebsites     []FileReference `json:"affected_websites"`
+	AffectedCertificates []FileReference `json:"affected_certificates"`
+}
+
 // FileStat 是单个路径的属性。目录会递归统计文件数、子目录数和合计大小；
 // 超出统计上限时 Truncated 为 true，结果为已统计部分。
 type FileStat struct {

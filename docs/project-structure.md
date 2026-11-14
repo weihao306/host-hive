@@ -69,6 +69,7 @@ website_reachability.go   代理目标连通性探测结果记录与展示
   files.go                  文件浏览、设置、下载与本机文本编辑 API
   file_mutations.go         文件夹/文件/软链接创建与同父目录重命名，
                             白名单复核及旧路径引用报告
+  file_delete.go            删除预检、敏感确认、递归永久删除及部分失败结果
   file_upload.go            本机与 Agent 分块上传会话和原子发布
   file_channel.go           Agent WSS 文件通道及同步请求转发
   file_agent_handler.go     Agent 目标端复用本机文件处理器
@@ -126,7 +127,7 @@ node.go                   Node、Metrics、Nginx、AcmeStatus
 website.go                Website、代理/重定向规则、任务载荷
 ssl.go                    证书、签发请求、DNS 提供商、文件上报结构
 task.go                   AgentTask、任务类型常量、领取/回报结构
-  files.go                  文件列表、新建、重命名、属性、设置结构
+  files.go                  文件列表、新建、重命名、删除、属性、设置结构
 ```
 
 修改这里的字段属于 API 变更：同步处理器、前端 `frontend/src/lib/types/`、swag 注解与测试。
@@ -150,7 +151,8 @@ src/lib/components/
   layout/                 AppShell、Sidebar、Topbar、Breadcrumb、NodeShell、
                           AccountMenu、ThemeControl、PageHeading
   dashboard/              HostCard、MetricCard、NodeInfoPanel、ServiceStatusPanel
-  files/                  FileCreateModal、FileEditorModal、FileUploadModal
+  files/                  FileCreateModal、FileDeleteModal、FileEditorModal、
+                          FileUploadModal
 src/lib/stores/theme.ts   主题状态
 src/lib/utils/format.ts   字节、时长等格式化
 vite.config.ts            构建配置（含开发代理）

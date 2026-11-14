@@ -121,6 +121,45 @@ func TestListFilesSortsAndFiltersHidden(t *testing.T) {
 	}
 }
 
+func TestListFilesMarksNestedReadOnlyEntries(t *testing.T) {
+	s, router, root := newFileTestRouter(t)
+	locked := filepath.Join(root, "locked")
+	writeTestFile(t, filepath.Join(locked, "inside.txt"), "read only")
+	writeTestFile(t, filepath.Join(root, "writable.txt"), "writable")
+	if err := s.store.SaveFileSetting(t.Context(), types.FileSettings{
+		NodeID: localNodeID, Enabled: true, DefaultRoot: root,
+		Whitelist: []types.FilePath{{Path: root}, {Path: locked, ReadOnly: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(root), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	var list types.FileList
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range list.Entries {
+		wantReadOnly := entry.Name == "locked"
+		if entry.ReadOnly != wantReadOnly {
+			t.Fatalf("entry %q read_only=%v want %v", entry.Name, entry.ReadOnly, wantReadOnly)
+		}
+	}
+
+	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(locked), nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("locked status=%d body=%s", response.Code, response.Body)
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if !list.ReadOnly || len(list.Entries) != 1 || !list.Entries[0].ReadOnly {
+		t.Fatalf("locked listing=%+v", list)
+	}
+}
+
 func TestListFilesMarksDirectorySymlinkAndCountsItAsDirectory(t *testing.T) {
 	_, router, root := newFileTestRouter(t)
 	target := filepath.Join(root, "target")

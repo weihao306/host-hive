@@ -83,6 +83,32 @@ export interface FileMutation {
   affected_certificates: FileReference[];
 }
 
+export interface FileDeleteInput {
+  paths: string[];
+  confirm?: string;
+}
+
+export interface FileDeleteItem extends FileEntry {
+  sensitive: boolean;
+  sensitive_reasons: string[];
+}
+
+export interface FileDeletePreview {
+  items: FileDeleteItem[];
+  requires_confirmation: boolean;
+  affected_websites: FileReference[];
+  affected_certificates: FileReference[];
+}
+
+export interface FileDeleteResult {
+  deleted: string[];
+  failed_path?: string;
+  remaining: string[];
+  error?: string;
+  affected_websites: FileReference[];
+  affected_certificates: FileReference[];
+}
+
 export interface FileStat extends FileEntry {
   file_count: number;
   dir_count: number;

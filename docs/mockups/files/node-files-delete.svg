@@ -198,16 +198,16 @@
 
   <rect x="812" y="490" width="496" height="40" rx="9" fill="#F1F8F5" stroke="#DCEEE6" stroke-width="1"/>
 
-  <text x="826" y="508" class="sans" font-size="10" fill="#385E52">删除会写入「文件操作记录」，包含路径、大小、SHA-256 与操作者。</text>
+  <text x="826" y="508" class="sans" font-size="10" fill="#385E52">结果列出已删除、失败和未处理路径；不生成文件操作记录。</text>
 
-  <text x="826" y="524" class="sans" font-size="10" fill="#5C8578">记录保留 90 天，可用于事后追溯，但不能用于恢复文件内容。</text>
+  <text x="826" y="524" class="sans" font-size="10" fill="#5C8578">失败即停止，已删除的部分不会回滚；控制中心不保存文件副本。</text>
 
   <rect x="812" y="546" width="15" height="15" rx="4" fill="#173E37"/><path d="m815.6 553.95 818.45 556.8 823.85 550.35" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 
   <text x="834" y="558" class="sans" font-size="11.5" fill="#38534C">我已确认这些路径不再需要</text>
 
-  <line x1="788" y1="634" x2="1332" y2="634" stroke="#E0E9E5"/><text x="812" y="664" class="sans muted" font-size="10">输入不匹配或未勾选确认时按钮禁用；删除进行中可取消，已删除的部分不会回滚。</text><rect x="1196" y="646" width="112" height="38" rx="8" fill="#A94F47" stroke="#A94F47" stroke-width="1"/><text x="1252" y="669.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#FFF6F4">永久删除</text><rect x="1080" y="646" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1132" y="669.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">返回上一步</text>
+  <line x1="788" y1="634" x2="1332" y2="634" stroke="#E0E9E5"/><text x="812" y="664" class="sans muted" font-size="10">输入不匹配或未勾选确认时按钮禁用；删除开始后不可取消，连接中断须刷新目录核对结果。</text><rect x="1196" y="646" width="112" height="38" rx="8" fill="#A94F47" stroke="#A94F47" stroke-width="1"/><text x="1252" y="669.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#FFF6F4">永久删除</text><rect x="1080" y="646" width="104" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1132" y="669.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">返回上一步</text>
 
-  <text x="284" y="898" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 删除</text><text x="1406" y="898" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">删除为永久删除、不可恢复；对敏感路径要求输入 DELETE 确认，全部写入操作记录。</text>
+  <text x="284" y="898" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 删除</text><text x="1406" y="898" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">删除为永久删除、不可恢复；敏感路径要求输入 DELETE，失败即停止且已删除项目不回滚。</text>
 
 </svg>

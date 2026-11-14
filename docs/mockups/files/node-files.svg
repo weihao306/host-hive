@@ -145,6 +145,6 @@
 
   <text x="1382" y="1060" class="sans muted tiny" text-anchor="end">超过 1000 项时分批加载；删除为永久删除，敏感路径要求输入 DELETE 确认。</text>
 
-  <text x="284" y="1128" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件</text><text x="1406" y="1128" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">本机节点由控制中心直接执行；Agent 节点通过 files.* 任务与文件通道执行，见 node-files-agent.svg。</text>
+  <text x="284" y="1128" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件</text><text x="1406" y="1128" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">本机节点由控制中心直接执行；Agent 节点通过文件通道同步执行，不创建 files.* 任务，见 node-files-agent.svg。</text>
 
 </svg>
