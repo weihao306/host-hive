@@ -164,18 +164,19 @@ func writeFileAccessFSError(c *gin.Context, err error) {
 // fileEntryFromInfo 把系统层条目转换为 API 结构。
 func fileEntryFromInfo(info system.FileEntryInfo, readOnly bool) types.FileEntry {
 	return types.FileEntry{
-		Name:       info.Name,
-		Path:       info.Path,
-		Type:       info.Type,
-		Size:       info.Size,
-		Mode:       info.Mode,
-		Owner:      info.Owner,
-		Group:      info.Group,
-		ModifiedAt: info.ModifiedAt.UTC().Format(time.RFC3339),
-		Hidden:     info.Hidden,
-		Symlink:    info.Link,
-		Directory:  info.Directory,
-		ReadOnly:   readOnly,
+		Name:           info.Name,
+		Path:           info.Path,
+		Type:           info.Type,
+		Size:           info.Size,
+		Mode:           info.Mode,
+		Owner:          info.Owner,
+		Group:          info.Group,
+		ModifiedAt:     info.ModifiedAt.UTC().Format(time.RFC3339),
+		Hidden:         info.Hidden,
+		Symlink:        info.Link,
+		Directory:      info.Directory,
+		LinkTargetType: info.LinkTargetType,
+		ReadOnly:       readOnly,
 	}
 }
 

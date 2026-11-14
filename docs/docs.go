@@ -6503,6 +6503,9 @@ const docTemplate = `{
                 "line_count": {
                     "type": "integer"
                 },
+                "link_target_type": {
+                    "type": "string"
+                },
                 "mode": {
                     "type": "string"
                 },
@@ -6621,6 +6624,9 @@ const docTemplate = `{
                 "hidden": {
                     "type": "boolean"
                 },
+                "link_target_type": {
+                    "type": "string"
+                },
                 "mode": {
                     "type": "string"
                 },
@@ -6731,6 +6737,9 @@ const docTemplate = `{
                 },
                 "hidden": {
                     "type": "boolean"
+                },
+                "link_target_type": {
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -6939,6 +6948,9 @@ const docTemplate = `{
                 },
                 "hidden": {
                     "type": "boolean"
+                },
+                "link_target_type": {
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"

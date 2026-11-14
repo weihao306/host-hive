@@ -173,6 +173,10 @@ func TestListFilesMarksDirectorySymlinkAndCountsItAsDirectory(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
+	fileLink := filepath.Join(root, "file-link")
+	if err := os.Symlink(filepath.Join(target, "inside.txt"), fileLink); err != nil {
+		t.Fatal(err)
+	}
 
 	response := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(root), nil)
 	if response.Code != http.StatusOK {
@@ -192,11 +196,24 @@ func TestListFilesMarksDirectorySymlinkAndCountsItAsDirectory(t *testing.T) {
 	if directoryLink == nil {
 		t.Fatal("directory symlink missing from listing")
 	}
-	if directoryLink.Type != "symlink" || !directoryLink.Directory {
+	if directoryLink.Type != "symlink" || !directoryLink.Directory || directoryLink.LinkTargetType != "dir" {
 		t.Fatalf("directory symlink metadata = %+v", *directoryLink)
 	}
-	if list.DirCount != 1 || list.FileCount != 1 {
-		t.Fatalf("directory/file counts = %d/%d, want 1/1 (physical directory only)", list.DirCount, list.FileCount)
+	fileEntryLink := (*types.FileEntry)(nil)
+	for i := range list.Entries {
+		if list.Entries[i].Name == "file-link" {
+			fileEntryLink = &list.Entries[i]
+			break
+		}
+	}
+	if fileEntryLink == nil {
+		t.Fatal("file symlink missing from listing")
+	}
+	if fileEntryLink.Type != "symlink" || fileEntryLink.Directory || fileEntryLink.LinkTargetType != "file" {
+		t.Fatalf("file symlink metadata = %+v", *fileEntryLink)
+	}
+	if list.DirCount != 1 || list.FileCount != 2 {
+		t.Fatalf("directory/file counts = %d/%d, want 1/2 (physical directory plus symlinks)", list.DirCount, list.FileCount)
 	}
 
 	response = fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/local/files?path="+url.QueryEscape(link), nil)

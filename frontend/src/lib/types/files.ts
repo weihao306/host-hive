@@ -36,6 +36,7 @@ export interface FileEntry {
   hidden: boolean;
   symlink?: string;
   directory: boolean;
+  link_target_type?: string;
   read_only: boolean;
 }
 

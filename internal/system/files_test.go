@@ -28,12 +28,13 @@ func TestReadFileEntrySymlinkTypes(t *testing.T) {
 	}
 
 	tests := []struct {
-		path          string
-		wantDirectory bool
+		path               string
+		wantDirectory      bool
+		wantLinkTargetType string
 	}{
-		{dirLink, true},
-		{fileLink, false},
-		{brokenLink, false},
+		{dirLink, true, "dir"},
+		{fileLink, false, "file"},
+		{brokenLink, false, ""},
 	}
 	for _, test := range tests {
 		t.Run(filepath.Base(test.path), func(t *testing.T) {
@@ -46,6 +47,9 @@ func TestReadFileEntrySymlinkTypes(t *testing.T) {
 			}
 			if entry.Directory != test.wantDirectory {
 				t.Fatalf("directory = %t, want %t", entry.Directory, test.wantDirectory)
+			}
+			if entry.LinkTargetType != test.wantLinkTargetType {
+				t.Fatalf("linkTargetType = %q, want %q", entry.LinkTargetType, test.wantLinkTargetType)
 			}
 			if entry.Link == "" {
 				t.Fatal("expected symlink target")

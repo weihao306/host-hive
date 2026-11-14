@@ -6496,6 +6496,9 @@
                 "line_count": {
                     "type": "integer"
                 },
+                "link_target_type": {
+                    "type": "string"
+                },
                 "mode": {
                     "type": "string"
                 },
@@ -6614,6 +6617,9 @@
                 "hidden": {
                     "type": "boolean"
                 },
+                "link_target_type": {
+                    "type": "string"
+                },
                 "mode": {
                     "type": "string"
                 },
@@ -6724,6 +6730,9 @@
                 },
                 "hidden": {
                     "type": "boolean"
+                },
+                "link_target_type": {
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"
@@ -6932,6 +6941,9 @@
                 },
                 "hidden": {
                     "type": "boolean"
+                },
+                "link_target_type": {
+                    "type": "string"
                 },
                 "mode": {
                     "type": "string"

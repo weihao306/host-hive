@@ -156,19 +156,21 @@ var ErrFileChanged = errors.New("file changed during save")
 const maxFileSizeEntries = 200_000
 
 // FileEntryInfo 是从文件系统读取的单个条目。Path 是拼接后的绝对路径，
-// 符号链接不跟随解析，Link 保存链接目标原文。
+// 符号链接不跟随解析，Link 保存链接目标原文，LinkTargetType 保存跟随解析后
+// 目标的类型（dir、file 或 other），目标不存在（悬挂链接）时为空。
 type FileEntryInfo struct {
-	Name       string
-	Path       string
-	Type       string
-	Size       int64
-	Mode       string
-	Owner      string
-	Group      string
-	ModifiedAt time.Time
-	Hidden     bool
-	Link       string
-	Directory  bool
+	Name           string
+	Path           string
+	Type           string
+	Size           int64
+	Mode           string
+	Owner          string
+	Group          string
+	ModifiedAt     time.Time
+	Hidden         bool
+	Link           string
+	Directory      bool
+	LinkTargetType string
 }
 
 // FileMountInfo 是路径所在文件系统的挂载点和容量。
@@ -237,8 +239,16 @@ func ReadFileEntry(path string) (FileEntryInfo, error) {
 		if target, err := os.Readlink(path); err == nil {
 			entry.Link = target
 		}
-		if targetInfo, err := os.Stat(path); err == nil && targetInfo.IsDir() {
-			entry.Directory = true
+		if targetInfo, err := os.Stat(path); err == nil {
+			switch {
+			case targetInfo.IsDir():
+				entry.Directory = true
+				entry.LinkTargetType = "dir"
+			case targetInfo.Mode().IsRegular():
+				entry.LinkTargetType = "file"
+			default:
+				entry.LinkTargetType = "other"
+			}
 		}
 	default:
 		if info.Mode().IsRegular() {

@@ -35,20 +35,22 @@ type FileMount struct {
 }
 
 // FileEntry 是目录列表中的一项。Type 取值 dir、file、symlink 或 other；
-// Symlink 是符号链接自身指向的目标（不跟随解析）。
+// Symlink 是符号链接自身指向的目标（不跟随解析），LinkTargetType 是跟随解析
+// 后链接目标的类型（dir、file 或 other），悬挂链接不返回该字段。
 type FileEntry struct {
-	Name       string `json:"name"`
-	Path       string `json:"path"`
-	Type       string `json:"type"`
-	Size       int64  `json:"size"`
-	Mode       string `json:"mode"`
-	Owner      string `json:"owner"`
-	Group      string `json:"group"`
-	ModifiedAt string `json:"modified_at"`
-	Hidden     bool   `json:"hidden"`
-	Symlink    string `json:"symlink,omitempty"`
-	Directory  bool   `json:"directory"`
-	ReadOnly   bool   `json:"read_only"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	Type           string `json:"type"`
+	Size           int64  `json:"size"`
+	Mode           string `json:"mode"`
+	Owner          string `json:"owner"`
+	Group          string `json:"group"`
+	ModifiedAt     string `json:"modified_at"`
+	Hidden         bool   `json:"hidden"`
+	Symlink        string `json:"symlink,omitempty"`
+	Directory      bool   `json:"directory"`
+	LinkTargetType string `json:"link_target_type,omitempty"`
+	ReadOnly       bool   `json:"read_only"`
 }
 
 // FileList 是一次目录读取的结果。目录排在文件之前，名称升序。

@@ -398,22 +398,36 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
-  function fileKind(entry: FileEntry): string {
-    if (entry.type === "dir") return "dir";
-    if (entry.type === "symlink") return "link";
-    const name = entry.name.toLowerCase();
-    if (/\.(png|jpe?g|gif|webp|svg|ico|bmp)$/.test(name)) return "image";
-    if (/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/.test(name)) return "archive";
-    if (/\.(conf|ini|yaml|yml|json|toml|xml)$/.test(name)) return "config";
-    if (/\.(sh|bash|zsh|py|js|ts|go)$/.test(name)) return "script";
+  function kindForName(name: string): string {
+    const lower = name.toLowerCase();
+    if (/\.(png|jpe?g|gif|webp|svg|ico|bmp)$/.test(lower)) return "image";
+    if (/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/.test(lower)) return "archive";
+    if (/\.(conf|ini|yaml|yml|json|toml|xml)$/.test(lower)) return "config";
+    if (/\.(sh|bash|zsh|py|js|ts|go)$/.test(lower)) return "script";
     if (
-      /\.(log|out)$/.test(name) ||
-      name.startsWith("id_") ||
-      name.endsWith(".key") ||
-      name.endsWith(".pem")
+      /\.(log|out)$/.test(lower) ||
+      lower.startsWith("id_") ||
+      lower.endsWith(".key") ||
+      lower.endsWith(".pem")
     )
       return "log";
     return "file";
+  }
+
+  // 软链接图标按解析后的目标选择：目录链接用目录图标、文件链接按目标扩展名
+  // 选择类型图标并叠加链接角标；悬挂链接只显示链接图标。
+  function fileKind(entry: FileEntry): string {
+    if (entry.type === "dir") return "dir";
+    if (entry.type === "symlink") {
+      if (entry.directory || entry.link_target_type === "dir") return "dir";
+      if (entry.link_target_type === "file") {
+        const target = (entry.symlink ?? "").replace(/\/+$/, "");
+        const base = target.split("/").pop();
+        return kindForName(base || entry.name);
+      }
+      return "link";
+    }
+    return kindForName(entry.name);
   }
 
   onMount(() => {
@@ -803,6 +817,7 @@
             >
           {:else}
             {#each entries as entry (entry.path)}
+              {@const kind = fileKind(entry)}
               <tr
                 class:highlighted={highlightedPath === entry.path}
                 class:selected={selectedPaths.includes(entry.path)}
@@ -826,10 +841,10 @@
                 </td>
                 <td class="col-name">
                   <span
-                    class={`entry-icon kind-${fileKind(entry)}`}
+                    class={`entry-icon kind-${kind}`}
                     aria-hidden="true"
                   >
-                    {#if entry.type === "dir"}
+                    {#if kind === "dir"}
                       <svg
                         viewBox="0 0 24 24"
                         fill="none"
@@ -841,7 +856,7 @@
                           d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
                         />
                       </svg>
-                    {:else if entry.type === "symlink"}
+                    {:else if kind === "link"}
                       <svg
                         viewBox="0 0 24 24"
                         fill="none"
@@ -867,6 +882,23 @@
                           d="M13.5 3.5v4h4"
                         />
                       </svg>
+                    {/if}
+                    {#if entry.type === "symlink" && kind !== "link"}
+                      <span class="link-badge">
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                        >
+                          <path
+                            d="M10 14a4 4 0 0 1 0-6l2-2a4 4 0 0 1 6 6l-1 1"
+                          /><path
+                            d="M14 10a4 4 0 0 1 0 6l-2 2a4 4 0 0 1-6-6l1-1"
+                          />
+                        </svg>
+                      </span>
                     {/if}
                   </span>
                   {#if renamingPath === entry.path}
@@ -1635,6 +1667,7 @@
   }
 
   .entry-icon {
+    position: relative;
     display: inline-flex;
     vertical-align: -4px;
     margin-right: 8px;
@@ -1646,6 +1679,26 @@
   .entry-icon svg {
     width: 20px;
     height: 20px;
+  }
+
+  /* 软链接在类型图标右下角叠加链接角标，一眼区分目录/文件链接与悬挂链接。 */
+  .entry-icon .link-badge {
+    position: absolute;
+    right: -6px;
+    bottom: -3px;
+    display: inline-flex;
+    width: 11px;
+    height: 11px;
+    align-items: center;
+    justify-content: center;
+    color: #228365;
+    background: #fff;
+    border-radius: 3px;
+  }
+
+  .entry-icon .link-badge svg {
+    width: 10px;
+    height: 10px;
   }
 
   .entry-icon.kind-dir {
