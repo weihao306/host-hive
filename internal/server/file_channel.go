@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -42,7 +43,7 @@ func (s *Server) closeNodeFiles(nodeID string) {
 
 // agentFiles accepts the Agent-initiated, transient upload channel.
 // @Summary Agent 文件通道
-// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建目录和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
+// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
 // @Tags Agent
 // @Success 101 "连接升级为 WebSocket"
 // @Failure 401 {object} apiError
@@ -117,7 +118,7 @@ func (s *Server) agentFiles(c *gin.Context) {
 }
 
 // forwardAgentFiles runs after administrator authentication and before file handlers.
-// Only the upload workflow is forwarded; unrelated file features remain unavailable.
+// Supported operations share one synchronous channel; unrelated features remain unavailable.
 func (s *Server) forwardAgentFiles(c *gin.Context) {
 	route := c.FullPath()
 	if !strings.HasPrefix(route, "/api/nodes/:id/files") {
@@ -209,6 +210,18 @@ func (s *Server) forwardAgentFiles(c *gin.Context) {
 			peer.conn.Close()
 			c.AbortWithStatusJSON(502, gin.H{"error": "Agent 响应无效"})
 			return
+		}
+		// The destination Agent has no control-center database. Add persisted
+		// old-path references after a successful remote rename, without changing them.
+		if route == "/api/nodes/:id/files" && c.Request.Method == http.MethodPut && response.Status == http.StatusOK {
+			var rename types.FileRenameInput
+			var mutation types.FileMutation
+			if json.Unmarshal(data, &rename) == nil && json.Unmarshal(response.Data, &mutation) == nil {
+				mutation.AffectedWebsites, mutation.AffectedCertificates = s.affectedFileReferences(c.Request.Context(), node.ID, strings.TrimSpace(rename.Path))
+				if encoded, marshalErr := json.Marshal(mutation); marshalErr == nil {
+					response.Data = encoded
+				}
+			}
 		}
 		c.Data(response.Status, "application/json; charset=utf-8", response.Data)
 		c.Abort()

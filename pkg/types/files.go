@@ -65,6 +65,42 @@ type FileList struct {
 	Mount       FileMount   `json:"mount"`
 }
 
+// FileCreateInput 是新建目录、普通文件或符号链接的请求。Path 是必须存在的
+// 父目录；只有目录且 Parents 为 true 时 Name 才能包含多级相对路径。
+type FileCreateInput struct {
+	Type          string `json:"type" binding:"required"`
+	Path          string `json:"path" binding:"required"`
+	Name          string `json:"name" binding:"required"`
+	Mode          string `json:"mode,omitempty"`
+	Owner         string `json:"owner,omitempty"`
+	Parents       bool   `json:"parents,omitempty"`
+	Target        string `json:"target,omitempty"`
+	Relative      bool   `json:"relative,omitempty"`
+	AllowDangling bool   `json:"allow_dangling,omitempty"`
+}
+
+// FileRenameInput 仅在同一父目录内重命名单个条目，不覆盖已有目标。
+type FileRenameInput struct {
+	Path string `json:"path" binding:"required"`
+	Name string `json:"name" binding:"required"`
+}
+
+// FileReference 表示仍引用旧路径的网站或证书配置。Field 是配置字段名，
+// Path 是命中的路径；自定义 Nginx 配置命中时 Path 可以为空。
+type FileReference struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Field string `json:"field"`
+	Path  string `json:"path,omitempty"`
+}
+
+// FileMutation 是创建或重命名后的条目元数据及未自动修改的旧路径引用。
+type FileMutation struct {
+	Entry                FileEntry       `json:"entry"`
+	AffectedWebsites     []FileReference `json:"affected_websites"`
+	AffectedCertificates []FileReference `json:"affected_certificates"`
+}
+
 // FileStat 是单个路径的属性。目录会递归统计文件数、子目录数和合计大小；
 // 超出统计上限时 Truncated 为 true，结果为已统计部分。
 type FileStat struct {

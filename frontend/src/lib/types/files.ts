@@ -51,6 +51,38 @@ export interface FileList {
   mount: FileMount;
 }
 
+export type FileCreateType = "dir" | "file" | "symlink";
+
+export interface FileCreateInput {
+  type: FileCreateType;
+  path: string;
+  name: string;
+  mode?: string;
+  owner?: string;
+  parents?: boolean;
+  target?: string;
+  relative?: boolean;
+  allow_dangling?: boolean;
+}
+
+export interface FileRenameInput {
+  path: string;
+  name: string;
+}
+
+export interface FileReference {
+  id: string;
+  name: string;
+  field: string;
+  path?: string;
+}
+
+export interface FileMutation {
+  entry: FileEntry;
+  affected_websites: FileReference[];
+  affected_certificates: FileReference[];
+}
+
 export interface FileStat extends FileEntry {
   file_count: number;
   dir_count: number;

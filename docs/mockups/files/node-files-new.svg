@@ -106,7 +106,7 @@
 
   <rect x="524" y="262" width="472" height="36" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="537" y="284.5" class="sans mono text" font-size="12">assets</text>
 
-  <text x="524" y="314" class="sans" font-size="10" fill="#71817C">不能包含 / 和 NUL，长度 ≤ 255 字节；以 . 开头的名称视为隐藏文件。</text>
+  <text x="524" y="314" class="sans" font-size="10" fill="#71817C">多级目录可输入相对路径；每段不能为 . 或 ..，且不能超过 255 字节。</text>
 
   <text x="444" y="355" class="sans" font-size="12" fill="#38534C">位置</text>
 
@@ -130,9 +130,9 @@
 
   <text x="546" y="488" class="sans" font-size="11.5" fill="#38534C">创建后立即打开（文件进编辑器，文件夹进入该目录）</text>
 
-  <rect x="444" y="510" width="552" height="74" rx="9" fill="#F1F8F5" stroke="#DCEEE6" stroke-width="1"/><circle cx="466" cy="532" r="9" fill="#228365" opacity=".28"/><text x="466" y="536" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#228365">!</text><text x="484" y="536" class="sans" font-size="11" font-weight="700" fill="#385E52">校验与执行</text><text x="484" y="554" class="sans" font-size="10" fill="#228365">同名项已存在时返回 409，并在名称下方标红提示；父目录不可写返回 403。</text><text x="484" y="569" class="sans" font-size="10" fill="#228365">本机节点由控制中心直接创建；Agent 节点排队 files.create 任务，失败原因见「任务日志」。</text>
+  <rect x="444" y="510" width="552" height="74" rx="9" fill="#F1F8F5" stroke="#DCEEE6" stroke-width="1"/><circle cx="466" cy="532" r="9" fill="#228365" opacity=".28"/><text x="466" y="536" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#228365">!</text><text x="484" y="536" class="sans" font-size="11" font-weight="700" fill="#385E52">校验与执行</text><text x="484" y="554" class="sans" font-size="10" fill="#228365">同名项已存在时返回 409，并在名称下方标红提示；父目录不可写返回 403。</text><text x="484" y="569" class="sans" font-size="10" fill="#228365">本机节点由控制中心直接创建；Agent 节点通过文件通道同步执行，失败原因直接显示。</text>
 
-  <line x1="420" y1="598" x2="1020" y2="598" stroke="#E0E9E5"/><text x="444" y="628" class="sans muted" font-size="10">创建成功后停留在当前目录并刷新列表，新项高亮 2 秒。</text><rect x="900" y="610" width="96" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="948" y="633.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">创建</text><rect x="800" y="610" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="844" y="633.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
+  <line x1="420" y1="598" x2="1020" y2="598" stroke="#E0E9E5"/><text x="444" y="628" class="sans muted" font-size="10">创建成功后刷新列表；当前目录中的新项高亮 2 秒，也可选择立即打开。</text><rect x="900" y="610" width="96" height="38" rx="8" fill="#173E37" stroke="#173E37" stroke-width="1"/><text x="948" y="633.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#F4FFFC">创建</text><rect x="800" y="610" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="844" y="633.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
 
   <!-- Related states: inline rename and the symlink tab -->
 
@@ -162,9 +162,9 @@
 
   <text x="324" y="872" class="sans" font-size="10.5" font-weight="600" fill="#B4544A">✗ 同目录下已存在「shop.example.com」</text>
 
-  <text x="324" y="892" class="sans" font-size="10" fill="#71817C">Enter 提交 · Esc 取消 · 只允许同一父目录内改名，跨目录请用「剪切 + 粘贴」。</text>
+  <text x="324" y="892" class="sans" font-size="10" fill="#71817C">Enter 提交 · Esc 取消 · 只允许同一父目录内改名；跨目录移动由后续剪切粘贴功能支持。</text>
 
-  <text x="324" y="908" class="sans" font-size="10" fill="#71817C">重命名不会跟随更新网站配置或证书路径中引用的旧路径，页面会提示受影响的站点。</text>
+  <text x="324" y="908" class="sans" font-size="10" fill="#71817C">重命名不会自动更新旧路径引用，页面会列出受影响的网站和证书配置。</text>
 
   <rect x="886" y="774" width="520" height="142" rx="9" fill="#FBFDFC" stroke="#E4EBE8" stroke-width="1"/>
 
@@ -188,7 +188,7 @@
 
   <text x="902" y="890" class="sans" font-size="10" fill="#71817C">列表中软链接显示 link 标记与指向路径；删除只删链接，不影响目标。</text>
 
-  <text x="902" y="906" class="sans" font-size="10" fill="#71817C">跟随软链接进入目录时会显示真实路径，避免路径穿越到受限目录。</text>
+  <text x="902" y="906" class="sans" font-size="10" fill="#71817C">跟随软链接进入目录时同时校验可见路径和真实路径，避免穿越到受限目录。</text>
 
   <text x="284" y="958" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · 新建</text><text x="1406" y="958" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">新建、重命名与软链接都是同步操作，本机节点直接执行，Agent 节点通过文件通道往返一次。</text>
 

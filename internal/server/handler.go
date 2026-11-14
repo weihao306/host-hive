@@ -271,8 +271,10 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
 	r.GET("/nodes/:id/terminal/sessions", s.ListTerminalSessions)
 	r.GET("/nodes/:id/terminal/users", s.listTerminalUsers)
-	// 文件页：本机节点由控制中心直接读写文件系统，Agent 节点暂不支持（501）。
+	// 文件页：本机直接执行，支持的 Agent 操作由文件通道同步转发。
 	r.GET("/nodes/:id/files", s.ListFiles)
+	r.POST("/nodes/:id/files", s.CreateFile)
+	r.PUT("/nodes/:id/files", s.RenameFile)
 	r.GET("/nodes/:id/files/settings", s.GetFileSettings)
 	r.PUT("/nodes/:id/files/settings", s.SaveFileSettings)
 	r.GET("/nodes/:id/files/stat", s.GetFileStat)

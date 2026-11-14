@@ -25,6 +25,8 @@ func NewAgentFileHandler() *AgentFileHandler {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.GET("/api/nodes/:id/files", s.ListFiles)
+	r.POST("/api/nodes/:id/files", s.CreateFile)
+	r.PUT("/api/nodes/:id/files", s.RenameFile)
 	r.GET("/api/nodes/:id/files/settings", s.GetFileSettings)
 	r.POST("/api/nodes/:id/files/directories", s.CreateFileDirectory)
 	r.POST("/api/nodes/:id/files/uploads", s.CreateFileUpload)

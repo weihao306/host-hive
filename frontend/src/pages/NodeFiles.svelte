@@ -7,16 +7,19 @@
     getFileSettings,
     getFileStat,
     listFiles,
+    renameFile,
   } from "../lib/api/files";
   import { formatBytes } from "../lib/utils/format";
   import type {
     FileEntry,
     FileList,
+    FileMutation,
     FileSettings,
     FileStat,
   } from "../lib/types/files";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import FileCreateModal from "../lib/components/files/FileCreateModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
@@ -43,6 +46,15 @@
   let statError = $state("");
   let editingPath = $state("");
   let uploadOpen = $state(false);
+  let createOpen = $state(false);
+  let highlightedPath = $state("");
+  let renamingPath = $state("");
+  let renameDraft = $state("");
+  let renameError = $state("");
+  let renameSaving = $state(false);
+  let renameInput = $state<HTMLInputElement>();
+  let referenceWarning = $state<FileMutation | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   // 浏览历史保存在内存中；地址栏同步当前路径，刷新页面后可恢复到同一目录。
   let history = $state<string[]>([]);
@@ -165,6 +177,103 @@
     }
   }
 
+  function parentPath(path: string): string {
+    const index = path.lastIndexOf("/");
+    return index <= 0 ? "/" : path.slice(0, index);
+  }
+
+  function highlightEntry(path: string) {
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightedPath = path;
+    highlightTimer = setTimeout(() => {
+      highlightedPath = "";
+    }, 2000);
+  }
+
+  async function handleCreated(mutation: FileMutation) {
+    const directory = currentPath;
+    await loadPath(directory, false);
+    if (parentPath(mutation.entry.path) === directory) {
+      highlightEntry(mutation.entry.path);
+    }
+  }
+
+  function startRename(entry: FileEntry) {
+    if (list?.read_only || entry.read_only || renameSaving) return;
+    renamingPath = entry.path;
+    renameDraft = entry.name;
+    renameError = "";
+    referenceWarning = null;
+  }
+
+  function cancelRename() {
+    if (renameSaving) return;
+    renamingPath = "";
+    renameError = "";
+  }
+
+  async function submitRename(entry: FileEntry) {
+    if (renameSaving) return;
+    const nextName = renameDraft;
+    if (nextName === entry.name) {
+      cancelRename();
+      return;
+    }
+    if (
+      !nextName ||
+      nextName.includes("/") ||
+      nextName.includes("\0") ||
+      nextName === "." ||
+      nextName === ".." ||
+      new TextEncoder().encode(nextName).length > 255
+    ) {
+      renameError = "名称不能为空、包含 / 或 NUL，且不能超过 255 字节";
+      return;
+    }
+    renameSaving = true;
+    renameError = "";
+    try {
+      const mutation = await renameFile(pathNodeID, {
+        path: entry.path,
+        name: nextName,
+      });
+      renamingPath = "";
+      referenceWarning =
+        mutation.affected_websites.length ||
+        mutation.affected_certificates.length
+          ? mutation
+          : null;
+      await loadPath(currentPath, false);
+      highlightEntry(mutation.entry.path);
+    } catch (error) {
+      renameError =
+        error instanceof ApiError ? error.message : "重命名失败，请稍后重试";
+    } finally {
+      renameSaving = false;
+    }
+  }
+
+  function referenceField(field: string): string {
+    const labels: Record<string, string> = {
+      target: "代理目标",
+      log_path: "访问日志",
+      custom_config: "自定义配置",
+      "ssl.cert_path": "证书文件",
+      "ssl.key_path": "私钥文件",
+      webroot: "Webroot",
+      cert_dir: "证书目录",
+      files: "证书文件",
+    };
+    return labels[field] || field;
+  }
+
+  $effect(() => {
+    if (renamingPath && renameInput) {
+      renameInput.focus();
+      renameInput.select();
+    }
+  });
+
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
       sortAsc = !sortAsc;
@@ -238,6 +347,9 @@
         settings = settingsResult.value;
       await loadPath(initialPath);
     })();
+    return () => {
+      if (highlightTimer) clearTimeout(highlightTimer);
+    };
   });
 </script>
 
@@ -255,10 +367,18 @@
       <p class="eyebrow">NODE PANEL <span>/</span> FILES</p>
       <h1>文件</h1>
       <p class="subtitle">
-        {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent ? "通过 Agent 文件通道浏览目录和上传文件" : "控制中心直接读写主机文件系统"}
+        {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent
+          ? "通过 Agent 文件通道浏览、新建、重命名和上传文件"
+          : "控制中心直接读写主机文件系统"}
       </p>
     </div>
     <div class="heading-actions">
+      <button
+        class="refresh-button primary"
+        type="button"
+        disabled={!list || list.read_only || loading}
+        onclick={() => (createOpen = true)}>＋ 新建</button
+      >
       <button
         class="refresh-button"
         type="button"
@@ -299,7 +419,9 @@
         {:else if settings && !settings.enabled}
           文件功能已在节点设置中停用
         {:else}
-          {isAgent ? "Agent 节点 · 文件通道已连接" : "本机节点 · 控制中心直接读写文件系统"}{list?.mount.path
+          {isAgent
+            ? "Agent 节点 · 文件通道已连接"
+            : "本机节点 · 控制中心直接读写文件系统"}{list?.mount.path
             ? ` · 挂载点 ${list.mount.path}${list.mount.fs_type ? ` (${list.mount.fs_type})` : ""}`
             : ""}
         {/if}
@@ -417,7 +539,7 @@
     <span class="readonly-badge" class:hidden={!list?.read_only}>只读</span>
   </section>
 
-  <!-- 工具栏：目录内搜索与显示选项。写操作将在后续批次提供。 -->
+  <!-- 工具栏：目录内搜索与显示选项。 -->
   <section class="toolbar card">
     <label class="search-box">
       <svg
@@ -444,12 +566,52 @@
       显示隐藏文件
     </label>
     <span class="toolbar-note"
-      >{isAgent ? "支持目录浏览与文件上传 · 下载、编辑及属性暂不可用" : "支持本机文件上传与文本编辑 · 其他写操作暂不可用"}</span
+      >{isAgent
+        ? "支持目录浏览、新建、重命名与文件上传 · 下载、编辑及属性暂不可用"
+        : "支持新建、重命名、文件上传与文本编辑"}</span
     >
   </section>
 
   {#if errorMessage}
     <div class="error" role="alert">{errorMessage}</div>
+  {/if}
+
+  {#if referenceWarning}
+    <section class="reference-warning" role="status" aria-live="polite">
+      <div>
+        <b>已重命名为「{referenceWarning.entry.name}」，旧路径引用未自动更新</b>
+        <p>请手动检查以下网站和证书配置，避免代理、日志或证书路径失效。</p>
+        {#if referenceWarning.affected_websites.length}
+          <p>
+            网站：{#each referenceWarning.affected_websites as reference, index}{index
+                ? "；"
+                : ""}<a
+                href={`/nodes/${encodeURIComponent(pathNodeID)}/websites/${encodeURIComponent(reference.id)}/edit`}
+                >{reference.name}</a
+              >（{referenceField(reference.field)}{reference.path
+                ? `：${reference.path}`
+                : ""}）{/each}
+          </p>
+        {/if}
+        {#if referenceWarning.affected_certificates.length}
+          <p>
+            证书：{#each referenceWarning.affected_certificates as reference, index}{index
+                ? "；"
+                : ""}<a
+                href={`/nodes/${encodeURIComponent(pathNodeID)}/ssl/${encodeURIComponent(reference.id)}`}
+                >{reference.name}</a
+              >（{referenceField(reference.field)}{reference.path
+                ? `：${reference.path}`
+                : ""}）{/each}
+          </p>
+        {/if}
+      </div>
+      <button
+        type="button"
+        aria-label="关闭引用提示"
+        onclick={() => (referenceWarning = null)}>×</button
+      >
+    </section>
   {/if}
 
   <section class="entry-card card">
@@ -512,7 +674,7 @@
             >
           {:else}
             {#each entries as entry (entry.path)}
-              <tr>
+              <tr class:highlighted={highlightedPath === entry.path}>
                 <td class="col-name">
                   <span
                     class={`entry-icon kind-${fileKind(entry)}`}
@@ -558,27 +720,65 @@
                       </svg>
                     {/if}
                   </span>
-                  {#if entry.type === "dir" || entry.directory}
-                    <button
-                      type="button"
-                      class="entry-name dir"
-                      onclick={() => openEntry(entry)}>{entry.name}</button
-                    >
-                  {:else if entry.type === "file" && !isAgent}
-                    <button
-                      type="button"
-                      class="entry-name file-name"
-                      onclick={() => {
-                        editingPath = entry.path;
-                      }}>{entry.name}</button
-                    >
+                  {#if renamingPath === entry.path}
+                    <span class="rename-editor">
+                      <input
+                        bind:this={renameInput}
+                        bind:value={renameDraft}
+                        class:invalid={renameError}
+                        aria-label={`重命名 ${entry.name}`}
+                        disabled={renameSaving}
+                        spellcheck="false"
+                        onkeydown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            void submitRename(entry);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelRename();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        class="confirm"
+                        aria-label="确认重命名"
+                        disabled={renameSaving}
+                        onclick={() => void submitRename(entry)}>✓</button
+                      >
+                      <button
+                        type="button"
+                        aria-label="取消重命名"
+                        disabled={renameSaving}
+                        onclick={cancelRename}>×</button
+                      >
+                    </span>
+                    {#if renameError}<small class="rename-error" role="alert"
+                        >✗ {renameError}</small
+                      >{/if}
                   {:else}
-                    <span class="entry-name">{entry.name}</span>
+                    {#if entry.type === "dir" || entry.directory}
+                      <button
+                        type="button"
+                        class="entry-name dir"
+                        onclick={() => openEntry(entry)}>{entry.name}</button
+                      >
+                    {:else if entry.type === "file" && !isAgent}
+                      <button
+                        type="button"
+                        class="entry-name file-name"
+                        onclick={() => {
+                          editingPath = entry.path;
+                        }}>{entry.name}</button
+                      >
+                    {:else}
+                      <span class="entry-name">{entry.name}</span>
+                    {/if}
+                    {#if entry.hidden}<span class="chip">隐藏</span>{/if}
+                    {#if entry.symlink}<span class="chip"
+                        >链接 → {entry.symlink}</span
+                      >{/if}
                   {/if}
-                  {#if entry.hidden}<span class="chip">隐藏</span>{/if}
-                  {#if entry.symlink}<span class="chip"
-                      >链接 → {entry.symlink}</span
-                    >{/if}
                 </td>
                 <td class="col-size mono"
                   >{entry.type === "dir" ? "—" : formatBytes(entry.size)}</td
@@ -611,13 +811,26 @@
                       >
                     {/if}
                   {/if}
-                  <button
-                    type="button"
-                    class="row-button"
-                    disabled={isAgent}
-                    title={isAgent ? "Agent 节点属性暂不可用" : "查看属性"}
-                    onclick={() => void showStat(entry)}>属性</button
-                  >
+                  {#if renamingPath !== entry.path}
+                    <button
+                      type="button"
+                      class="row-button"
+                      disabled={list?.read_only ||
+                        entry.read_only ||
+                        renameSaving}
+                      title={list?.read_only || entry.read_only
+                        ? "该路径为只读"
+                        : "同一父目录内重命名"}
+                      onclick={() => startRename(entry)}>重命名</button
+                    >
+                    <button
+                      type="button"
+                      class="row-button"
+                      disabled={isAgent}
+                      title={isAgent ? "Agent 节点属性暂不可用" : "查看属性"}
+                      onclick={() => void showStat(entry)}>属性</button
+                    >
+                  {/if}
                 </td>
               </tr>
             {/each}
@@ -735,6 +948,18 @@
   />
 {/if}
 
+{#if createOpen}
+  <FileCreateModal
+    nodeId={pathNodeID}
+    path={currentPath}
+    canEdit={!isAgent}
+    onclose={() => (createOpen = false)}
+    oncreated={(mutation) => void handleCreated(mutation)}
+    onopen={(path) => void loadPath(path)}
+    onedit={(path) => (editingPath = path)}
+  />
+{/if}
+
 <style>
   .heading-actions {
     display: flex;
@@ -758,6 +983,16 @@
   .refresh-button:disabled {
     opacity: 0.6;
     cursor: wait;
+  }
+
+  .refresh-button.primary {
+    border-color: #173e37;
+    background: #173e37;
+    color: #f4fffc;
+  }
+
+  .refresh-button.primary:hover:enabled {
+    background: #24574d;
   }
 
   .service-bar {
@@ -1015,6 +1250,41 @@
     overflow: hidden;
   }
 
+  .reference-warning {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+    padding: 14px 18px;
+    border: 1px solid #ead9b7;
+    border-radius: 10px;
+    background: #fff9ed;
+    color: #755522;
+    font-size: 11px;
+  }
+
+  .reference-warning p {
+    margin: 6px 0 0;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+
+  .reference-warning a {
+    color: #80601f;
+    font-weight: 600;
+  }
+
+  .reference-warning > button {
+    flex: none;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: #9a7c48;
+    cursor: pointer;
+    font-size: 18px;
+  }
+
   .entry-head {
     display: flex;
     align-items: baseline;
@@ -1181,6 +1451,74 @@
 
   .entry-name.dir:hover {
     color: #228365;
+  }
+
+  .rename-editor {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    vertical-align: middle;
+  }
+
+  .rename-editor input {
+    width: min(300px, 24vw);
+    height: 30px;
+    padding: 4px 8px;
+    border: 1.3px solid #27b98f;
+    border-radius: 6px;
+    background: #fff;
+    color: #1c302e;
+    font:
+      11.5px ui-monospace,
+      SFMono-Regular,
+      Consolas,
+      monospace;
+    outline: none;
+  }
+
+  .rename-editor input.invalid {
+    border-color: #b4544a;
+    color: #b4544a;
+  }
+
+  .rename-editor button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid #e1ebe7;
+    border-radius: 7px;
+    background: #f5f8f6;
+    color: #526662;
+    cursor: pointer;
+  }
+
+  .rename-editor button.confirm {
+    border-color: #cfebdd;
+    background: #eaf7f1;
+    color: #228365;
+    font-weight: 700;
+  }
+
+  .rename-error {
+    display: block;
+    margin-top: 6px;
+    color: #b4544a;
+    font-size: 10px;
+    white-space: normal;
+  }
+
+  tr.highlighted td {
+    animation: entry-highlight 2s ease-out;
+  }
+
+  @keyframes entry-highlight {
+    0%,
+    35% {
+      background: #dff6eb;
+    }
+    100% {
+      background: transparent;
+    }
   }
 
   .chip {
@@ -1371,6 +1709,39 @@
   :global(html[data-theme="dark"]) .entry-foot,
   :global(html[data-theme="dark"]) .modal dl div {
     border-color: #26332f;
+  }
+
+  :global(html[data-theme="dark"]) .refresh-button.primary {
+    border-color: #28684f;
+    background: #28684f;
+    color: #f4fffc;
+  }
+
+  :global(html[data-theme="dark"]) .rename-editor input,
+  :global(html[data-theme="dark"]) .rename-editor button {
+    border-color: #36534a;
+    background: #203a33;
+    color: #d3e5dc;
+  }
+
+  :global(html[data-theme="dark"]) .reference-warning {
+    border-color: #5d4d2d;
+    background: #342f22;
+    color: #e1c88f;
+  }
+
+  :global(html[data-theme="dark"]) tr.highlighted td {
+    animation-name: entry-highlight-dark;
+  }
+
+  @keyframes entry-highlight-dark {
+    0%,
+    35% {
+      background: #214b3c;
+    }
+    100% {
+      background: transparent;
+    }
   }
 
   @media (max-width: 980px) {

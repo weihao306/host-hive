@@ -1,7 +1,10 @@
 import { apiFetch, ApiError } from "./client";
 import type {
   FileContent,
+  FileCreateInput,
+  FileMutation,
   FileList,
+  FileRenameInput,
   FileSettings,
   FileStat,
 } from "../types/files";
@@ -24,6 +27,20 @@ export async function listFiles(
   return apiFetch<FileList>(`${base(nodeId)}${query ? `?${query}` : ""}`, {
     signal,
   });
+}
+
+export async function createFile(
+  nodeId: string,
+  input: FileCreateInput,
+): Promise<FileMutation> {
+  return apiFetch<FileMutation>(base(nodeId), { method: "POST", body: input });
+}
+
+export async function renameFile(
+  nodeId: string,
+  input: FileRenameInput,
+): Promise<FileMutation> {
+  return apiFetch<FileMutation>(base(nodeId), { method: "PUT", body: input });
 }
 
 export async function getFileStat(

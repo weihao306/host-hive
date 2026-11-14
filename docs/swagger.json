@@ -71,7 +71,7 @@
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建目录和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
                 "tags": [
                     "Agent"
                 ],
@@ -1449,6 +1449,168 @@
                     },
                     "404": {
                         "description": "节点或路径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "本机或 Agent 节点在同一父目录内重命名目录、文件或软链接，禁止跨目录和覆盖。源路径及新名称必须处于可写白名单；新名称不含 /、NUL，最长 255 字节。成功响应列出仍引用旧路径的网站与证书，重命名不会自动更新网站配置或证书路径。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "行内重命名文件系统条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "原绝对路径和新名称",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileRenameInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "重命名后的条目与受影响引用",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileMutation"
+                        }
+                    },
+                    "400": {
+                        "description": "请求或新名称无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单、只读路径或文件系统权限拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、父目录或源条目不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "新名称已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "在本机或 Agent 节点的可写白名单目录中同步新建文件夹、空文件或软链接。文件夹默认 0755、文件默认 0644；owner 可选 user:group。仅文件夹且 parents 为 true 时允许多级名称。普通名称不能包含 /，每段最长 255 字节。软链接支持相对目标，已存在目标必须位于白名单内；悬挂目标须显式 allow_dangling 且解析已有父级后仍在白名单内。要求同源 Origin，不覆盖同名项。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "新建文件系统条目",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "新建条目参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileCreateInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "创建后的条目元数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileMutation"
+                        }
+                    },
+                    "400": {
+                        "description": "请求、名称、权限、所有者或链接目标无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单、只读路径或文件系统权限拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或父目录不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "同名条目已存在",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -6234,6 +6396,43 @@
                 }
             }
         },
+        "types.FileCreateInput": {
+            "type": "object",
+            "required": [
+                "name",
+                "path",
+                "type"
+            ],
+            "properties": {
+                "allow_dangling": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "parents": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "relative": {
+                    "type": "boolean"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "types.FileEntry": {
             "type": "object",
             "properties": {
@@ -6330,6 +6529,26 @@
                 }
             }
         },
+        "types.FileMutation": {
+            "type": "object",
+            "properties": {
+                "affected_certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "affected_websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "entry": {
+                    "$ref": "#/definitions/types.FileEntry"
+                }
+            }
+        },
         "types.FilePath": {
             "type": "object",
             "properties": {
@@ -6341,6 +6560,38 @@
                 },
                 "read_only": {
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FileReference": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileRenameInput": {
+            "type": "object",
+            "required": [
+                "name",
+                "path"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
                 }
             }
         },
