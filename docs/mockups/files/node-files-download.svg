@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1040" viewBox="0 0 1440 1040" fill="none" font-size="13" role="img" aria-labelledby="title desc">
+  <title id="title">Host Hive · 文件列表上的下载弹窗</title>
+  <desc id="desc">在文件列表点击下载后打开居中弹窗，沿用上传弹窗的遮罩、尺寸和关闭方式。背景保留文件列表，不跳转页面。目录默认选中 TGZ（tar 加 gzip），也可选 ZIP；普通文件使用同一弹窗的简化状态，自动发起原文件下载。</desc>
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="60" y2="60" gradientUnits="userSpaceOnUse"><stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/></linearGradient>
+    <filter id="modal" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="18" stdDeviation="25" flood-color="#000000" flood-opacity=".25"/></filter>
+    <style>
+      text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E}
+      .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.muted{fill:#82928F}.secondary{fill:#526662}.green{fill:#228365}.white{fill:#F4FFFC}
+      .tiny{font-size:11px}.small{font-size:12px}.label{font-size:12px;font-weight:600}.side{fill:#B3C4C0}.side-muted{fill:#6F8B84}
+      .card{fill:#FFFFFF;stroke:#E8EFEC}.button{fill:#FFFFFF;stroke:#D2DED8}.line{stroke:#ECF1EF}
+    </style>
+  </defs>
+  <!-- Existing file-list page remains behind the modal, just as in node-files-upload.svg. -->
+  <g id="file-list-background" opacity=".92">
+    <rect width="1440" height="1040" fill="#F5F8F6"/><rect width="250" height="1040" fill="#142A29"/>
+    <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+    <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+    <text x="70" y="39" font-size="17" font-weight="700" class="white">Host Hive</text>
+    <text x="70" y="54" font-size="9" class="side-muted" letter-spacing="1.3">NODE PANEL</text>
+    <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+    <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+    <g transform="translate(38 115)" stroke="#299B7D" stroke-width="1.5"><rect x="2" y="2" width="20" height="15" rx="2"/><path d="M7 7h10M7 11h6M12 17v4M8 21h8"/></g>
+    <text x="81" y="119" font-weight="700" class="white">本机节点</text>
+    <circle cx="84" cy="139" r="3" fill="#27B98F"/><text x="94" y="143" font-size="10" class="side">连接稳定 · 192.168.10.2</text>
+    <text x="24" y="207" font-size="10" class="side-muted" letter-spacing="1.5">节点控制台</text>
+    <text x="59" y="251" class="side">概览</text><text x="59" y="303" class="side">网站</text><text x="59" y="355" class="side">SSL 证书</text><text x="59" y="407" class="side">任务日志</text><text x="59" y="459" class="side">终端</text>
+    <rect x="12" y="484" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="484" width="3" height="44" rx="1.5" fill="#54D6B0"/>
+    <path d="M30 501h5l3 3h9v12H30z" stroke="#6DE1BE" stroke-width="1.5"/><text x="59" y="511" font-weight="600" class="white">文件</text>
+    <text x="59" y="563" class="side">数据库</text><text x="158" y="563" font-size="10" class="side-muted">即将支持</text>
+    <text x="59" y="615" class="side">监控</text><text x="158" y="615" font-size="10" class="side-muted">即将支持</text>
+    <text x="59" y="667" class="side">计划任务</text><text x="158" y="667" font-size="10" class="side-muted">即将支持</text>
+    <text x="59" y="719" class="side">安全</text><text x="158" y="719" font-size="10" class="side-muted">即将支持</text>
+    <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+    <text x="53" y="899" class="small side">返回节点列表</text><text x="53" y="933" class="small side">设置</text>
+    <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" class="line"/>
+    <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="311" y="40" class="small secondary">节点列表</text><text x="385" y="40" class="muted">/</text><text x="405" y="40" class="small secondary">本机节点</text><text x="505" y="40" class="muted">/</text><text x="525" y="40" class="small" font-weight="600">文件</text>
+    <text x="284" y="113" font-size="9" font-weight="700" class="muted" letter-spacing="1.5">NODE PANEL / FILES</text>
+    <text x="284" y="149" font-size="25" font-weight="700">文件</text>
+    <text x="284" y="176" font-size="14" class="muted">本机节点 · hive-control · 控制中心以 root 身份直接读写主机文件系统</text>
+    <rect x="1260" y="116" width="146" height="38" rx="9" fill="#173E37"/><text x="1333" y="140" class="small white" text-anchor="middle">上传文件</text>
+    <rect x="284" y="202" width="1122" height="54" rx="11" class="card"/><text x="308" y="235" font-weight="600">文件服务正常</text>
+    <rect x="284" y="268" width="1122" height="58" rx="11" class="card"/><text x="308" y="302" class="small secondary">根目录 › www › wwwroot</text>
+    <rect x="284" y="338" width="1122" height="54" rx="11" class="card"/><text x="308" y="371" class="small muted">过滤当前目录中的名称</text>
+    <rect x="284" y="404" width="1122" height="600" rx="14" class="card"/>
+    <text x="308" y="436" font-size="15" font-weight="700">共 12 项</text>
+    <text x="308" y="484" class="tiny muted">文件名</text><text x="1206" y="484" class="tiny muted">操作</text>
+    <g class="line"><path d="M308 496h1074M308 540h1074M308 584h1074M308 628h1074M308 672h1074M308 716h1074M308 760h1074M308 804h1074M308 848h1074M308 892h1074M308 936h1074"/></g>
+    <text x="348" y="525">.cache</text><text x="348" y="569">app.example.com</text><text x="348" y="613">shop.example.com</text><text x="348" y="657">backup</text><text x="348" y="701">nginx.conf</text><text x="348" y="745">index.html</text><text x="348" y="789">logo.png</text><text x="348" y="833">app.log</text><text x="348" y="877">deploy.sh</text><text x="348" y="921">data.tar.gz</text>
+    <rect x="1266" y="597" width="72" height="26" rx="7" fill="#EAF7F1" stroke="#27B98F"/><text x="1302" y="614" class="tiny green" text-anchor="middle">打包下载</text>
+    <rect x="1266" y="685" width="72" height="26" rx="7" class="button"/><text x="1302" y="702" class="tiny secondary" text-anchor="middle">下载</text>
+  </g>
+  <rect id="modal-backdrop" width="1440" height="1040" fill="#0A1211" opacity=".62"/>
+
+  <!-- The only foreground interface is a file-list modal. No download route or page heading. -->
+  <g id="download-modal" role="dialog" aria-labelledby="modal-title" aria-describedby="modal-description">
+    <g filter="url(#modal)"><rect x="360" y="160" width="720" height="720" rx="12" fill="#FFFFFF" stroke="#D7E2DD"/></g>
+    <text id="modal-title" x="384" y="195" font-size="15" font-weight="700">下载到本地</text>
+    <text x="478" y="195" class="tiny muted">文件夹 · shop.example.com</text>
+    <g aria-label="关闭弹窗"><path d="m1046 183 12 12m0-12-12 12" stroke="#82928F" stroke-width="1.5" stroke-linecap="round"/></g>
+    <line x1="360" y1="216" x2="1080" y2="216" stroke="#E0E9E5"/>
+
+    <text x="384" y="249" class="label secondary">来源节点</text><text x="478" y="249">本机节点 · hive-control</text>
+    <text x="384" y="282" class="label secondary">源目录</text><text x="478" y="282" class="mono small">/www/wwwroot/shop.example.com</text>
+    <text id="modal-description" x="384" y="314" class="small muted">文件夹先打包，再交给浏览器下载；本地保存位置由浏览器管理。</text>
+
+    <text x="384" y="352" class="label secondary">打包格式</text>
+    <g aria-label="TGZ 默认选中">
+      <rect x="384" y="368" width="328" height="92" rx="10" fill="#F1F8F5" stroke="#27B98F" stroke-width="1.4"/>
+      <circle cx="406" cy="393" r="7" fill="#FFFFFF" stroke="#228365" stroke-width="1.5"/><circle cx="406" cy="393" r="3.5" fill="#228365"/>
+      <text x="424" y="398" font-size="14" font-weight="700" class="green">TGZ</text>
+      <rect x="470" y="382" width="42" height="20" rx="10" fill="#E1F1E9"/><text x="491" y="396" text-anchor="middle" class="tiny green">默认</text>
+      <text x="404" y="427" class="small secondary">tar + gzip · .tgz</text><text x="404" y="446" class="tiny muted">适合 Linux 环境</text>
+    </g>
+    <g aria-label="ZIP 可选">
+      <rect x="728" y="368" width="328" height="92" rx="10" class="button"/>
+      <circle cx="750" cy="393" r="7" stroke="#B9C9C2" stroke-width="1.5"/><text x="768" y="398" font-size="14" font-weight="700">ZIP</text>
+      <text x="748" y="427" class="small secondary">ZIP 压缩包 · .zip</text><text x="748" y="446" class="tiny muted">便于在不同桌面系统中解压</text>
+    </g>
+
+    <text x="384" y="494" class="label secondary">下载文件名</text>
+    <rect x="384" y="510" width="672" height="42" rx="8" fill="#F5F8F6" stroke="#E8EFEC"/>
+    <text x="400" y="537" class="mono">shop.example.com.tgz</text><text x="1040" y="537" text-anchor="end" class="tiny muted">自动生成</text>
+    <text x="384" y="576" class="tiny muted">切换 ZIP 后使用 .zip 后缀；压缩包保留顶层目录、空目录与隐藏文件。</text>
+
+    <!-- This region changes in place for checking, packing, failure, cancellation and browser handoff. -->
+    <g id="download-status" aria-label="等待开始">
+      <rect x="384" y="600" width="672" height="100" rx="9" fill="#F1F8F5" stroke="#DCEEE6"/>
+      <circle cx="406" cy="625" r="9" fill="#E1F1E9"/><path d="M406 619v9m-3-3 3 3 3-3" stroke="#228365" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="424" y="630" class="small green" font-weight="600">等待开始</text>
+      <text x="400" y="657" class="small secondary">点击「打包并下载」后检查目录并生成压缩包。</text>
+      <text x="400" y="680" class="tiny muted">准备完成后自动发起下载，进度及保存结果请查看浏览器下载列表。</text>
+    </g>
+    <text x="384" y="733" class="tiny muted">一次下载一个文件夹。打包期间关闭弹窗会提示取消本次打包。</text>
+    <text x="384" y="756" class="tiny muted">下载发起后可关闭弹窗，继续浏览当前目录。</text>
+
+    <line x1="360" y1="808" x2="1080" y2="808" stroke="#E0E9E5"/>
+    <text x="384" y="850" class="tiny muted">所选节点 → 浏览器 → 本地设备</text>
+    <rect x="804" y="826" width="96" height="38" rx="8" class="button"/><text x="852" y="850" text-anchor="middle" class="small secondary">取消</text>
+    <rect x="912" y="826" width="144" height="38" rx="8" fill="#173E37"/><text x="984" y="850" text-anchor="middle" class="small white" font-weight="600">打包并下载</text>
+  </g>
+
+  <!-- Design annotation outside the product dialog, matching the upload mockup footer. -->
+  <text x="284" y="998" class="tiny" fill="#B3C4C0" style="fill:#B3C4C0">设计说明：文件列表上的下载弹窗，与上传一致；目录打包与 Agent 下载待实现。</text>
+  <text x="1406" y="1020" class="tiny" text-anchor="end" style="fill:#B3C4C0">普通文件隐藏格式选择并自动下载；打包、失败、取消与已发起状态在同一弹窗内切换，见 README.md。</text>
+</svg>
