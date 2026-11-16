@@ -100,7 +100,7 @@
 
   <text x="132" y="110" class="sans text" font-size="15" font-weight="700">删除</text><text x="184" y="110" class="sans muted" font-size="11">5 项 · 2 个目录 · 3 个文件 · 合计 2.0 GB</text><text x="722" y="114" class="sans" font-size="23" text-anchor="middle" fill="#82928F">×</text><line x1="108" y1="132" x2="748" y2="132" stroke="#E0E9E5"/>
 
-  <rect x="132" y="164" width="592" height="66" rx="9" fill="#FDF3F2" stroke="#F0DAD7" stroke-width="1"/><circle cx="154" cy="186" r="9" fill="#B4544A" opacity=".28"/><text x="154" y="190" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#B4544A">!</text><text x="172" y="190" class="sans" font-size="11" font-weight="700" fill="#8E4A44">删除为永久删除，不可恢复</text><text x="172" y="212" class="sans" font-size="10" fill="#B4544A">删除直接释放 2.0 GB 空间，控制中心不保存任何副本，无法还原。</text>
+  <rect x="132" y="164" width="592" height="66" rx="9" fill="#FDF3F2" stroke="#F0DAD7" stroke-width="1"/><circle cx="154" cy="186" r="9" fill="#B4544A" opacity=".28"/><text x="154" y="190" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#B4544A">!</text><text x="172" y="190" class="sans" font-size="11" font-weight="700" fill="#8E4A44">删除为永久删除，不可恢复</text><text x="172" y="212" class="sans" font-size="10" fill="#B4544A">删除后无法还原；控制中心不保存副本，占用中文件的空间可能延后释放。</text>
 
   <text x="132" y="268" class="sans" font-size="12" fill="#38534C">将删除</text>
 
@@ -152,15 +152,11 @@
 
   <rect x="648" y="420" width="64" height="19" rx="9.5" fill="#FFF3E5"/><circle cx="659" cy="429.5" r="3" fill="#D59444"/><text x="666" y="433.5" class="sans" font-size="9.5" font-weight="600" fill="#B77B34">证书私钥</text>
 
-  <rect x="132" y="464" width="592" height="92" rx="9" fill="#FDF3F2" stroke="#F0DAD7" stroke-width="1"/><circle cx="154" cy="486" r="9" fill="#B4544A" opacity=".28"/><text x="154" y="490" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#B4544A">!</text><text x="172" y="490" class="sans" font-size="11" font-weight="700" fill="#8E4A44">关联影响</text><text x="172" y="508" class="sans" font-size="10" fill="#B4544A">网站 app.example.com 的根目录被删除，站点会立即返回 404；Nginx 配置本身不受影响。</text><text x="172" y="523" class="sans" font-size="10" fill="#B4544A">/etc/nginx/nginx.conf 被删除后 nginx -t 与 reload 都会失败，网站管理功能将不可用。</text><text x="172" y="538" class="sans" font-size="10" fill="#B4544A">server.key 被删除后该节点已部署的 SSL 站点无法完成 TLS 握手，需要重新签发。</text>
+  <rect x="132" y="464" width="592" height="92" rx="9" fill="#FDF3F2" stroke="#F0DAD7" stroke-width="1"/><circle cx="154" cy="486" r="9" fill="#B4544A" opacity=".28"/><text x="154" y="490" class="sans" font-size="11" font-weight="700" text-anchor="middle" fill="#B4544A">!</text><text x="172" y="490" class="sans" font-size="11" font-weight="700" fill="#8E4A44">关联影响</text><text x="172" y="508" class="sans" font-size="10" fill="#B4544A">网站 app.example.com 仍引用所选路径；删除可能影响站点访问，请检查引用。</text><text x="172" y="523" class="sans" font-size="10" fill="#B4544A">删除 nginx.conf 可能影响后续配置校验或重载；请检查实际服务状态。</text><text x="172" y="538" class="sans" font-size="10" fill="#B4544A">删除 server.key 可能影响后续 TLS 配置加载；请先确认备份或替代文件。</text>
 
-  <rect x="132" y="572" width="15" height="15" rx="4" fill="#173E37"/><path d="m135.6 579.95 138.45 582.8 143.85 576.35" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="132" y="584" class="sans" font-size="11" fill="#526662" >只删除所选路径，不自动清理上层目录。</text>
 
-  <text x="154" y="584" class="sans" font-size="11.5" fill="#9AA9A5">同时删除空的上层目录（本次不触发）</text>
-
-  <rect x="132" y="598" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#C6D2CE" stroke-width="1"/>
-
-  <text x="154" y="610" class="sans" font-size="11.5" fill="#38534C">删除后刷新当前目录</text>
+  <text x="132" y="610" class="sans" font-size="11" fill="#526662" >操作结束后刷新目录；部分失败时列出已删除与剩余项目。</text>
 
   <line x1="108" y1="774" x2="748" y2="774" stroke="#E0E9E5"/><text x="132" y="804" class="sans muted" font-size="10">命中敏感路径时还需完成下方的二次确认。</text><rect x="596" y="786" width="128" height="38" rx="8" fill="#A94F47" stroke="#A94F47" stroke-width="1"/><text x="660" y="809.32" class="sans" font-size="12" font-weight="600" text-anchor="middle" fill="#FFF6F4">永久删除</text><rect x="496" y="786" width="88" height="38" rx="8" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="540" y="809.32" class="sans" font-size="12" text-anchor="middle" fill="#526662">取消</text>
 
@@ -178,7 +174,7 @@
 
   <text x="856" y="280" class="sans" font-size="12" font-weight="700" fill="#8E4A44">包含系统关键路径</text>
 
-  <text x="856" y="300" class="sans" font-size="10" fill="#B4544A">/etc/nginx/nginx.conf 属于 Nginx 主配置，删除后服务无法重载。</text>
+  <text x="856" y="300" class="sans" font-size="10" fill="#B4544A">/etc/nginx/nginx.conf 属于 Nginx 主配置，删除可能影响后续校验或重载。</text>
 
   <text x="856" y="316" class="sans" font-size="10" fill="#B4544A">控制中心不保存任何副本，删除后无法还原。</text>
 
@@ -186,13 +182,13 @@
 
   <rect x="944" y="338" width="364" height="34" rx="8" fill="#FAFCFA" stroke="#D2DED8" stroke-width="1"/><text x="957" y="359.5" class="sans mono text" font-size="12">DELETE</text>
 
-  <text x="944" y="386" class="sans" font-size="10" fill="#71817C">命中 /etc、/usr、/var、/boot、网站根目录或证书目录时必填。</text>
+  <text x="944" y="386" class="sans" font-size="10" fill="#71817C">命中系统敏感目录、网站或证书引用路径时必填。</text>
 
-  <text x="812" y="410" class="sans" font-size="12" fill="#38534C">将执行</text>
+  <text x="812" y="410" class="sans" font-size="12" fill="#38534C">所选路径</text>
 
   <rect x="812" y="420" width="496" height="56" rx="8" fill="#172624"/>
 
-  <text x="826" y="442" class="mono" font-size="10.5" fill="#7BE0BD">rm -rf -- '/www/wwwroot/app.example.com'</text>
+  <text x="826" y="442" class="mono" font-size="10.5" fill="#7BE0BD">/www/wwwroot/app.example.com</text>
 
   <text x="826" y="464" class="mono" font-size="10.5" fill="#94B2A8">… 共 5 条 · 逐条执行 · 失败即停止并保留已删列表</text>
 

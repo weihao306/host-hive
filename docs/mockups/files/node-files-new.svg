@@ -162,7 +162,7 @@
 
   <text x="324" y="872" class="sans" font-size="10.5" font-weight="600" fill="#B4544A">✗ 同目录下已存在「shop.example.com」</text>
 
-  <text x="324" y="892" class="sans" font-size="10" fill="#71817C">Enter 提交 · Esc 取消 · 只允许同一父目录内改名；跨目录移动由后续剪切粘贴功能支持。</text>
+  <text x="324" y="892" class="sans" font-size="10" fill="#71817C">Enter 提交 · Esc 取消 · 只允许同一父目录内改名；跨目录移动请使用终端。</text>
 
   <text x="324" y="908" class="sans" font-size="10" fill="#71817C">重命名不会自动更新旧路径引用，页面会列出受影响的网站和证书配置。</text>
 
