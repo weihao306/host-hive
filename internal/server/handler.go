@@ -12,46 +12,39 @@ import (
 	"sync"
 	"time"
 
-	"host-hive/internal/storage"
-	"host-hive/internal/system"
-	"host-hive/pkg/types"
-
 	"github.com/gin-gonic/gin"
+
+	"host-hive/internal/server/agents"
+	"host-hive/internal/server/auth"
+	fileapi "host-hive/internal/server/files"
+	nginxapi "host-hive/internal/server/nginx"
+	nodesapi "host-hive/internal/server/nodes"
+	sslapi "host-hive/internal/server/ssl"
+	tasksapi "host-hive/internal/server/tasks"
+	terminalapi "host-hive/internal/server/terminal"
+	"host-hive/internal/server/websites"
+	"host-hive/internal/storage"
+	websiteops "host-hive/internal/system/website"
+	"host-hive/pkg/types"
 )
 
 // sampleInterval 是后台采集本机指标的周期，与前端自动刷新间隔保持一致。
 const sampleInterval = 30 * time.Second
+const localNodeID = "local"
 
 type Server struct {
-	store        *storage.Store
-	logger       *slog.Logger
-	nginxInstall sync.Mutex
-	nginxService sync.Mutex
-	installNginx func(context.Context, string) error
-	serviceNginx func(context.Context, string) error
-	localNode    func() (system.Node, error)
-	websites     system.WebsiteManager
-	// acme 是本机节点执行 acme.*/ssl.* 任务时使用的 acme.sh 管理器。
-	acme system.AcmeManager
-	// sslTaskRunner 执行本机节点的 ssl.*/acme.* 任务；测试中可替换，nil 时使用默认执行器。
-	sslTaskRunner func(ctx context.Context, task storage.AgentTask, log func(string)) error
-	// sslCancels 登记本机正在执行的 SSL 任务句柄，供取消操作中断执行。
-	sslCancelMu sync.Mutex
-	sslCancels  map[string]context.CancelFunc
-	// sslFiles 登记进行中的 Agent 证书文件读取请求（只在内存中转，不落库），
-	// sslFileWait 是等待 Agent 回报的超时，测试中可缩短，0 表示使用默认值。
-	sslFileMu   sync.Mutex
-	sslFiles    map[string]*sslFileRequest
-	sslFileWait time.Duration
-	// probeWebsites 探测网站代理目标的连通性，默认使用 system.ProbeWebsites；测试中可替换。
-	probeWebsites                 func(context.Context, []types.Website) []types.WebsiteReachabilityReport
+	store                         *storage.Store
+	logger                        *slog.Logger
+	nodes                         *nodesapi.Handler
+	nginx                         *nginxapi.Handler
+	tasks                         *tasksapi.Handler
+	website                       *websites.Handler
+	auth                          *auth.Handler
+	ssl                           *sslapi.Handler
+	terminal                      *terminalapi.Handler
 	allowInsecureAgentConnections bool
-	terminal                      *terminalRegistry
-	// taskWake 登记长轮询等待任务的 Agent，任务入队后立即唤醒，见 agent_task_wake.go。
-	taskWake   *agentTaskWake
-	uploadMu   sync.Mutex
-	uploads    map[string]*fileUpload
-	fileAgents *fileAgentRegistry
+	agents                        *agents.Handler
+	files                         *fileapi.Handler
 }
 
 type HandlerOptions struct{ AllowInsecureAgentConnections bool }
@@ -89,14 +82,16 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 			return err
 		}
 	}
-	s := &Server{store: store, logger: logger, websites: system.WebsiteManager{ConfigDir: nginxConfigDir}, allowInsecureAgentConnections: options.AllowInsecureAgentConnections, terminal: newTerminalRegistry(), taskWake: newAgentTaskWake()}
+	s := &Server{store: store, logger: logger, allowInsecureAgentConnections: options.AllowInsecureAgentConnections}
+	s.initAgents()
+	s.website = websites.New(s.store, s.logger, websiteops.WebsiteManager{ConfigDir: nginxConfigDir}, s.agents.NotifyTask)
+	s.initFeatures()
 	defer func() {
-		s.uploadMu.Lock()
-		defer s.uploadMu.Unlock()
-		for id := range s.uploads {
-			s.removeUpload(id)
+		if s.files != nil {
+			s.files.Close()
 		}
 	}()
+
 	if options.AllowInsecureAgentConnections {
 		logger.Warn("insecure agent WebSocket connections enabled; use only for development")
 	}
@@ -113,7 +108,7 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 		sampler.Wait()
 	}()
 
-	if err := s.refreshLocalNode(ctx); err != nil {
+	if err := s.nodes.RefreshLocal(ctx); err != nil {
 		logger.Warn("initial local node sample failed", "error", err)
 	}
 
@@ -127,7 +122,8 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 }
 
 func newRouter(s *Server) (*gin.Engine, error) {
-	s.fileAgents = &fileAgentRegistry{nodes: make(map[string]*fileAgentConnection)}
+	s.initFeatures()
+
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 
@@ -135,12 +131,12 @@ func newRouter(s *Server) (*gin.Engine, error) {
 		return nil, err
 	}
 	// 控制台 API 统一要求会话认证；Agent 接口使用 Bearer 凭据，登录接口单独注册。
-	api := r.Group("/api", s.requireAPIAuth())
-	api.Use(s.forwardAgentFiles)
+	api := r.Group("/api", s.auth.RequireAPI())
+	api.Use(s.files.ForwardAgentFiles)
 	registerAPIRoutes(api, s)
 	registerAgentRoutes(r, s)
-	r.GET("/api/agent/files", s.agentFiles)
-	registerTerminalRoutes(r, s)
+	r.GET("/api/agent/files", s.files.AgentFiles)
+	s.terminal.RegisterSockets(r)
 	registerAuthRoutes(r, s)
 	registerSwaggerRoutes(r, s)
 	r.GET("/healthz", healthz)
@@ -167,19 +163,19 @@ func (s *Server) sampleLocalNode(ctx context.Context) {
 
 	// 启动后先探测一次本机网站的上游连通性，页面首次加载即可看到结果；
 	// 之后跟随采样周期刷新，与 Agent 每轮上报的节奏保持一致。
-	s.refreshNodeWebsites(ctx, localNodeID)
-	s.refreshLocalSSLCertificates(ctx)
+	s.website.RefreshNode(ctx, localNodeID)
+	s.ssl.RefreshLocalCertificates(ctx)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := s.refreshLocalNode(ctx); err != nil {
+			if err := s.nodes.RefreshLocal(ctx); err != nil {
 				s.logger.Warn("local node sample failed", "error", err)
 			}
-			s.refreshNodeWebsites(ctx, localNodeID)
-			s.refreshLocalSSLCertificates(ctx)
+			s.website.RefreshNode(ctx, localNodeID)
+			s.ssl.RefreshLocalCertificates(ctx)
 		}
 	}
 }
@@ -214,17 +210,17 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
 	}
 	r.GET("/login", page)
-	r.GET("/", s.requirePageAuth(), page)
-	r.GET("/settings", s.requirePageAuth(), page)
-	r.GET("/nodes", s.requirePageAuth(), page)
-	r.GET("/nodes/:id", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/websites", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/websites/:websiteID/edit", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/tasks", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/files", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/ssl", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/ssl/:certID", s.requirePageAuth(), page)
-	r.GET("/nodes/:id/terminal", s.requirePageAuth(), page)
+	r.GET("/", s.auth.RequirePage(), page)
+	r.GET("/settings", s.auth.RequirePage(), page)
+	r.GET("/nodes", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/websites", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/websites/:websiteID/edit", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/tasks", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/files", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/ssl", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/ssl/:certID", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/terminal", s.auth.RequirePage(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -232,89 +228,72 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 }
 
 func registerAuthRoutes(r *gin.Engine, s *Server) {
-	r.POST("/api/auth/login", s.login)
-	protected := r.Group("/api", s.requireAPIAuth())
-	protected.POST("/auth/logout", s.logout)
-	protected.GET("/auth", s.authStatus)
-	protected.PUT("/auth/credentials", s.changeCredentials)
-	protected.POST("/auth/credentials", s.changeCredentials)
-	protected.POST("/agents/enrollment", s.createAgentEnrollment)
-	protected.GET("/agents/enrollment", s.listAgentEnrollments)
-	protected.DELETE("/agents/enrollment/:id", s.revokeAgentEnrollment)
-	protected.DELETE("/agents/:id/credentials", s.revokeAgentCredential)
-	protected.POST("/nodes/:id/tasks/:taskID/fail-stale", s.failStaleTask)
-	protected.GET("/agents/pending", s.listPendingNodes)
-	protected.POST("/agents/pending/:id/approve", s.approvePendingNode)
-	protected.DELETE("/agents/pending/:id", s.rejectPendingNode)
+	s.auth.Register(r)
+	protected := r.Group("/api", s.auth.RequireAPI())
+	s.agents.RegisterAdmin(protected)
 }
 
 func registerAPIRoutes(r gin.IRoutes, s *Server) {
-	r.GET("/node/metrics", s.Metrics)
-	r.GET("/node/", s.ListNodes)
-	r.GET("/nodes", s.ListNodes)
-	r.GET("/nodes/:id", s.GetNode)
-	r.PUT("/nodes/:id/status", s.SetNodeStatus)
-	r.DELETE("/nodes/:id", s.DeleteNode)
-	r.POST("/nodes/:id/nginx/install", s.InstallNginx)
-	r.GET("/nodes/:id/nginx/install", s.GetAgentNginxInstall)
-	r.POST("/nodes/:id/nginx/start", s.StartNginx)
-	r.POST("/nodes/:id/nginx/stop", s.StopNginx)
-	r.POST("/nodes/:id/nginx/restart", s.RestartNginx)
-	r.POST("/nodes/:id/nginx/reload", s.ReloadNginx)
-	r.POST("/nodes/:id/nginx/uninstall", s.UninstallNginx)
-	r.GET("/nodes/:id/websites", s.ListWebsites)
-	r.GET("/nodes/:id/websites/:websiteID", s.GetWebsite)
-	r.GET("/nodes/:id/websites/:websiteID/config", s.GetWebsiteConfig)
-	r.PUT("/nodes/:id/websites/:websiteID/config", s.SaveWebsiteConfig)
-	r.POST("/nodes/:id/websites/:websiteID/cache/purge", s.PurgeWebsiteCache)
-	r.GET("/nodes/:id/tasks", s.ListTasks)
-	r.GET("/nodes/:id/tasks/:taskID", s.GetTask)
-	r.GET("/nodes/:id/terminal/sessions", s.ListTerminalSessions)
-	r.GET("/nodes/:id/terminal/users", s.listTerminalUsers)
+	s.nodes.Register(r)
+	s.nginx.Register(r)
+	s.website.Register(r)
+	s.tasks.Register(r)
+	s.terminal.Register(r)
 	// 文件页：本机直接执行，支持的 Agent 操作由文件通道同步转发。
-	r.GET("/nodes/:id/files", s.ListFiles)
-	r.POST("/nodes/:id/files", s.CreateFile)
-	r.PUT("/nodes/:id/files", s.RenameFile)
-	r.DELETE("/nodes/:id/files", s.DeleteFiles)
-	r.POST("/nodes/:id/files/delete/preflight", s.PreviewFileDelete)
-	r.GET("/nodes/:id/files/settings", s.GetFileSettings)
-	r.PUT("/nodes/:id/files/settings", s.SaveFileSettings)
-	r.GET("/nodes/:id/files/stat", s.GetFileStat)
-	r.GET("/nodes/:id/files/download", s.DownloadFile)
-	r.GET("/nodes/:id/files/content", s.GetFileContent)
-	r.PUT("/nodes/:id/files/content", s.SaveFileContent)
-	r.POST("/nodes/:id/files/content", s.CreateFileContent)
-	r.POST("/nodes/:id/files/uploads", s.CreateFileUpload)
-	r.GET("/nodes/:id/files/uploads/:uploadID", s.GetFileUpload)
-	r.PUT("/nodes/:id/files/uploads/:uploadID", s.WriteFileUpload)
-	r.POST("/nodes/:id/files/uploads/:uploadID/complete", s.CompleteFileUpload)
-	r.DELETE("/nodes/:id/files/uploads/:uploadID", s.CancelFileUpload)
-	r.POST("/nodes/:id/files/directories", s.CreateFileDirectory)
-	r.POST("/nodes/:id/websites", s.CreateWebsite)
-	r.PUT("/nodes/:id/websites/:websiteID", s.UpdateWebsite)
-	r.DELETE("/nodes/:id/websites/:websiteID", s.DeleteWebsite)
+	s.files.Register(r)
 	// SSL 证书管理：acme.sh 环境、证书签发/续期/吊销/删除、部署与 DNS 凭据。
-	r.GET("/ssl/dns-providers", s.ListDNSProviders)
-	r.GET("/nodes/:id/ssl", s.GetSSLOverview)
-	r.POST("/nodes/:id/ssl/preflight", s.SSLPreflight)
-	r.POST("/nodes/:id/ssl/certificates", s.IssueSSLCertificate)
-	r.GET("/nodes/:id/ssl/certificates/:certID", s.GetSSLCertificate)
-	r.GET("/nodes/:id/ssl/certificates/:certID/file", s.GetSSLCertificateFile)
-	r.POST("/nodes/:id/ssl/certificates/:certID/renew", s.RenewSSLCertificate)
-	r.POST("/nodes/:id/ssl/certificates/:certID/reissue", s.ReissueSSLCertificate)
-	r.POST("/nodes/:id/ssl/certificates/:certID/continue", s.ContinueSSLCertificate)
-	r.POST("/nodes/:id/ssl/certificates/:certID/revoke", s.RevokeSSLCertificate)
-	r.POST("/nodes/:id/ssl/certificates/:certID/cancel", s.CancelSSLCertificateTask)
-	r.POST("/nodes/:id/ssl/certificates/:certID/deploy", s.DeploySSLCertificate)
-	r.POST("/nodes/:id/ssl/certificates/:certID/undeploy", s.UndeploySSLCertificate)
-	r.DELETE("/nodes/:id/ssl/certificates/:certID", s.DeleteSSLCertificate)
-	r.POST("/nodes/:id/ssl/acme/install", s.InstallAcme)
-	r.POST("/nodes/:id/ssl/acme/upgrade", s.UpgradeAcme)
-	r.POST("/nodes/:id/ssl/acme/renew-check", s.RenewCheckAcme)
-	r.GET("/nodes/:id/ssl/settings", s.GetSSLSettings)
-	r.PUT("/nodes/:id/ssl/settings", s.SaveSSLSettings)
-	r.GET("/nodes/:id/ssl/credentials", s.ListDNSCredentials)
-	r.POST("/nodes/:id/ssl/credentials", s.CreateDNSCredential)
-	r.PUT("/nodes/:id/ssl/credentials/:credID", s.UpdateDNSCredential)
-	r.DELETE("/nodes/:id/ssl/credentials/:credID", s.DeleteDNSCredential)
+	s.ssl.Register(r)
+}
+
+// initFeatures wires shared integrations before routes or sampling can use them.
+func (s *Server) initFeatures() {
+	s.initAgents()
+	if s.nodes == nil {
+		s.nodes = nodesapi.New(s.store, s.logger, s.closeNode)
+	}
+	if s.nginx == nil {
+		s.nginx = nginxapi.New(s.store, s.logger, s.nodes.RefreshLocal, s.agents.NotifyTask)
+	}
+	if s.tasks == nil {
+		s.tasks = tasksapi.New(s.store, s.logger)
+	}
+
+	if s.auth == nil {
+		s.auth = auth.New(s.store)
+	}
+	if s.website == nil {
+		s.website = websites.New(s.store, s.logger, websiteops.WebsiteManager{}, s.agents.NotifyTask)
+	}
+	if s.files == nil {
+		s.files = fileapi.New(s.store, s.logger, func() bool { return s.allowInsecureAgentConnections })
+	}
+	if s.ssl == nil {
+		s.ssl = sslapi.New(s.store, s.logger, func(ctx context.Context, values []types.Website) error { return s.website.Manager.Apply(ctx, values) }, s.nodes.RefreshLocal, s.agents.WakeNode)
+	}
+	if s.terminal == nil {
+		s.terminal = terminalapi.New(s.store, s.logger, s.auth, func() bool { return s.allowInsecureAgentConnections })
+	}
+}
+
+func (s *Server) closeNode(nodeID, reason string) {
+	s.terminal.CloseNode(nodeID, reason)
+	s.files.CloseNode(nodeID)
+}
+
+func (s *Server) initAgents() {
+	if s.agents == nil {
+		s.agents = agents.New(s.store, s.logger, s.closeNode, func(ctx context.Context, nodeID string, task *storage.AgentTask) {
+			s.ssl.InjectTaskSecrets(ctx, nodeID, task)
+		})
+	}
+}
+
+func registerAgentRoutes(r *gin.Engine, s *Server) {
+	s.agents.RegisterAgent(r.Group("/api/agent"))
+	r.GET("/api/agent/websites", s.website.ListAgentWebsites)
+	r.PUT("/api/agent/websites/reachability", s.website.ReportAgentWebsiteReachability)
+	r.GET("/api/agent/ssl/certificates", s.ssl.ListAgentCertificates)
+	r.PUT("/api/agent/ssl/certificates", s.ssl.ReportAgentCertificates)
+	r.GET("/api/agent/ssl/files", s.ssl.ListAgentFiles)
+	r.PUT("/api/agent/ssl/files", s.ssl.ReportAgentFiles)
 }

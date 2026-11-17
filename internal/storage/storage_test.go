@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"host-hive/pkg/types"
-
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"host-hive/pkg/types"
 )
 
 func testNode() types.Node {

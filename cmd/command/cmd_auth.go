@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
-	"host-hive/internal/storage"
-
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+
+	"host-hive/internal/storage"
 )
 
 func authCommand() *cobra.Command {

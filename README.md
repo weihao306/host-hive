@@ -269,6 +269,12 @@ Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（�
 
 ## 开发与测试
 
+后端按功能组织：`cmd/command` 只负责 CLI 配置与启动，Agent 运行循环和执行器位于 `internal/agent`；`internal/server` 负责服务生命周期与模块组装，认证、Agent 接入、节点、Nginx、网站、SSL、文件、终端和任务查询分别位于其功能子包。各 HTTP 模块声明所需的 `Store` 接口并持有自己的连接、会话或任务状态，通过组装层回调连接跨模块操作。
+
+本机能力分为 `internal/system/{host,nginx,website,acme,files}`，系统信息解析和命令错误处理等公共基础能力位于 `internal/platform`。持久化仍由同一个 `storage.Store` 管理 SQLite 连接与事务，代码按 Agent、任务、网站、SSL 等职责拆分文件。完整目录与改动入口见 [项目结构](docs/project-structure.md)。
+
+HTTP 功能测试放在对应的 `internal/server/<功能>` 子包，使用该功能的路由和临时数据库运行。网站、SSL 和 Agent 的跨模块 HTTP 流程测试也随功能放置，通过 `internal/server/internal/testkit` 共享真实处理器、会话与数据库夹具；根目录保留服务组装、静态资源和 Swagger 测试。
+
 运行全部 Go 测试：
 
 ```bash

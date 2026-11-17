@@ -2,12 +2,13 @@ package command
 
 import (
 	"fmt"
-	"host-hive/internal/server"
 	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/titanous/json5"
+
+	"host-hive/internal/server"
 )
 
 // Build metadata is injected at link time by the packaging build.

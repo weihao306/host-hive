@@ -13,9 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"host-hive/internal/storage"
-
 	"github.com/gin-gonic/gin"
+
+	"host-hive/internal/server/auth"
+	fileapi "host-hive/internal/server/files"
+	"host-hive/internal/server/websites"
+	"host-hive/internal/storage"
+	websiteops "host-hive/internal/system/website"
 )
 
 func TestMain(m *testing.M) {
@@ -41,6 +45,12 @@ func newTestServer(t *testing.T) *Server {
 		store:  store,
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	s.auth = auth.New(store)
+	s.initAgents()
+	s.website = websites.New(store, s.logger, websiteops.WebsiteManager{}, s.agents.NotifyTask)
+	s.files = fileapi.New(store, s.logger, func() bool { return s.allowInsecureAgentConnections })
+	s.initFeatures()
+	t.Cleanup(s.files.Close)
 	username, _, initialized, err := store.InitializeAuth(t.Context())
 	if err != nil || !initialized {
 		t.Fatalf("initialize test auth: initialized=%v err=%v", initialized, err)
@@ -71,7 +81,7 @@ func serveGet(t *testing.T, handler http.Handler, path string) *httptest.Respons
 
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, path, nil)
-	request.AddCookie(&http.Cookie{Name: authCookieName, Value: "test-session"})
+	request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "test-session"})
 	handler.ServeHTTP(response, request)
 	return response
 }
