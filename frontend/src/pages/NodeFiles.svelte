@@ -3,7 +3,6 @@
   import { ApiError } from "../lib/api/client";
   import { getNode } from "../lib/api/nodes";
   import {
-    fileDownloadURL,
     getFileSettings,
     getFileStat,
     listFiles,
@@ -22,6 +21,7 @@
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
   import FileCreateModal from "../lib/components/files/FileCreateModal.svelte";
   import FileDeleteModal from "../lib/components/files/FileDeleteModal.svelte";
+  import FileDownloadModal from "../lib/components/files/FileDownloadModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
@@ -47,6 +47,7 @@
   let statLoading = $state(false);
   let statError = $state("");
   let editingPath = $state("");
+  let downloadPath = $state("");
   let uploadOpen = $state(false);
   let createOpen = $state(false);
   let selectedPaths = $state<string[]>([]);
@@ -75,6 +76,14 @@
   const online = $derived(node === null || node.status === "online");
   const address = $derived(node?.ip || node?.hostname || "—");
   const isAgent = $derived(node?.connection_type === "agent");
+
+  // 只有普通文件与指向普通文件的软链接可下载；目录、特殊文件和悬挂链接不显示入口。
+  function isDownloadable(entry: FileEntry): boolean {
+    return (
+      entry.type === "file" ||
+      (entry.type === "symlink" && entry.link_target_type === "file")
+    );
+  }
 
   const entries = $derived.by(() => {
     const items = list?.entries ?? [];
@@ -663,8 +672,8 @@
     </label>
     <span class="toolbar-note"
       >{isAgent
-        ? "支持目录浏览、新建、重命名、上传与删除 · 下载、编辑及属性暂不可用"
-        : "支持新建、重命名、上传、永久删除与文本编辑"}</span
+        ? "支持目录浏览、新建、重命名、上传、删除与普通文件下载 · 编辑及属性暂不可用"
+        : "支持新建、重命名、上传、永久删除、普通文件下载与文本编辑"}</span
     >
   </section>
 
@@ -840,10 +849,7 @@
                   />
                 </td>
                 <td class="col-name">
-                  <span
-                    class={`entry-icon kind-${kind}`}
-                    aria-hidden="true"
-                  >
+                  <span class={`entry-icon kind-${kind}`} aria-hidden="true">
                     {#if kind === "dir"}
                       <svg
                         viewBox="0 0 24 24"
@@ -974,13 +980,19 @@
                       class="row-button"
                       onclick={() => openEntry(entry)}>打开</button
                     >
-                  {:else if !isAgent}
-                    <a
+                  {:else if isDownloadable(entry)}
+                    <button
+                      type="button"
                       class="row-button"
-                      href={fileDownloadURL(pathNodeID, entry.path)}
-                      download>下载</a
+                      disabled={isAgent && !online}
+                      title={isAgent && !online
+                        ? "Agent 节点离线，暂不可下载"
+                        : "将文件下载到本地"}
+                      onclick={() => {
+                        downloadPath = entry.path;
+                      }}>下载</button
                     >
-                    {#if entry.type === "file"}
+                    {#if entry.type === "file" && !isAgent}
                       <button
                         type="button"
                         class="row-button"
@@ -1112,6 +1124,15 @@
       {/if}
     </div>
   </div>
+{/if}
+
+{#if downloadPath}
+  <FileDownloadModal
+    nodeId={pathNodeID}
+    {nodeName}
+    path={downloadPath}
+    onclose={() => (downloadPath = "")}
+  />
 {/if}
 
 {#if editingPath}

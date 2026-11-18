@@ -78,7 +78,7 @@ const docTemplate = `{
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。\n分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
                 "tags": [
                     "Agent"
                 ],
@@ -2089,8 +2089,9 @@ const docTemplate = `{
         },
         "/api/nodes/{id}/files/download": {
             "get": {
-                "description": "以附件形式下载本机节点上的普通文件，响应带 Content-Disposition。\n路径必须是绝对路径且位于白名单内；目录不可下载。",
+                "description": "以附件形式下载本机或 Agent 节点白名单内的普通文件，响应带 Content-Disposition 和原文件名。\n路径必须是绝对路径且位于白名单内；目录和设备等特殊文件不可下载。\ncheck=1 时只做可下载检查：确认为此刻可读的普通文件后返回文件名与当前大小，\n不返回内容、不创建会话或任务；检查结果不代表后续下载必然成功，实际下载仍会重新完整校验。\nAgent 节点经 WSS 文件通道按 1 MiB 分块流式传输，控制中心与 Agent 对每个分块重新校验白名单和文件身份，\n文件不整体载入控制中心内存；通道未连接返回 503，分块读取超时返回 504，\n传输中文件变化、通道断开或客户端中断时连接提前结束，不再返回 JSON 错误体。",
                 "produces": [
+                    "application/json",
                     "application/octet-stream"
                 ],
                 "tags": [
@@ -2111,17 +2112,23 @@ const docTemplate = `{
                         "name": "path",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "传 1 时仅检查文件此刻是否可下载，返回文件名与大小，不返回内容",
+                        "name": "check",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "文件内容",
+                        "description": "check=1 检查通过时返回文件名与大小；省略 check 时以附件形式返回文件内容",
                         "schema": {
-                            "type": "file"
+                            "$ref": "#/definitions/files.fileDownloadCheck"
                         }
                     },
                     "400": {
-                        "description": "路径格式无效或目标是目录",
+                        "description": "路径格式无效、目标是目录或不是普通文件",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -2144,8 +2151,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
-                    "501": {
-                        "description": "Agent 节点暂不支持文件功能",
+                    "502": {
+                        "description": "Agent 响应无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件分块读取超时",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -5535,6 +5554,17 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "files.fileDownloadCheck": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
         "server.FileDirectoryInput": {
             "type": "object",
             "properties": {

@@ -165,18 +165,27 @@ func (s *Handler) GetFileStat(c *gin.Context) {
 // DownloadFile 下载节点上的文件。
 //
 // @Summary 下载文件
-// @Description 以附件形式下载本机节点上的普通文件，响应带 Content-Disposition。
-// @Description 路径必须是绝对路径且位于白名单内；目录不可下载。
+// @Description 以附件形式下载本机或 Agent 节点白名单内的普通文件，响应带 Content-Disposition 和原文件名。
+// @Description 路径必须是绝对路径且位于白名单内；目录和设备等特殊文件不可下载。
+// @Description check=1 时只做可下载检查：确认为此刻可读的普通文件后返回文件名与当前大小，
+// @Description 不返回内容、不创建会话或任务；检查结果不代表后续下载必然成功，实际下载仍会重新完整校验。
+// @Description Agent 节点经 WSS 文件通道按 1 MiB 分块流式传输，控制中心与 Agent 对每个分块重新校验白名单和文件身份，
+// @Description 文件不整体载入控制中心内存；通道未连接返回 503，分块读取超时返回 504，
+// @Description 传输中文件变化、通道断开或客户端中断时连接提前结束，不再返回 JSON 错误体。
 // @Tags 文件
+// @Produce json
 // @Produce octet-stream
 // @Param id path string true "节点 ID"
 // @Param path query string true "文件绝对路径"
-// @Success 200 {file} file "文件内容"
-// @Failure 400 {object} apiError "路径格式无效或目标是目录"
+// @Param check query string false "传 1 时仅检查文件此刻是否可下载，返回文件名与大小，不返回内容"
+// @Success 200 {object} fileDownloadCheck "check=1 检查通过时返回文件名与大小；省略 check 时以附件形式返回文件内容"
+// @Failure 400 {object} apiError "路径格式无效、目标是目录或不是普通文件"
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
 // @Failure 404 {object} apiError "节点或文件不存在"
-// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Failure 502 {object} apiError "Agent 响应无效"
+// @Failure 503 {object} apiError "Agent 文件通道未连接"
+// @Failure 504 {object} apiError "Agent 文件分块读取超时"
 // @Router /api/nodes/{id}/files/download [get]
 func (s *Handler) DownloadFile(c *gin.Context) {
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -204,6 +213,38 @@ func (s *Handler) DownloadFile(c *gin.Context) {
 	}
 	if !info.Mode().IsRegular() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "只能下载普通文件"})
+		return
+	}
+	// 内部分块元数据只在 Agent 文件通道有效；本机控制台路由不接收浏览器携带的
+	// 同名头，外部 API 行为保持不变。
+	if _, viaAgent := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); viaAgent {
+		download := downloadChunkRequest(c)
+		if download == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "下载范围无效"})
+			return
+		}
+		s.serveDownloadChunk(c, access.RealPath, info.Name(), info, download)
+		return
+	}
+	// check=1 只做可下载检查：真实打开确认此刻可读，复核仍是普通文件后返回
+	// 可见路径的文件名与大小，不读取内容、不创建会话或任务。
+	if c.Query("check") == "1" {
+		file, err := os.Open(access.RealPath)
+		if err != nil {
+			writeFileAccessFSError(c, err)
+			return
+		}
+		defer file.Close()
+		opened, err := file.Stat()
+		if err != nil {
+			writeFileAccessFSError(c, err)
+			return
+		}
+		if !opened.Mode().IsRegular() {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "只能下载普通文件"})
+			return
+		}
+		c.JSON(http.StatusOK, fileDownloadCheck{Name: downloadAttachmentName(access.Path), Size: opened.Size()})
 		return
 	}
 	c.Header("X-Content-Type-Options", "nosniff")

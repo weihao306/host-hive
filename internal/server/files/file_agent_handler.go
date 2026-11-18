@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,7 @@ func NewAgentFileHandler() *AgentFileHandler {
 	r.PUT("/api/nodes/:id/files", s.RenameFile)
 	r.DELETE("/api/nodes/:id/files", s.DeleteFiles)
 	r.POST("/api/nodes/:id/files/delete/preflight", s.PreviewFileDelete)
+	r.GET("/api/nodes/:id/files/download", s.DownloadFile)
 	r.GET("/api/nodes/:id/files/settings", s.GetFileSettings)
 	r.POST("/api/nodes/:id/files/directories", s.CreateFileDirectory)
 	r.POST("/api/nodes/:id/files/uploads", s.CreateFileUpload)
@@ -79,6 +81,12 @@ func (h *AgentFileHandler) Execute(ctx context.Context, input types.FileChannelR
 	}
 	request.Header.Set("Origin", "http://agent.local")
 	request.Header.Set("Content-Type", "application/json")
+	if input.Download != nil {
+		request.Header.Set("X-Host-Hive-Download-Offset", strconv.FormatInt(input.Download.Offset, 10))
+		request.Header.Set("X-Host-Hive-Download-Limit", strconv.FormatInt(input.Download.Limit, 10))
+		request.Header.Set("X-Host-Hive-Download-Expect-Size", strconv.FormatInt(input.Download.ExpectSize, 10))
+		request.Header.Set("X-Host-Hive-Download-Expect-Modified", input.Download.ExpectModifiedNs)
+	}
 	writer := &fileChannelWriter{header: make(http.Header)}
 	h.router.ServeHTTP(writer, request)
 	return types.FileChannelResponse{Status: writer.status, Data: writer.Bytes()}

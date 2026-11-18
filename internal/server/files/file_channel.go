@@ -45,7 +45,8 @@ func (s *Handler) CloseNode(nodeID string) {
 
 // agentFiles accepts the Agent-initiated, transient upload channel.
 // @Summary Agent 文件通道
-// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除和分块上传请求；每次请求携带最新文件白名单，文件内容不落库。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
+// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。
+// @Description 分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
 // @Tags Agent
 // @Success 101 "连接升级为 WebSocket"
 // @Failure 401 {object} apiError
@@ -145,7 +146,8 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 	if strings.HasSuffix(route, "/settings") {
 		return
 	}
-	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") {
+	downloadRoute := route == "/api/nodes/:id/files/download"
+	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !downloadRoute {
 		return
 	}
 	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete
@@ -204,6 +206,18 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
 		c.AbortWithStatusJSON(500, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	if downloadRoute {
+		// One browser download becomes many bounded request/response pairs;
+		// the generic single-shot path below cannot carry the stream. The
+		// operation lock, credential recheck and settings load above already
+		// applied to this whole transfer. check=1 answers fileDownloadCheck
+		// after the same first-chunk validation and reads at most one byte.
+		s.streamAgentDownload(c, node.ID, peer, c.Query("path"), c.Query("check") == "1")
+		// streamAgentDownload finishes the response itself, including the
+		// error cases; never fall through to the local DownloadFile handler.
+		c.Abort()
 		return
 	}
 	path := "/api/nodes/local/files" + strings.TrimPrefix(c.Request.URL.EscapedPath(), "/api/nodes/"+c.Param("id")+"/files")

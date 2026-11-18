@@ -93,7 +93,7 @@
 
   <text x="324" y="306" class="sans" font-size="11.5" font-weight="700" fill="#228365">同步 · 文件通道</text>
 
-  <text x="324" y="324" class="sans" font-size="10" fill="#4C8878">浏览 · 新建/软链接 · 重命名 · 上传 · 批量删除</text>
+  <text x="324" y="324" class="sans" font-size="10" fill="#4C8878">浏览 · 新建/软链接 · 重命名 · 上传 · 批量删除 · 文件下载</text>
 
   <rect x="674" y="296" width="84" height="19" rx="9.5" fill="#E7F7F0"/><circle cx="685" cy="305.5" r="3" fill="#27B98F"/><text x="692" y="309.5" class="sans" font-size="9.5" font-weight="600" fill="#228365">往返 120 ms</text>
 
@@ -101,7 +101,7 @@
 
   <text x="798" y="306" class="sans" font-size="11.5" font-weight="700" fill="#47879A">暂未支持</text>
 
-  <text x="798" y="324" class="sans" font-size="10" fill="#5B8496">下载 · 文本查看/编辑 · 属性（后续补齐）</text>
+  <text x="798" y="324" class="sans" font-size="10" fill="#5B8496">目录打包 · 文本查看/编辑 · 属性</text>
 
   <rect x="1040" y="296" width="94" height="19" rx="9.5" fill="#EAF4F8"/><circle cx="1051" cy="305.5" r="3" fill="#4D98AF"/><text x="1058" y="309.5" class="sans" font-size="9.5" font-weight="600" fill="#47879A">暂不可用</text>
 
@@ -146,6 +146,13 @@
 
   <rect x="300" y="968" width="1106" height="42" rx="8" fill="#EFF8F3"/><rect x="300" y="968" width="3" height="42" rx="1.5" fill="#54D6B0"/><rect x="320" y="982.5" width="15" height="15" rx="4" fill="#173E37"/><path d="m323.6 990.45 326.45 993.3 331.85 986.85" stroke="#F4FFFC" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/><svg x="348" y="980" width="20" height="20" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z" fill="#FBEEDC" stroke="#D3A76C" stroke-width="1.2"/><path d="M13.5 3.5v4h4" stroke="#D3A76C" stroke-width="1.2" fill="none"/><path d="M11 8.6h2v1.8h-2zM11 11h2v1.8h-2zM11 13.4h2v3.4h-2z" fill="#C08F4E"/></svg><text x="375" y="994.5" class="sans text small" font-weight="600">deploy.tar.gz</text><text x="742" y="994.5" class="sans mono" font-size="12" fill="#1C302E">126.4 MB</text><text x="856" y="994.5" class="sans mono" font-size="11.5" fill="#4C6A62">644</text><text x="950" y="994.5" class="sans" font-size="11.5" fill="#4C6A62">root:root</text><text x="1058" y="994.5" class="sans" font-size="11.5" fill="#4C6A62">2026-11-07 10:38</text><rect x="1326" y="977" width="32" height="26" rx="7" fill="#FFFFFF" stroke="#D2DED8" stroke-width="1"/><text x="1342" y="994" class="sans" font-size="13" font-weight="700" text-anchor="middle" fill="#526662">⋯</text>
 
+  <g aria-label="普通文件下载">
+    <rect x="1258" y="801" width="60" height="26" rx="7" fill="#fff" stroke="#D2DED8"/><text x="1288" y="818" class="sans" font-size="10" fill="#526662" text-anchor="middle">下载</text>
+    <rect x="1258" y="845" width="60" height="26" rx="7" fill="#fff" stroke="#D2DED8"/><text x="1288" y="862" class="sans" font-size="10" fill="#526662" text-anchor="middle">下载</text>
+    <rect x="1258" y="889" width="60" height="26" rx="7" fill="#fff" stroke="#D2DED8"/><text x="1288" y="906" class="sans" font-size="10" fill="#526662" text-anchor="middle">下载</text>
+    <rect x="1258" y="933" width="60" height="26" rx="7" fill="#fff" stroke="#D2DED8"/><text x="1288" y="950" class="sans" font-size="10" fill="#526662" text-anchor="middle">下载</text>
+    <rect x="1258" y="977" width="60" height="26" rx="7" fill="#fff" stroke="#D2DED8"/><text x="1288" y="994" class="sans" font-size="10" fill="#526662" text-anchor="middle">下载</text>
+  </g>
   <line x1="308" y1="1014" x2="1382" y2="1014" class="line" stroke-width="1"/>
 
   <text x="308" y="1038" class="sans muted tiny">已加载 8 / 8 项 · 采集于 10:44:02</text>
@@ -153,6 +160,6 @@
   <text x="1382" y="1038" class="sans muted tiny" text-anchor="end">目录按需读取，不提供离线快照；连接断开时显示错误并提供重试。</text>
 
   </g>
-  <text x="284" y="1088" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · Agent 节点</text><text x="1406" y="1088" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">下载仍待实现；规划为浏览器下载，目录默认 TGZ、可选 ZIP，见 node-files-download.svg。</text>
+  <text x="284" y="1088" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · Agent 节点</text><text x="1406" y="1088" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">普通文件交给浏览器下载；目录打包待实现，见 node-files-download.svg。</text>
 
 </svg>

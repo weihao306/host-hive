@@ -128,6 +128,19 @@ export function fileDownloadURL(nodeId: string, path: string): string {
   return `${base(nodeId)}/download?path=${encodeURIComponent(path)}`;
 }
 
+// 下载前检查：确认文件此刻是可读普通文件，返回文件名与当前大小；不读取内容、
+// 不创建会话，也不保证随后的实际下载一定成功。
+export async function checkFileDownload(
+  nodeId: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ name: string; size: number }> {
+  return apiFetch<{ name: string; size: number }>(
+    `${fileDownloadURL(nodeId, path)}&check=1`,
+    { signal },
+  );
+}
+
 export interface UploadResult {
   id: string;
   offset: number;
