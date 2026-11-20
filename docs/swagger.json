@@ -1705,6 +1705,276 @@
                 }
             }
         },
+        "/api/nodes/{id}/files/archives": {
+            "post": {
+                "description": "把本机或 Agent 节点白名单内的目录打包为 TGZ（tar + gzip）或 ZIP，\n在隔离的临时目录生成压缩包并立即返回 packing 状态；前端通过状态接口轮询进度。\n包内保留一个与目录同名的顶层目录，包含空目录和隐藏项；根目录使用节点名。\n符号链接按目标内容打包并沿用链接名称，白名单外目标、循环链接、特殊文件或读取失败\n会终止并返回具体路径。Keep 决定下载完成后是否保留临时压缩包（有效期 10 分钟）。\nAgent 节点的打包与临时文件位于 Agent 主机，经文件通道转发。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "开始目录打包",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "源目录、格式与是否保留压缩包",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileArchiveInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "已开始的打包任务",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileArchive"
+                        }
+                    },
+                    "400": {
+                        "description": "路径格式无效或目标不是目录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "文件功能已停用或路径不在白名单内",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或路径不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法创建临时压缩包",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/archives/{archiveID}": {
+            "get": {
+                "description": "返回打包状态（packing、ready、canceling、canceled、failed）、已处理文件数、\n目录数和已读取字节数，以及就绪后的压缩包大小和有效期。记录不存在或已过期返回 404。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "读取目录打包状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "打包任务 ID",
+                        "name": "archiveID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "打包状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileArchive"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或打包任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "打包进行中时请求取消并返回 202，临时文件由后台任务清理；\n其余状态删除临时压缩包并返回 204。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "取消或删除目录压缩包",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "打包任务 ID",
+                        "name": "archiveID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "正在取消打包",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileArchive"
+                        }
+                    },
+                    "204": {
+                        "description": "已删除"
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或打包任务不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/archives/{archiveID}/download": {
+            "get": {
+                "description": "以附件形式返回目录打包结果。压缩包未就绪返回 409，不存在或已过期返回 404。\nKeep 为 false 时在完整发送后立即删除临时压缩包，再次请求返回 404；\nKeep 为 true 时在有效期内可重复下载。Agent 节点经文件通道按 1 MiB 分块流式传输。",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "下载目录压缩包",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "打包任务 ID",
+                        "name": "archiveID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "压缩包内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或压缩包不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "压缩包尚未就绪",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件分块读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/files/content": {
             "get": {
                 "description": "以编辑器格式读取本机节点上普通文件的内容，附带权限、所有者、大小与\n修改时间（modified_ns，保存时回传用于冲突检测）。line_count 按 LF、CRLF 和 CR 统计。超过 5 MiB 或内容\n含 NUL 字节或无效 UTF-8 时 editable 为 false；大文件返回前 512 KiB 文本预览，二进制不返回内容。白名单只读路径\n同样只读打开（reason 为 read_only）。路径必须是绝对路径且位于白名单内。",
@@ -6491,6 +6761,65 @@
                 "secret": {
                     "description": "Secret 为 true 时页面用密码框展示，列表只显示掩码。",
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FileArchive": {
+            "type": "object",
+            "properties": {
+                "dirs": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "integer"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "keep": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "read_bytes": {
+                    "type": "integer"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileArchiveInput": {
+            "type": "object",
+            "required": [
+                "format",
+                "path"
+            ],
+            "properties": {
+                "format": {
+                    "type": "string"
+                },
+                "keep": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
                 }
             }
         },

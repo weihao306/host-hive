@@ -124,3 +124,30 @@ export interface FileContent extends FileEntry {
   modified_ns: string;
   line_count: number;
 }
+
+export type FileArchiveFormat = "tgz" | "zip";
+
+export interface FileArchiveInput {
+  path: string;
+  format: FileArchiveFormat;
+  keep: boolean;
+}
+
+// 目录打包任务的状态；packing 阶段 Files、Dirs、ReadBytes 持续增长。
+export type FileArchiveStatus =
+  "packing" | "ready" | "canceling" | "canceled" | "failed";
+
+export interface FileArchive {
+  id: string;
+  name: string;
+  source: string;
+  format: FileArchiveFormat;
+  keep: boolean;
+  status: FileArchiveStatus;
+  size: number;
+  files: number;
+  dirs: number;
+  read_bytes: number;
+  error?: string;
+  expires_at?: string;
+}

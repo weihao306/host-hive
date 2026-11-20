@@ -4,6 +4,7 @@ package files
 import (
 	"context"
 	"log/slog"
+	"os"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -30,6 +31,12 @@ type Handler struct {
 	uploadMu      sync.Mutex
 	uploads       map[string]*fileUpload
 	fileAgents    *fileAgentRegistry
+
+	archiveMu        sync.Mutex
+	archives         map[string]*fileArchive
+	archiveRoot      string
+	archiveSweepStop chan struct{}
+	archiveWG        sync.WaitGroup
 }
 
 func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
@@ -39,10 +46,12 @@ func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
 	if allowInsecure == nil {
 		allowInsecure = func() bool { return false }
 	}
-	return &Handler{
+	h := &Handler{
 		store: store, logger: logger, allowInsecure: allowInsecure,
 		fileAgents: &fileAgentRegistry{nodes: make(map[string]*fileAgentConnection)},
 	}
+	// 打包临时目录与清理循环在首次打包时按需创建。
+	return h
 }
 
 // Close releases the feature's uploads and connected Agent sockets.
@@ -55,6 +64,39 @@ func (s *Handler) Close() {
 		s.removeUpload(id)
 	}
 	s.uploadMu.Unlock()
+	s.archiveMu.Lock()
+	records := make([]*fileArchive, 0, len(s.archives))
+	for _, record := range s.archives {
+		records = append(records, record)
+	}
+	s.archives = nil
+	if s.archiveSweepStop != nil {
+		close(s.archiveSweepStop)
+		s.archiveSweepStop = nil
+	}
+	root := s.archiveRoot
+	s.archiveRoot = ""
+	s.archiveMu.Unlock()
+	for _, record := range records {
+		record.mu.Lock()
+		cancel := record.cancel
+		record.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	}
+	s.archiveWG.Wait()
+	for _, record := range records {
+		record.mu.Lock()
+		dir := record.dir
+		record.mu.Unlock()
+		if dir != "" {
+			os.RemoveAll(dir)
+		}
+	}
+	if root != "" {
+		os.RemoveAll(root)
+	}
 	if s.fileAgents != nil {
 		s.fileAgents.Lock()
 		peers := s.fileAgents.nodes

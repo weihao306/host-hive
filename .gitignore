@@ -27,3 +27,5 @@ dist/
 # Frontend build artifacts
 frontend/node_modules/
 frontend/dist/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

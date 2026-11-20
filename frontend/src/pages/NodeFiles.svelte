@@ -19,6 +19,7 @@
   } from "../lib/types/files";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import FileArchiveDownloadModal from "../lib/components/files/FileArchiveDownloadModal.svelte";
   import FileCreateModal from "../lib/components/files/FileCreateModal.svelte";
   import FileDeleteModal from "../lib/components/files/FileDeleteModal.svelte";
   import FileDownloadModal from "../lib/components/files/FileDownloadModal.svelte";
@@ -48,6 +49,7 @@
   let statError = $state("");
   let editingPath = $state("");
   let downloadPath = $state("");
+  let archivePath = $state("");
   let uploadOpen = $state(false);
   let createOpen = $state(false);
   let selectedPaths = $state<string[]>([]);
@@ -673,7 +675,7 @@
     <span class="toolbar-note"
       >{isAgent
         ? "支持目录浏览、新建、重命名、上传、删除与普通文件下载 · 编辑及属性暂不可用"
-        : "支持新建、重命名、上传、永久删除、普通文件下载与文本编辑"}</span
+        : "支持新建、重命名、上传、永久删除、普通文件下载、目录打包下载与文本编辑"}</span
     >
   </section>
 
@@ -980,6 +982,17 @@
                       class="row-button"
                       onclick={() => openEntry(entry)}>打开</button
                     >
+                    <button
+                      type="button"
+                      class="row-button"
+                      disabled={isAgent && !online}
+                      title={isAgent && !online
+                        ? "Agent 节点离线，暂不可打包下载"
+                        : "打包压缩后下载到本地"}
+                      onclick={() => {
+                        archivePath = entry.path;
+                      }}>打包下载</button
+                    >
                   {:else if isDownloadable(entry)}
                     <button
                       type="button"
@@ -1132,6 +1145,15 @@
     {nodeName}
     path={downloadPath}
     onclose={() => (downloadPath = "")}
+  />
+{/if}
+
+{#if archivePath}
+  <FileArchiveDownloadModal
+    nodeId={pathNodeID}
+    {nodeName}
+    path={archivePath}
+    onclose={() => (archivePath = "")}
   />
 {/if}
 

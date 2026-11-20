@@ -147,7 +147,8 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		return
 	}
 	downloadRoute := route == "/api/nodes/:id/files/download"
-	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !downloadRoute {
+	archiveRoute := strings.HasPrefix(route, "/api/nodes/:id/files/archives")
+	if route != "/api/nodes/:id/files" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !downloadRoute && !archiveRoute {
 		return
 	}
 	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete
@@ -217,6 +218,13 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		s.streamAgentDownload(c, node.ID, peer, c.Query("path"), c.Query("check") == "1")
 		// streamAgentDownload finishes the response itself, including the
 		// error cases; never fall through to the local DownloadFile handler.
+		c.Abort()
+		return
+	}
+	if archiveRoute && strings.HasSuffix(route, "/download") {
+		// Archive chunks reuse the same bounded streaming path; the Agent
+		// serves the temporary archive by ID after its own status check.
+		s.streamAgentArchiveDownload(c, node.ID, peer, c.Param("archiveID"))
 		c.Abort()
 		return
 	}

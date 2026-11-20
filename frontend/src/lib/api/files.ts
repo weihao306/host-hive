@@ -1,5 +1,7 @@
 import { apiFetch, ApiError } from "./client";
 import type {
+  FileArchive,
+  FileArchiveInput,
   FileContent,
   FileCreateInput,
   FileDeleteInput,
@@ -126,6 +128,44 @@ export async function saveFileSettings(
 // 下载地址交给浏览器直接访问，由服务端以附件形式返回文件内容。
 export function fileDownloadURL(nodeId: string, path: string): string {
   return `${base(nodeId)}/download?path=${encodeURIComponent(path)}`;
+}
+
+// 目录打包在后台进行，创建接口返回 packing 状态；用状态接口轮询进度，
+// 就绪后再通过下载地址交给浏览器。
+export function createFileArchive(
+  nodeId: string,
+  input: FileArchiveInput,
+): Promise<FileArchive> {
+  return apiFetch<FileArchive>(`${base(nodeId)}/archives`, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function getFileArchive(
+  nodeId: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<FileArchive> {
+  return apiFetch<FileArchive>(
+    `${base(nodeId)}/archives/${encodeURIComponent(id)}`,
+    { signal },
+  );
+}
+
+// 打包中调用返回 canceling 状态；其余状态直接删除临时压缩包并返回 204。
+export function deleteFileArchive(
+  nodeId: string,
+  id: string,
+): Promise<FileArchive | undefined> {
+  return apiFetch<FileArchive | undefined>(
+    `${base(nodeId)}/archives/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function fileArchiveDownloadURL(nodeId: string, id: string): string {
+  return `${base(nodeId)}/archives/${encodeURIComponent(id)}/download`;
 }
 
 // 下载前检查：确认文件此刻是可读普通文件，返回文件名与当前大小；不读取内容、
