@@ -170,6 +170,32 @@ func TestLocalDirectoryArchiveDownload(t *testing.T) {
 	}
 }
 
+func TestLocalArchiveInvalidatedWhenWhitelistChanges(t *testing.T) {
+	handler, router, root := newFileTestRouter(t)
+	source := filepath.Join(root, "policy")
+	writeTestFile(t, filepath.Join(source, "one.txt"), "one")
+	response := createArchiveRequest(t, router, localNodeID, source, "tgz", true)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("create: %d %s", response.Code, response.Body)
+	}
+	var created types.FileArchive
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	waitArchiveReady(t, router, localNodeID, created.ID)
+	if err := handler.store.SaveFileSetting(t.Context(), types.FileSettings{NodeID: localNodeID, Enabled: true, DefaultRoot: root, Whitelist: []types.FilePath{{Path: root, ReadOnly: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	download := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/"+localNodeID+"/files/archives/"+created.ID+"/download", nil)
+	if download.Code != http.StatusForbidden {
+		t.Fatalf("download after whitelist change=%d body=%s", download.Code, download.Body)
+	}
+	status := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/"+localNodeID+"/files/archives/"+created.ID, nil)
+	if status.Code != http.StatusNotFound {
+		t.Fatalf("status after invalidation=%d", status.Code)
+	}
+}
+
 func TestLocalDirectoryArchiveDeletedAfterDownloadWhenNotKept(t *testing.T) {
 	_, router, root := newFileTestRouter(t)
 	source := filepath.Join(root, "drop")
@@ -417,6 +443,66 @@ func TestAgentDirectoryArchiveThroughChannel(t *testing.T) {
 	status := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/"+node+"/files/archives/"+created.ID, nil)
 	if status.Code != http.StatusNotFound {
 		t.Fatalf("status after download=%d body=%s", status.Code, status.Body)
+	}
+}
+
+func TestAgentArchiveSettingsChangeStopsTransfer(t *testing.T) {
+	s, router, _ := newFileTestRouter(t)
+	s.allowInsecure = func() bool { return true }
+	store := s.store.(*storage.Store)
+	if err := store.CreateEnrollment(t.Context(), "archive-policy-token", "single", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	node, credential, err := store.EnrollAgent(t.Context(), "archive-policy-token", types.Node{Name: "archive-policy-agent", Hostname: "archive-policy-agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := store.SaveFileSetting(t.Context(), types.FileSettings{NodeID: node, Enabled: true, DefaultRoot: root, Whitelist: []types.FilePath{{Path: root}}}); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "site")
+	writeTestFile(t, filepath.Join(source, "one.txt"), strings.Repeat("x", 2*agentDownloadChunkSize))
+	httpServer := httptest.NewServer(router)
+	defer httpServer.Close()
+	agent, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/agent/files", http.Header{"Authorization": {"Bearer " + credential}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	handler := NewAgentFileHandler()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		defer handler.Close()
+		for {
+			var request types.FileChannelRequest
+			if agent.ReadJSON(&request) != nil {
+				return
+			}
+			if request.Download != nil && request.Download.ArchiveTransfer != "" && request.Download.Offset == 0 && !request.Download.ReleaseArchive {
+				if err := store.SaveFileSetting(t.Context(), types.FileSettings{NodeID: node, Enabled: false, DefaultRoot: root, Whitelist: []types.FilePath{{Path: root}}}); err != nil {
+					t.Errorf("disable file access: %v", err)
+				}
+			}
+			if agent.WriteJSON(handler.Execute(t.Context(), request)) != nil {
+				return
+			}
+		}
+	}()
+	defer func() { agent.Close(); <-finished }()
+	createdResponse := createArchiveRequest(t, router, node, source, "zip", true)
+	if createdResponse.Code != http.StatusAccepted {
+		t.Fatalf("create: %d %s", createdResponse.Code, createdResponse.Body)
+	}
+	var created types.FileArchive
+	if err := json.Unmarshal(createdResponse.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	waitArchiveReady(t, router, node, created.ID)
+	download := fileConsoleRequest(t, router, http.MethodGet, "/api/nodes/"+node+"/files/archives/"+created.ID+"/download", nil)
+	if download.Code != http.StatusForbidden {
+		t.Fatalf("download after settings change=%d body=%s", download.Code, download.Body)
 	}
 }
 

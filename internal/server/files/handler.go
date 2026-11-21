@@ -37,6 +37,7 @@ type Handler struct {
 	archiveRoot      string
 	archiveSweepStop chan struct{}
 	archiveWG        sync.WaitGroup
+	archiveClosed    bool
 }
 
 func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
@@ -54,7 +55,7 @@ func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
 	return h
 }
 
-// Close releases the feature's uploads and connected Agent sockets.
+// Close releases uploads, archives and connected Agent sockets.
 func (s *Handler) Close() {
 	if s == nil {
 		return
@@ -65,6 +66,7 @@ func (s *Handler) Close() {
 	}
 	s.uploadMu.Unlock()
 	s.archiveMu.Lock()
+	s.archiveClosed = true
 	records := make([]*fileArchive, 0, len(s.archives))
 	for _, record := range s.archives {
 		records = append(records, record)

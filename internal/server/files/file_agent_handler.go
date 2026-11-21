@@ -16,7 +16,7 @@ import (
 type agentFileSettingsKey struct{}
 
 // AgentFileHandler reuses the local file implementation on the destination host.
-// Each connection owns its upload sessions; Close removes unfinished files.
+// Each connection owns its uploads and archives.
 type AgentFileHandler struct {
 	server *Handler
 	router *gin.Engine
@@ -47,11 +47,7 @@ func NewAgentFileHandler() *AgentFileHandler {
 }
 
 func (h *AgentFileHandler) Close() {
-	h.server.uploadMu.Lock()
-	defer h.server.uploadMu.Unlock()
-	for id := range h.server.uploads {
-		h.server.removeUpload(id)
-	}
+	h.server.Close()
 }
 
 type fileChannelWriter struct {
@@ -86,10 +82,27 @@ func (h *AgentFileHandler) Execute(ctx context.Context, input types.FileChannelR
 	request.Header.Set("Origin", "http://agent.local")
 	request.Header.Set("Content-Type", "application/json")
 	if input.Download != nil {
-		request.Header.Set("X-Host-Hive-Download-Offset", strconv.FormatInt(input.Download.Offset, 10))
-		request.Header.Set("X-Host-Hive-Download-Limit", strconv.FormatInt(input.Download.Limit, 10))
-		request.Header.Set("X-Host-Hive-Download-Expect-Size", strconv.FormatInt(input.Download.ExpectSize, 10))
-		request.Header.Set("X-Host-Hive-Download-Expect-Modified", input.Download.ExpectModifiedNs)
+		if input.Download.ReleaseArchive {
+			request.Header.Set("X-Host-Hive-Archive-Keep", strconv.FormatBool(input.Download.KeepArchive))
+		}
+		if input.Download.ReleaseArchive {
+			request.Header.Set("X-Host-Hive-Archive-Transfer", input.Download.ArchiveTransfer)
+			request.Header.Set("X-Host-Hive-Archive-Release", "1")
+		} else if input.Download.ArchiveTransfer != "" {
+			request.Header.Set("X-Host-Hive-Download-Offset", strconv.FormatInt(input.Download.Offset, 10))
+			request.Header.Set("X-Host-Hive-Download-Limit", strconv.FormatInt(input.Download.Limit, 10))
+			request.Header.Set("X-Host-Hive-Download-Expect-Size", strconv.FormatInt(input.Download.ExpectSize, 10))
+			request.Header.Set("X-Host-Hive-Download-Expect-Modified", input.Download.ExpectModifiedNs)
+			request.Header.Set("X-Host-Hive-Archive-Transfer", input.Download.ArchiveTransfer)
+			if input.Download.KeepArchive {
+				request.Header.Set("X-Host-Hive-Archive-Keep", "1")
+			}
+		} else {
+			request.Header.Set("X-Host-Hive-Download-Offset", strconv.FormatInt(input.Download.Offset, 10))
+			request.Header.Set("X-Host-Hive-Download-Limit", strconv.FormatInt(input.Download.Limit, 10))
+			request.Header.Set("X-Host-Hive-Download-Expect-Size", strconv.FormatInt(input.Download.ExpectSize, 10))
+			request.Header.Set("X-Host-Hive-Download-Expect-Modified", input.Download.ExpectModifiedNs)
+		}
 	}
 	writer := &fileChannelWriter{header: make(http.Header)}
 	h.router.ServeHTTP(writer, request)

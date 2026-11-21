@@ -1955,6 +1955,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
+                    "403": {
+                        "description": "文件功能已停用或打包后文件访问设置已变化",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
                     "404": {
                         "description": "节点或压缩包不存在",
                         "schema": {

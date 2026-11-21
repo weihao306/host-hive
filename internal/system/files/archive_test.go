@@ -3,6 +3,7 @@ package files
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -202,6 +203,75 @@ func TestCreateArchiveRejectsSpecialFile(t *testing.T) {
 	var pathErr *ArchivePathError
 	if !errors.As(err, &pathErr) || !strings.Contains(pathErr.Err.Error(), "文件类型") {
 		t.Fatalf("err=%v want unsupported type", err)
+	}
+}
+
+func TestCreateArchiveExcludesScratchRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "host-hive-archives-one", "archive-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "host-hive-archives-one", "archive-1", "partial.tgz"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "host-hive-archives-one"), filepath.Join(root, "scratch-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "bundle.tgz")
+	err := CreateArchive(context.Background(), root, "root", ArchiveFormatTGZ, dest, func(string) bool { return true }, nil,
+		func(name string) bool { return strings.HasPrefix(filepath.Base(name), ArchiveScratchPrefix) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	entries := map[string]string{}
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if header.Typeflag == tar.TypeReg {
+			content, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries[header.Name] = string(content)
+		} else {
+			entries[header.Name] = ""
+		}
+	}
+	if entries["root/keep.txt"] != "keep" || entries["root/scratch-link/archive-1/partial.tgz"] != "" {
+		t.Fatalf("unexpected archive entries: %v", entries)
+	}
+}
+
+func TestCreateArchiveRejectsSwappedSymlink(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := (&archiveWalk{ctx: context.Background(), allowed: func(string) bool { return true }}).open(filepath.Join(root, "escape"))
+	if err == nil {
+		t.Fatal("opened a symlinked directory after resolution race")
 	}
 }
 

@@ -3,6 +3,7 @@ package types
 // FileChannelRequest carries one bounded file operation to its owning Agent.
 // File data is transient and never stored by the control center.
 type FileChannelRequest struct {
+	ID       string       `json:"id,omitempty"`
 	Method   string       `json:"method"`
 	Path     string       `json:"path"`
 	Settings FileSettings `json:"settings"`
@@ -21,9 +22,14 @@ type FileChannelDownload struct {
 	Limit            int64  `json:"limit"`
 	ExpectSize       int64  `json:"expect_size,omitempty"`
 	ExpectModifiedNs string `json:"expect_modified_ns,omitempty"`
+	// ArchiveTransfer pins a directory archive across chunks until release.
+	ArchiveTransfer string `json:"archive_transfer,omitempty"`
+	ReleaseArchive  bool   `json:"release_archive,omitempty"`
+	KeepArchive     bool   `json:"keep_archive,omitempty"`
 }
 
 type FileChannelResponse struct {
+	ID     string `json:"id,omitempty"`
 	Status int    `json:"status"`
 	Data   []byte `json:"data,omitempty"`
 }

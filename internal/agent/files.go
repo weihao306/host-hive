@@ -59,6 +59,7 @@ func runAgentFileConnection(ctx context.Context, conn *websocket.Conn) {
 			return
 		}
 		response := handler.Execute(ctx, request)
+		response.ID = request.ID
 		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if conn.WriteJSON(response) != nil {
 			return

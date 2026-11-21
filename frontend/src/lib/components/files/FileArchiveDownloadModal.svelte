@@ -125,8 +125,8 @@
       if (next.status === "ready") {
         // 就绪后立即交给浏览器；不保留时由下载服务在完整传输后删除压缩包。
         askingClose = false;
-        triggerDownload(next.name);
         status = "started";
+        triggerDownload(next.name);
         return;
       }
       if (next.status === "failed") {
@@ -179,17 +179,20 @@
     void start();
   }
 
-  function close() {
+  function cleanupBeforeHandoff() {
     if (closed) return;
     closed = true;
     runID++;
     stopPolling();
-    const current = archive;
-    // 保留且已就绪的压缩包留在节点临时区供再次下载，其余情况关闭即清理（打包中即取消）。
-    const retained = keep && status === "started";
-    if (current && !retained) {
-      void deleteFileArchive(nodeId, current.id).catch(() => {});
+    // 交给浏览器后，由服务端在传输完成或过期时清理。
+    if (archive && status !== "started") {
+      void deleteFileArchive(nodeId, archive.id).catch(() => {});
     }
+  }
+
+  function close() {
+    if (closed) return;
+    cleanupBeforeHandoff();
     if (dialog.isConnected) dialog.close();
     onclose();
   }
@@ -210,17 +213,7 @@
         : null;
     dialog.showModal();
     return () => {
-      // 组件被外部卸载时同样清理未保留的临时压缩包。
-      if (!closed) {
-        closed = true;
-        runID++;
-        stopPolling();
-        const current = archive;
-        const retained = keep && status === "started";
-        if (current && !retained) {
-          void deleteFileArchive(nodeId, current.id).catch(() => {});
-        }
-      }
+      cleanupBeforeHandoff();
       if (previousFocus?.isConnected) previousFocus.focus();
     };
   });

@@ -11,13 +11,18 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // ArchiveFormatTGZ 和 ArchiveFormatZIP 是目录打包下载支持的两种格式。
 const (
-	ArchiveFormatTGZ = "tgz"
-	ArchiveFormatZIP = "zip"
+	ArchiveFormatTGZ     = "tgz"
+	ArchiveFormatZIP     = "zip"
+	ArchiveScratchPrefix = "host-hive-archives-"
 )
 
 // ArchiveProgress 是打包过程中已处理的项数与已读取的原始字节数。
@@ -50,7 +55,7 @@ func ValidArchiveFormat(format string) bool {
 // 名称，循环链接、白名单外目标、特殊文件和读取失败都会终止并返回 ArchivePathError。
 // allowed 对每一项解析符号链接后的真实路径做白名单校验；progress 可为 nil。
 // 返回错误时已删除未完成的 dest。
-func CreateArchive(ctx context.Context, source, topName, format, dest string, allowed func(string) bool, progress func(ArchiveProgress)) error {
+func CreateArchive(ctx context.Context, source, topName, format, dest string, allowed func(string) bool, progress func(ArchiveProgress), excluded ...func(string) bool) error {
 	if !ValidArchiveFormat(format) {
 		return fmt.Errorf("unsupported archive format: %s", format)
 	}
@@ -64,15 +69,14 @@ func CreateArchive(ctx context.Context, source, topName, format, dest string, al
 	if err != nil {
 		return &ArchivePathError{Path: source, Err: err}
 	}
-	info, err := os.Stat(root)
+	state := &archiveWalk{ctx: ctx, allowed: allowed, progress: progress, excluded: excluded}
+	dir, info, err := state.open(root)
 	if err != nil {
 		return &ArchivePathError{Path: source, Err: err}
 	}
+	defer dir.Close()
 	if !info.IsDir() {
 		return fmt.Errorf("not a directory: %s", source)
-	}
-	if !allowed(root) {
-		return &ArchivePathError{Path: source, Err: os.ErrPermission}
 	}
 
 	file, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -85,10 +89,9 @@ func CreateArchive(ctx context.Context, source, topName, format, dest string, al
 		os.Remove(dest)
 		return err
 	}
-	state := &archiveWalk{ctx: ctx, allowed: allowed, progress: progress}
 	err = state.writeDir(sink, topName, info)
 	if err == nil {
-		err = state.walk(sink, root, topName, map[string]bool{root: true})
+		err = state.walk(sink, dir, root, topName, []os.FileInfo{info})
 	}
 	closeErr := sink.Close()
 	fileErr := file.Close()
@@ -108,10 +111,62 @@ type archiveWalk struct {
 	ctx      context.Context
 	allowed  func(string) bool
 	progress func(ArchiveProgress)
+	excluded []func(string) bool
 	files    int
 	dirs     int
 	bytes    int64
 }
+
+func (w *archiveWalk) skips(name string) bool {
+	return slices.ContainsFunc(w.excluded, func(exclude func(string) bool) bool { return exclude(name) })
+}
+
+// open accepts only a canonical, authorized pathname. Reject symlinks at
+// every component and reopen the inspected inode, so neither a replacement
+// symlink nor a replacement special file can redirect the subsequent read.
+func (w *archiveWalk) open(name string) (*os.File, os.FileInfo, error) {
+	if !filepath.IsAbs(name) {
+		return nil, nil, os.ErrPermission
+	}
+	fd, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	if name != "/" {
+		parts := strings.Split(strings.TrimPrefix(name, "/"), "/")
+		for i, part := range parts {
+			flags := unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC
+			if i < len(parts)-1 {
+				flags |= unix.O_DIRECTORY
+			}
+			next, err := unix.Openat(fd, part, flags, 0)
+			unix.Close(fd)
+			if err != nil {
+				return nil, nil, err
+			}
+			fd = next
+		}
+	}
+	handle := os.NewFile(uintptr(fd), name)
+	defer handle.Close()
+	info, err := handle.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("不支持的文件类型或路径已变化")
+	}
+	if w.skips(name) {
+		return nil, info, errArchiveExcluded
+	}
+	if !w.allowed(name) {
+		return nil, nil, os.ErrPermission
+	}
+	file, err := os.Open("/proc/self/fd/" + strconv.Itoa(fd))
+	return file, info, err
+}
+
+var errArchiveExcluded = errors.New("archive scratch path excluded")
 
 func (w *archiveWalk) report() {
 	if w.progress != nil {
@@ -131,13 +186,14 @@ func (w *archiveWalk) writeDir(sink archiveSink, name string, info os.FileInfo) 
 	return nil
 }
 
-// walk 递归处理一个真实目录。stack 保存当前递归路径上已进入的真实目录，
+// walk 递归处理一个真实目录。stack 保存当前递归路径上已进入的目录身份，
 // 用于发现指向祖先目录的符号链接循环。
-func (w *archiveWalk) walk(sink archiveSink, dir, archivePath string, stack map[string]bool) error {
-	entries, err := os.ReadDir(dir)
+func (w *archiveWalk) walk(sink archiveSink, opened *os.File, dir, archivePath string, stack []os.FileInfo) error {
+	entries, err := opened.ReadDir(-1)
 	if err != nil {
 		return &ArchivePathError{Path: dir, Err: err}
 	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	for _, entry := range entries {
 		if err := w.ctx.Err(); err != nil {
 			return err
@@ -147,57 +203,40 @@ func (w *archiveWalk) walk(sink archiveSink, dir, archivePath string, stack map[
 		if err != nil {
 			return &ArchivePathError{Path: visible, Err: err}
 		}
-		if !w.allowed(resolved) {
-			return &ArchivePathError{Path: visible, Err: os.ErrPermission}
+		if w.skips(visible) || w.skips(resolved) {
+			continue
 		}
-		info, err := os.Stat(resolved)
+		file, info, err := w.open(resolved)
 		if err != nil {
+			if errors.Is(err, errArchiveExcluded) {
+				continue
+			}
 			return &ArchivePathError{Path: visible, Err: err}
 		}
 		name := path.Join(archivePath, entry.Name())
-		switch {
-		case info.IsDir():
-			if stack[resolved] {
-				return &ArchivePathError{Path: visible, Err: fmt.Errorf("符号链接循环")}
+		if info.IsDir() {
+			if slices.ContainsFunc(stack, func(ancestor os.FileInfo) bool { return os.SameFile(info, ancestor) }) {
+				err = &ArchivePathError{Path: visible, Err: fmt.Errorf("符号链接循环")}
+			} else if err = w.writeDir(sink, name, info); err == nil {
+				err = w.walk(sink, file, resolved, name, append(stack, info))
 			}
-			if err := w.writeDir(sink, name, info); err != nil {
-				return err
-			}
-			stack[resolved] = true
-			err = w.walk(sink, resolved, name, stack)
-			delete(stack, resolved)
-			if err != nil {
-				return err
-			}
-		case info.Mode().IsRegular():
-			if err := w.writeFile(sink, resolved, name, info); err != nil {
-				return err
-			}
-		default:
-			return &ArchivePathError{Path: visible, Err: fmt.Errorf("不支持的文件类型")}
+		} else {
+			err = w.writeFile(sink, file, resolved, name, info)
+		}
+		file.Close()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (w *archiveWalk) writeFile(sink archiveSink, realPath, name string, info os.FileInfo) error {
-	file, err := os.Open(realPath)
+func (w *archiveWalk) writeFile(sink archiveSink, file *os.File, realPath, name string, info os.FileInfo) error {
+	writer, err := sink.CreateFile(name, info)
 	if err != nil {
 		return &ArchivePathError{Path: realPath, Err: err}
 	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil {
-		return &ArchivePathError{Path: realPath, Err: err}
-	}
-	if !opened.Mode().IsRegular() {
-		return &ArchivePathError{Path: realPath, Err: fmt.Errorf("不是普通文件")}
-	}
-	writer, err := sink.CreateFile(name, opened)
-	if err != nil {
-		return &ArchivePathError{Path: realPath, Err: err}
-	}
-	remaining := opened.Size()
+	remaining := info.Size()
 	buffer := make([]byte, 256<<10)
 	for remaining > 0 {
 		if err := w.ctx.Err(); err != nil {

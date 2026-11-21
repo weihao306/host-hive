@@ -36,7 +36,7 @@ func (s *Store) GetFileSetting(ctx context.Context, nodeID string) (types.FileSe
 		Enabled:     record.Enabled,
 		DefaultRoot: record.DefaultRoot,
 		Whitelist:   nonNilFilePaths(record.Whitelist),
-		UpdatedAt:   record.UpdatedAt.Time.UTC().Format(time.RFC3339),
+		UpdatedAt:   record.UpdatedAt.Time.UTC().Format(time.RFC3339Nano),
 	}, nil
 }
 

@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +50,8 @@ type fileArchive struct {
 	nodeID    string
 	name      string
 	source    string
+	policy    [32]byte
+	transfer  string // Agent stream holding this archive until release.
 	format    string
 	keep      bool
 	status    string
@@ -112,11 +117,14 @@ func (a *fileArchive) finishCanceled() {
 func (s *Handler) ensureArchiveRoot() error {
 	s.archiveMu.Lock()
 	defer s.archiveMu.Unlock()
+	if s.archiveClosed {
+		return os.ErrClosed
+	}
 	if s.archives == nil {
 		s.archives = make(map[string]*fileArchive)
 	}
 	if s.archiveRoot == "" {
-		root, err := os.MkdirTemp("", "host-hive-archives-")
+		root, err := os.MkdirTemp("", fileops.ArchiveScratchPrefix)
 		if err != nil {
 			return err
 		}
@@ -154,7 +162,7 @@ func (s *Handler) sweepArchives() {
 	var expired []*fileArchive
 	for _, record := range s.archives {
 		record.mu.Lock()
-		if record.status == archiveStatusReady && !record.expiresAt.IsZero() && now.After(record.expiresAt) {
+		if record.transfer == "" && record.expired(now) {
 			expired = append(expired, record)
 		}
 		record.mu.Unlock()
@@ -172,7 +180,7 @@ func (s *Handler) refreshArchiveRoot(root string) string {
 	if s.archiveRoot != root {
 		return s.archiveRoot
 	}
-	rebuilt, err := os.MkdirTemp("", "host-hive-archives-")
+	rebuilt, err := os.MkdirTemp("", fileops.ArchiveScratchPrefix)
 	if err != nil {
 		return ""
 	}
@@ -228,6 +236,22 @@ func archiveErrorMessage(err error) string {
 		return fmt.Sprintf("%s：%s", pathErr.Path, reason)
 	}
 	return err.Error()
+}
+
+// Resolve the allowed roots once for the packer. The same policy fingerprint
+// binds the resulting bytes to the settings and resolved roots used to read them.
+func archivePolicy(settings types.FileSettings) ([]string, [32]byte) {
+	roots := make([]string, 0, len(settings.Whitelist))
+	for _, rule := range settings.Whitelist {
+		if resolved, err := filepath.EvalSymlinks(rule.Path); err == nil {
+			roots = append(roots, resolved)
+		}
+	}
+	data, _ := json.Marshal(struct {
+		Settings types.FileSettings
+		Roots    []string
+	}{settings, roots})
+	return roots, sha256.Sum256(data)
 }
 
 // CreateFileArchive 开始一次后台目录打包，立即返回 packing 状态供前端轮询。
@@ -297,23 +321,29 @@ func (s *Handler) CreateFileArchive(c *gin.Context) {
 		return
 	}
 	top := archiveTopName(access.Path, node.Name)
+	roots, policy := archivePolicy(settings)
 	record := &fileArchive{
 		id: id, nodeID: node.ID, name: top + "." + format,
 		source: access.Path, format: format, keep: input.Keep,
-		status: archiveStatusPacking,
+		status: archiveStatusPacking, policy: policy,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	record.cancel = cancel
 	s.archiveMu.Lock()
+	if s.archiveClosed {
+		s.archiveMu.Unlock()
+		cancel()
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "文件服务已关闭"})
+		return
+	}
 	root := s.archiveRoot
 	s.archives[id] = record
+	s.archiveWG.Add(1)
 	s.archiveMu.Unlock()
 
 	allowed := func(resolved string) bool {
-		_, within := whitelistRule(settings.Whitelist, resolved)
-		return within
+		return slices.ContainsFunc(roots, func(root string) bool { return fileops.PathWithin(resolved, root) })
 	}
-	s.archiveWG.Add(1)
 	go func() {
 		defer s.archiveWG.Done()
 		defer cancel()
@@ -336,7 +366,24 @@ func (s *Handler) packArchive(ctx context.Context, root string, record *fileArch
 	}
 	target := filepath.Join(dir, record.name)
 	record.setPaths(dir, target)
-	err = fileops.CreateArchive(ctx, source, top, format, target, allowed, record.setProgress)
+	tmpRoot, err := filepath.Abs(os.TempDir())
+	if err == nil {
+		tmpRoot, err = filepath.EvalSymlinks(tmpRoot)
+	}
+	if err == nil {
+		err = fileops.CreateArchive(ctx, source, top, format, target, allowed, record.setProgress, func(name string) bool {
+			rel, err := filepath.Rel(tmpRoot, name)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return false
+			}
+			for _, component := range strings.Split(rel, string(filepath.Separator)) {
+				if strings.HasPrefix(component, fileops.ArchiveScratchPrefix) {
+					return true
+				}
+			}
+			return false
+		})
+	}
 	if err != nil {
 		os.RemoveAll(dir)
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
@@ -357,6 +404,29 @@ func (s *Handler) packArchive(ctx context.Context, root string, record *fileArch
 
 // archiveByID 读取仍在有效期内的压缩包记录；过期记录立即清理。
 func (s *Handler) archiveByID(nodeID, id string) *fileArchive {
+	record := s.findArchive(nodeID, id)
+	if record == nil {
+		return nil
+	}
+	record.mu.Lock()
+	expired := record.expired(time.Now())
+	active := record.transfer != ""
+	record.mu.Unlock()
+	if expired {
+		if !active {
+			s.removeArchive(record)
+		}
+		return nil
+	}
+	return record
+}
+
+// expired requires record.mu.
+func (a *fileArchive) expired(now time.Time) bool {
+	return a.status == archiveStatusReady && !a.expiresAt.IsZero() && !now.Before(a.expiresAt)
+}
+
+func (s *Handler) findArchive(nodeID, id string) *fileArchive {
 	if id == "" {
 		return nil
 	}
@@ -364,13 +434,6 @@ func (s *Handler) archiveByID(nodeID, id string) *fileArchive {
 	record := s.archives[id]
 	s.archiveMu.Unlock()
 	if record == nil || record.nodeID != nodeID {
-		return nil
-	}
-	record.mu.Lock()
-	expired := record.status == archiveStatusReady && !record.expiresAt.IsZero() && time.Now().After(record.expiresAt)
-	record.mu.Unlock()
-	if expired {
-		s.removeArchive(record)
 		return nil
 	}
 	return record
@@ -430,6 +493,7 @@ func (s *Handler) GetFileArchive(c *gin.Context) {
 // @Param archiveID path string true "打包任务 ID"
 // @Success 200 {file} file "压缩包内容"
 // @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "文件功能已停用或打包后文件访问设置已变化"
 // @Failure 404 {object} apiError "节点或压缩包不存在"
 // @Failure 409 {object} apiError "压缩包尚未就绪"
 // @Failure 503 {object} apiError "Agent 文件通道未连接"
@@ -440,8 +504,52 @@ func (s *Handler) DownloadFileArchive(c *gin.Context) {
 	if !ok {
 		return
 	}
-	record := s.archiveByID(node.ID, c.Param("archiveID"))
+	viaAgentSettings, viaAgent := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings)
+	var transfer string
+	if viaAgent {
+		transfer = c.GetHeader("X-Host-Hive-Archive-Transfer")
+	}
+	record := s.findArchive(node.ID, c.Param("archiveID"))
 	if record == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "压缩包不存在或已过期"})
+		return
+	}
+	if viaAgent && transfer != "" && c.GetHeader("X-Host-Hive-Archive-Release") == "1" {
+		record.mu.Lock()
+		if record.transfer == transfer {
+			record.transfer = ""
+			if c.GetHeader("X-Host-Hive-Archive-Keep") == "1" {
+				record.keep = true
+				record.expiresAt = time.Now().Add(archiveTTL)
+			}
+		}
+		expired := record.transfer == "" && record.expired(time.Now())
+		record.mu.Unlock()
+		if expired || !record.keep {
+			s.removeArchive(record)
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
+	if viaAgent && transfer == "" && c.GetHeader("X-Host-Hive-Archive-Release") == "1" {
+		record.mu.Lock()
+		if c.GetHeader("X-Host-Hive-Archive-Keep") == "true" {
+			record.keep = true
+			record.expiresAt = time.Now().Add(archiveTTL)
+		}
+		record.mu.Unlock()
+		c.Status(http.StatusNoContent)
+		return
+	}
+	record.mu.Lock()
+	active := transfer != "" && record.transfer == transfer
+	expired := record.expired(time.Now())
+	removable := expired && record.transfer == ""
+	record.mu.Unlock()
+	if expired && !active {
+		if removable {
+			s.removeArchive(record)
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": "压缩包不存在或已过期"})
 		return
 	}
@@ -454,16 +562,52 @@ func (s *Handler) DownloadFileArchive(c *gin.Context) {
 		}
 		return
 	}
+	var policyErr error
+	if viaAgent {
+		if !viaAgentSettings.Enabled {
+			policyErr = errFileDisabled
+		} else if _, policy := archivePolicy(viaAgentSettings); policy != record.policy {
+			policyErr = errArchivePolicyChanged
+		}
+	} else {
+		policyErr = s.checkArchivePolicy(c, record)
+	}
+	if policyErr != nil {
+		if errors.Is(policyErr, errFileDisabled) || errors.Is(policyErr, errArchivePolicyChanged) {
+			s.removeArchive(record)
+			c.JSON(http.StatusForbidden, gin.H{"error": "文件功能已停用或文件访问设置已变化，请重新打包"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		}
+		return
+	}
 	record.mu.Lock()
 	filePath := record.file
 	name := record.name
 	keep := record.keep
 	record.mu.Unlock()
-	if _, viaAgent := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); viaAgent {
+	if viaAgent {
 		download := downloadChunkRequest(c)
 		if download == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "下载范围无效"})
 			return
+		}
+		if transfer != "" && !active {
+			record.mu.Lock()
+			accepted := download.Offset == 0 && record.transfer == "" && !record.expired(time.Now())
+			if accepted {
+				record.transfer = transfer
+			}
+			record.mu.Unlock()
+			if !accepted {
+				c.JSON(http.StatusNotFound, gin.H{"error": "压缩包不存在或已过期"})
+				return
+			}
+			record.mu.Lock()
+			if c.GetHeader("X-Host-Hive-Archive-Keep") == "1" {
+				record.keep = true
+			}
+			record.mu.Unlock()
 		}
 		info, err := os.Stat(filePath)
 		if err != nil {
@@ -495,10 +639,39 @@ func (s *Handler) DownloadFileArchive(c *gin.Context) {
 	c.Header("Content-Length", strconv.FormatInt(info.Size(), 10))
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Status(http.StatusOK)
-	written, copyErr := io.Copy(c.Writer, file)
-	if copyErr == nil && written == info.Size() && !keep {
+	for remaining := info.Size(); remaining > 0; {
+		if err := s.checkArchivePolicy(c, record); err != nil {
+			if errors.Is(err, errFileDisabled) || errors.Is(err, errArchivePolicyChanged) {
+				s.removeArchive(record)
+			}
+			return
+		}
+		written, err := io.CopyN(c.Writer, file, min(remaining, int64(agentDownloadChunkSize)))
+		if err != nil {
+			return
+		}
+		remaining -= written
+	}
+	if !keep && record.transfer == "" {
 		s.removeArchive(record)
 	}
+}
+
+var errArchivePolicyChanged = errors.New("archive file access settings changed")
+
+func (s *Handler) checkArchivePolicy(c *gin.Context, record *fileArchive) error {
+	settings, err := s.fileSettingsFor(c, record.nodeID)
+	if err != nil {
+		return err
+	}
+	if !settings.Enabled {
+		return errFileDisabled
+	}
+	_, policy := archivePolicy(settings)
+	if policy != record.policy {
+		return errArchivePolicyChanged
+	}
+	return nil
 }
 
 // DeleteFileArchive 取消打包或删除压缩包。
@@ -586,8 +759,42 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 	}
 	keep := status.Keep
 	requestPath := "/api/nodes/local/files/archives/" + url.PathEscape(archiveID) + "/download"
+	transfer, err := newArchiveID()
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "无法开始下载"})
+		return
+	}
+	var requested atomic.Bool
+	defer func() {
+		if !requested.Load() {
+			return
+		}
+		// The browser may have disconnected. Release while still holding the
+		// channel operation lock, independently of the browser request.
+		latest, settingsErr := s.store.GetFileSetting(context.WithoutCancel(c.Request.Context()), nodeID)
+		if settingsErr != nil || latest.UpdatedAt == "" {
+			latest = defaultFileSettings(nodeID)
+		}
+		_, err := s.agentArchiveRequest(context.WithoutCancel(c.Request.Context()), peer, latest, http.MethodGet,
+			requestPath, nil, &types.FileChannelDownload{ArchiveTransfer: transfer, ReleaseArchive: true, KeepArchive: keep})
+		if err != nil {
+			peer.conn.Close()
+		}
+	}()
+	initialSettings, err := s.store.GetFileSetting(c.Request.Context(), nodeID)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		return
+	}
+	if initialSettings.UpdatedAt == "" {
+		initialSettings = defaultFileSettings(nodeID)
+	}
+	if !initialSettings.Enabled {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "文件功能已停用"})
+		return
+	}
 	for {
-		download := &types.FileChannelDownload{Offset: offset, Limit: agentDownloadChunkSize}
+		download := &types.FileChannelDownload{Offset: offset, Limit: agentDownloadChunkSize, ArchiveTransfer: transfer, KeepArchive: keep}
 		if started {
 			download.ExpectSize = meta.Size
 			download.ExpectModifiedNs = meta.ModifiedNs
@@ -606,6 +813,24 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 			}
 			return
 		}
+		latestSettings, settingsErr := s.store.GetFileSetting(c.Request.Context(), nodeID)
+		if settingsErr == nil && latestSettings.UpdatedAt == "" {
+			latestSettings = defaultFileSettings(nodeID)
+		}
+		if settingsErr != nil || !latestSettings.Enabled || latestSettings.UpdatedAt != initialSettings.UpdatedAt {
+			if settingsErr != nil {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+			} else {
+				if started {
+					s.logger.Warn("agent archive download stopped after file settings changed", "node", nodeID, "archive", archiveID)
+				} else {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "文件功能已停用或文件访问设置已变化，请重新打包"})
+				}
+			}
+			return
+		}
+		settings = latestSettings
+		requested.Store(true)
 		response, err := s.agentArchiveChunk(c, peer, settings, requestPath, download)
 		if err != nil {
 			fail(err)
@@ -616,6 +841,20 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 				c.Data(response.Status, "application/json; charset=utf-8", response.Data)
 			} else {
 				s.logger.Error("agent archive download failed", "node", nodeID, "archive", archiveID, "started", true, "offset", offset, "status", response.Status)
+			}
+			return
+		}
+		latestSettings, settingsErr = s.store.GetFileSetting(c.Request.Context(), nodeID)
+		if settingsErr == nil && latestSettings.UpdatedAt == "" {
+			latestSettings = defaultFileSettings(nodeID)
+		}
+		if settingsErr != nil || !latestSettings.Enabled || latestSettings.UpdatedAt != initialSettings.UpdatedAt {
+			if !started {
+				if settingsErr == nil {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "文件功能已停用或文件访问设置已变化，请重新打包"})
+				} else {
+					c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+				}
 			}
 			return
 		}
@@ -637,6 +876,19 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 				fail(errAgentInvalidResponse)
 				return
 			}
+			latestSettings, settingsErr = s.store.GetFileSetting(c.Request.Context(), nodeID)
+			if settingsErr == nil && latestSettings.UpdatedAt == "" {
+				latestSettings = defaultFileSettings(nodeID)
+			}
+			if settingsErr != nil || !latestSettings.Enabled || latestSettings.UpdatedAt != initialSettings.UpdatedAt {
+				if settingsErr != nil {
+					c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+				} else {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "文件功能已停用或文件访问设置已变化，请重新打包"})
+				}
+				return
+			}
+			settings = latestSettings
 			meta = payload
 			c.Header("Content-Type", "application/octet-stream")
 			c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
@@ -662,11 +914,6 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 		}
 		offset += int64(len(payload.Data))
 		if offset >= meta.Size {
-			if !keep {
-				if err := s.agentArchiveDelete(c, peer, settings, archiveID); err != nil {
-					s.logger.Warn("agent archive cleanup failed", "node", nodeID, "archive", archiveID, "error", err)
-				}
-			}
 			return
 		}
 	}
@@ -674,7 +921,7 @@ func (s *Handler) streamAgentArchiveDownload(c *gin.Context, nodeID string, peer
 
 // agentArchiveStatus 通过文件通道读取 Agent 上的打包状态。
 func (s *Handler) agentArchiveStatus(c *gin.Context, peer *fileAgentConnection, settings types.FileSettings, archiveID string) (types.FileArchive, error) {
-	response, err := s.agentArchiveRequest(c, peer, settings, http.MethodGet,
+	response, err := s.agentArchiveRequest(c.Request.Context(), peer, settings, http.MethodGet,
 		"/api/nodes/local/files/archives/"+url.PathEscape(archiveID), nil, nil)
 	if err != nil {
 		return types.FileArchive{}, err
@@ -694,7 +941,7 @@ func (s *Handler) agentArchiveStatus(c *gin.Context, peer *fileAgentConnection, 
 
 // agentArchiveDelete 在 Agent 上删除临时压缩包；打包失败或不存在视为已完成清理。
 func (s *Handler) agentArchiveDelete(c *gin.Context, peer *fileAgentConnection, settings types.FileSettings, archiveID string) error {
-	response, err := s.agentArchiveRequest(c, peer, settings, http.MethodDelete,
+	response, err := s.agentArchiveRequest(c.Request.Context(), peer, settings, http.MethodDelete,
 		"/api/nodes/local/files/archives/"+url.PathEscape(archiveID), nil, nil)
 	if err != nil {
 		return err
@@ -708,10 +955,10 @@ func (s *Handler) agentArchiveDelete(c *gin.Context, peer *fileAgentConnection, 
 
 // agentArchiveChunk 发送一个压缩包分块请求。
 func (s *Handler) agentArchiveChunk(c *gin.Context, peer *fileAgentConnection, settings types.FileSettings, requestPath string, download *types.FileChannelDownload) (types.FileChannelResponse, error) {
-	return s.agentArchiveRequest(c, peer, settings, http.MethodGet, requestPath, nil, download)
+	return s.agentArchiveRequest(c.Request.Context(), peer, settings, http.MethodGet, requestPath, nil, download)
 }
 
-func (s *Handler) agentArchiveRequest(c *gin.Context, peer *fileAgentConnection, settings types.FileSettings, method, requestPath string, data []byte, download *types.FileChannelDownload) (types.FileChannelResponse, error) {
+func (s *Handler) agentArchiveRequest(ctx context.Context, peer *fileAgentConnection, settings types.FileSettings, method, requestPath string, data []byte, download *types.FileChannelDownload) (types.FileChannelResponse, error) {
 	request := types.FileChannelRequest{
 		Method:   method,
 		Path:     requestPath,
@@ -735,7 +982,7 @@ func (s *Handler) agentArchiveRequest(c *gin.Context, peer *fileAgentConnection,
 		return response, nil
 	case <-peer.done:
 		return types.FileChannelResponse{}, errAgentChannelGone
-	case <-c.Request.Context().Done():
+	case <-ctx.Done():
 		select {
 		case <-peer.responses:
 		case <-peer.done:
