@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="586" viewBox="0 0 1160 586" role="img" aria-labelledby="title desc">
+  <title id="title">Host Hive · 权限与属主弹窗</title>
+  <desc id="desc">本机和 Agent 节点共用的弹窗设计，左侧为普通文件示例，右侧为目录示例。目录默认不递归；勾选后也修改各级子目录，不修改其中的文件。</desc>
+  <style>
+    text {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
+    .heading {font-size:19px;font-weight:700}
+    .label {font-weight:600}
+    .sub {fill:#526662;font-size:12px}
+    .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+    .card {fill:#fff;stroke:#DCE5E1}
+    .field {fill:#FAFCFA;stroke:#D2DED8}
+    .rule {stroke:#ECF1EF}
+    .secondary {fill:#fff;stroke:#D2DED8}
+    .primary {fill:#173E37}
+    .primary-text {fill:#F4FFFC;font-weight:600}
+  </style>
+  <defs>
+    <g id="fields">
+      <text x="24" y="123" class="label">所有者</text>
+      <text x="258" y="123" class="label">所属组</text>
+      <rect x="24" y="134" width="218" height="38" rx="8" class="field"/>
+      <rect x="258" y="134" width="218" height="38" rx="8" class="field"/>
+      <path d="m224 150 4 4 4-4m226 0 4 4 4-4" stroke="#526662" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <text x="24" y="203" class="label">权限（八进制）</text>
+      <rect x="24" y="215" width="218" height="38" rx="8" class="field"/>
+    </g>
+    <g id="footer">
+      <path d="M24 0h452" class="rule"/>
+      <rect x="276" y="16" width="84" height="36" rx="8" class="secondary"/>
+      <rect x="370" y="16" width="106" height="36" rx="8" class="primary"/>
+      <text x="318" y="39" text-anchor="middle">取消</text>
+      <text x="423" y="39" text-anchor="middle" class="primary-text">应用更改</text>
+    </g>
+  </defs>
+
+  <rect width="1160" height="586" rx="16" fill="#F5F8F6"/>
+  <text x="40" y="45" class="heading">权限与属主</text>
+  <text x="40" y="70" class="sub">文件列表 → 行操作「权限与属主…」→ 原位弹窗 · 本机与 Agent 共用 · 待实现</text>
+  <text x="40" y="106" class="label">普通文件</text>
+  <text x="620" y="106" class="label">目录</text>
+
+  <g transform="translate(40 120)">
+    <rect width="500" height="358" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">权限与属主</text>
+    <text x="24" y="68" class="sub">/www/wwwroot/shop.example.com/index.html</text>
+    <path d="M24 88h452" class="rule"/>
+    <use href="#fields"/>
+    <text x="40" y="158">www</text><text x="274" y="158">www</text>
+    <text x="40" y="239" class="mono">0644</text><text x="258" y="239" class="sub mono">rw-r--r--</text>
+    <use href="#footer" y="282"/>
+  </g>
+
+  <g transform="translate(620 120)">
+    <rect width="500" height="426" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">权限与属主</text>
+    <text x="24" y="68" class="sub">/www/wwwroot/shop.example.com</text>
+    <path d="M24 88h452" class="rule"/>
+    <use href="#fields"/>
+    <text x="40" y="158">www</text><text x="274" y="158">www</text>
+    <text x="40" y="239" class="mono">0755</text><text x="258" y="239" class="sub mono">rwxr-xr-x</text>
+    <rect x="24" y="270" width="452" height="64" rx="8" fill="#F1F8F5" stroke="#DCEEE6"/>
+    <rect x="36" y="283" width="15" height="15" rx="4" class="secondary"/>
+    <text x="61" y="296" class="label">递归应用到子目录</text>
+    <text x="61" y="318" class="sub">默认仅修改所选目录；勾选后也修改各级子目录，不修改其中的文件。</text>
+    <use href="#footer" y="350"/>
+  </g>
+</svg>
