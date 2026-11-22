@@ -45,7 +45,7 @@ func (s *Handler) CloseNode(nodeID string) {
 
 // agentFiles accepts the Agent-initiated, transient upload channel.
 // @Summary Agent 文件通道
-// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、路径属性查询、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。
+// @Description Agent 主动建立 WebSocket，顺序处理目录浏览、路径属性查询、新建、重命名、权限与属主修改、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。
 // @Description 分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。
 // @Tags Agent
 // @Success 101 "连接升级为 WebSocket"
@@ -148,7 +148,7 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 	}
 	downloadRoute := route == "/api/nodes/:id/files/download"
 	archiveRoute := strings.HasPrefix(route, "/api/nodes/:id/files/archives")
-	if route != "/api/nodes/:id/files" && route != "/api/nodes/:id/files/stat" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !downloadRoute && !archiveRoute {
+	if route != "/api/nodes/:id/files" && route != "/api/nodes/:id/files/stat" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !strings.HasSuffix(route, "/permissions") && !downloadRoute && !archiveRoute {
 		return
 	}
 	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete

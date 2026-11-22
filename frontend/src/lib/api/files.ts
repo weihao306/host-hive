@@ -9,6 +9,8 @@ import type {
   FileDeleteResult,
   FileMutation,
   FileList,
+  FilePermissionsInput,
+  FilePermissionsResult,
   FileRenameInput,
   FileSettings,
   FileStat,
@@ -46,6 +48,17 @@ export async function renameFile(
   input: FileRenameInput,
 ): Promise<FileMutation> {
   return apiFetch<FileMutation>(base(nodeId), { method: "PUT", body: input });
+}
+
+// 修改普通文件或目录的权限与属主；mode/owner/group 传空字符串表示该项不修改。
+export async function updateFilePermissions(
+  nodeId: string,
+  input: FilePermissionsInput,
+): Promise<FilePermissionsResult> {
+  return apiFetch<FilePermissionsResult>(`${base(nodeId)}/permissions`, {
+    method: "PUT",
+    body: input,
+  });
 }
 
 export async function previewFileDelete(

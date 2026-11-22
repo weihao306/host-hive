@@ -71,6 +71,19 @@ export interface FileRenameInput {
   name: string;
 }
 
+export interface FilePermissionsInput {
+  path: string;
+  mode?: string;
+  owner?: string;
+  group?: string;
+  recursive?: boolean;
+}
+
+export interface FilePermissionsResult {
+  entry: FileEntry;
+  applied_dirs?: number;
+}
+
 export interface FileReference {
   id: string;
   name: string;

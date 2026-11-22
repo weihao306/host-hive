@@ -30,6 +30,7 @@ func NewAgentFileHandler() *AgentFileHandler {
 	r.GET("/api/nodes/:id/files/stat", s.GetFileStat)
 	r.POST("/api/nodes/:id/files", s.CreateFile)
 	r.PUT("/api/nodes/:id/files", s.RenameFile)
+	r.PUT("/api/nodes/:id/files/permissions", s.UpdateFilePermissions)
 	r.DELETE("/api/nodes/:id/files", s.DeleteFiles)
 	r.POST("/api/nodes/:id/files/delete/preflight", s.PreviewFileDelete)
 	r.GET("/api/nodes/:id/files/download", s.DownloadFile)

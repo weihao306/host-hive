@@ -14,6 +14,7 @@
     FileDeleteResult,
     FileList,
     FileMutation,
+    FilePermissionsResult,
     FileSettings,
     FileStat,
   } from "../lib/types/files";
@@ -24,6 +25,7 @@
   import FileDeleteModal from "../lib/components/files/FileDeleteModal.svelte";
   import FileDownloadModal from "../lib/components/files/FileDownloadModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
+  import FilePermissionsModal from "../lib/components/files/FilePermissionsModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
@@ -54,6 +56,7 @@
   let archivePath = $state("");
   let uploadOpen = $state(false);
   let createOpen = $state(false);
+  let permissionsEntry = $state<FileEntry | null>(null);
   let selectedPaths = $state<string[]>([]);
   let selectionError = $state("");
   let deletePaths = $state<string[]>([]);
@@ -288,6 +291,12 @@
     }
   }
 
+  // 权限与属主不改变路径：刷新当前列表并高亮该条目，与重命名成功后一致。
+  async function handlePermissionsSaved(result: FilePermissionsResult) {
+    await loadPath(currentPath, false);
+    highlightEntry(result.entry.path);
+  }
+
   function startRename(entry: FileEntry) {
     if (list?.read_only || entry.read_only || renameSaving) return;
     renamingPath = entry.path;
@@ -492,8 +501,8 @@
       <h1>文件</h1>
       <p class="subtitle">
         {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent
-          ? "通过 Agent 文件通道浏览、新建、重命名、上传和删除文件"
-          : "控制中心直接读写主机文件系统"}
+          ? "通过 Agent 文件通道浏览、新建、重命名、上传、删除文件并修改权限与属主"
+          : "控制中心直接读写主机文件系统，支持修改权限与属主"}
       </p>
     </div>
     <div class="heading-actions">
@@ -691,8 +700,8 @@
     </label>
     <span class="toolbar-note"
       >{isAgent
-        ? "支持目录浏览、属性、新建、重命名、上传、删除与普通文件下载 · 编辑暂不可用"
-        : "支持新建、重命名、上传、永久删除、普通文件下载、目录打包下载与文本编辑"}</span
+        ? "支持目录浏览、属性、新建、重命名、上传、删除、权限与属主与普通文件下载 · 编辑暂不可用"
+        : "支持新建、重命名、上传、永久删除、权限与属主、普通文件下载、目录打包下载与文本编辑"}</span
     >
   </section>
 
@@ -1046,6 +1055,23 @@
                         : "同一父目录内重命名"}
                       onclick={() => startRename(entry)}>重命名</button
                     >
+                    {#if entry.type === "file" || entry.type === "dir"}
+                      <button
+                        type="button"
+                        class="row-button"
+                        disabled={list?.read_only ||
+                          entry.read_only ||
+                          (isAgent && !online)}
+                        title={list?.read_only || entry.read_only
+                          ? "该路径为只读"
+                          : isAgent && !online
+                            ? "Agent 节点离线，权限与属主暂不可用"
+                            : "修改所有者、所属组与权限"}
+                        onclick={() => {
+                          permissionsEntry = entry;
+                        }}>权限与属主…</button
+                      >
+                    {/if}
                     <button
                       type="button"
                       class="row-button"
@@ -1220,6 +1246,15 @@
     paths={deletePaths}
     onclose={() => (deletePaths = [])}
     onchanged={(result) => void handleDeleteChanged(result)}
+  />
+{/if}
+
+{#if permissionsEntry}
+  <FilePermissionsModal
+    nodeId={pathNodeID}
+    entry={permissionsEntry}
+    onclose={() => (permissionsEntry = null)}
+    onsaved={(result) => void handlePermissionsSaved(result)}
   />
 {/if}
 

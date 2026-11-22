@@ -35,7 +35,7 @@
 
   <rect width="1160" height="586" rx="16" fill="#F5F8F6"/>
   <text x="40" y="45" class="heading">权限与属主</text>
-  <text x="40" y="70" class="sub">文件列表 → 行操作「权限与属主…」→ 原位弹窗 · 本机与 Agent 共用 · 待实现</text>
+  <text x="40" y="70" class="sub">文件列表 → 行操作「权限与属主…」→ 原位弹窗 · 本机与 Agent 共用 · 已实现</text>
   <text x="40" y="106" class="label">普通文件</text>
   <text x="620" y="106" class="label">目录</text>
 
@@ -61,7 +61,7 @@
     <rect x="24" y="270" width="452" height="64" rx="8" fill="#F1F8F5" stroke="#DCEEE6"/>
     <rect x="36" y="283" width="15" height="15" rx="4" class="secondary"/>
     <text x="61" y="296" class="label">递归应用到子目录</text>
-    <text x="61" y="318" class="sub">默认仅修改所选目录；勾选后也修改各级子目录，不修改其中的文件。</text>
+    <text x="61" y="318" class="sub">默认仅修改所选目录；勾选后也修改各级子目录，不修改其中的文件，不跟随软链接。</text>
     <use href="#footer" y="350"/>
   </g>
 </svg>

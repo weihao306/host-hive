@@ -71,7 +71,7 @@
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、路径属性查询、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。\n分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、路径属性查询、新建、重命名、权限与属主修改、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。\n分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
                 "tags": [
                     "Agent"
                 ],
@@ -2434,6 +2434,89 @@
                     },
                     "504": {
                         "description": "Agent 文件分块读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/permissions": {
+            "put": {
+                "description": "在本机或 Agent 节点上修改普通文件或目录的八进制权限（0000–0777 三或四位）和属主/组（用户名或数字 ID）；空字段表示不修改，至少提供一项。目录可设 recursive 将同一组修改应用到各级子目录：不修改其中的文件，也不跟随软链接，校验失败时不做任何修改。应用过程中失败即停止，已应用的修改不会回滚。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "修改文件权限与属主",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "权限与属主参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FilePermissionsInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "应用后的条目元数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.FilePermissionsResult"
+                        }
+                    },
+                    "400": {
+                        "description": "请求、路径、权限、属主或递归参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单、只读路径或文件系统权限拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或目标路径不存在；旧版 Agent 未注册该路由时也返回 404",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "应用过程中发生文件系统错误；已应用项不会回滚",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -7220,6 +7303,40 @@
                 },
                 "read_only": {
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FilePermissionsInput": {
+            "type": "object",
+            "required": [
+                "path"
+            ],
+            "properties": {
+                "group": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "recursive": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.FilePermissionsResult": {
+            "type": "object",
+            "properties": {
+                "applied_dirs": {
+                    "type": "integer"
+                },
+                "entry": {
+                    "$ref": "#/definitions/types.FileEntry"
                 }
             }
         },

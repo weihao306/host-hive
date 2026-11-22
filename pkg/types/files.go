@@ -173,3 +173,23 @@ type FileConflict struct {
 	Error      string `json:"error"`
 	ModifiedNs string `json:"modified_ns"`
 }
+
+// FilePermissionsInput 是修改普通文件或目录权限与属主的请求。Mode、Owner、
+// Group 均为可选，空字符串表示该项不修改，至少提供一项。Mode 为 0000–0777
+// 的三或四位八进制数；Owner 和 Group 接受用户名或数字 ID。Recursive 仅对目录
+// 有效：同一组修改应用到各级子目录，不修改其中的文件，也不跟随软链接。
+type FilePermissionsInput struct {
+	Path      string `json:"path" binding:"required"`
+	Mode      string `json:"mode,omitempty"`
+	Owner     string `json:"owner,omitempty"`
+	Group     string `json:"group,omitempty"`
+	Recursive bool   `json:"recursive,omitempty"`
+}
+
+// FilePermissionsResult 是权限与属主修改完成后的条目元数据。Entry.Path 是
+// 可见路径；递归应用时 AppliedDirs 等于目标目录加各级子目录的数量，非递归
+// 响应省略该字段。
+type FilePermissionsResult struct {
+	Entry       FileEntry `json:"entry"`
+	AppliedDirs int       `json:"applied_dirs,omitempty"`
+}

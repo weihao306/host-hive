@@ -59,6 +59,12 @@ func parseFileMutationMode(kind, raw string) (os.FileMode, error) {
 			return 0o644, nil
 		}
 	}
+	return parseOctalFileMode(raw)
+}
+
+// parseOctalFileMode validates a 0000–0777 octal mode where an empty value is
+// rejected; callers that default missing modes handle that before calling.
+func parseOctalFileMode(raw string) (os.FileMode, error) {
 	if len(raw) < 3 || len(raw) > 4 {
 		return 0, errors.New("权限必须为 0000–0777 的三或四位八进制数")
 	}

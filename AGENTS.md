@@ -31,13 +31,14 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 文件访问范围按节点保存在 `file_settings`（`internal/storage/files.go`，白名单 JSON 序列化）。最多 32 条，路径必须是绝对路径且互不重复，启用时白名单不能为空，默认根目录必须位于白名单内。未配置时默认启用，根目录及白名单均为 `/`。访问校验绝对路径、白名单最长前缀和符号链接解析结果。路径越界或功能停用返回 `403`，非绝对路径或列表目标不是目录返回 `400`，路径不存在返回 `404`。设置接口 `GET|PUT /api/nodes/:id/files/settings` 适用于本机和 Agent，写入要求同源 `Origin`。挂载点与容量由 `system.MountInfo` 解析 `/proc/self/mountinfo` 并调用 `Statfs` 得到。文件列表和属性处理器在 `internal/server/files/files.go`，前端页面在 `frontend/src/pages/NodeFiles.svelte`。
 
 - 本机和 Agent 节点文件永久删除（设计稿 docs/mockups/files/node-files.svg 和 node-files-delete.svg）：页面支持单项删除和批量复选，单次最多 64 项；先调用 `POST /api/nodes/:id/files/delete/preflight` 预检，校验全部路径的可写白名单、只读状态和存在性后返回条目、系统/引用敏感原因及受影响的网站和证书，再调用 `DELETE /api/nodes/:id/files` 按请求顺序逐项执行。目录递归删除，软链接只删除自身；拒绝根目录、重复路径、互为父子目录的选择，以及包含更具体只读白名单子路径的目录。可见路径或解析后的实际路径命中 `/etc`、`/usr`、`/var`、`/boot`，或命中网站、证书引用路径时，请求 `confirm` 必须精确为 `DELETE`，敏感确认由控制中心复核并补充 Agent 节点的数据库引用。失败即停止，响应以 `deleted`、`failed_path`、`remaining` 和 `error` 表达部分失败；已删除项目不回滚，没有事务恢复，也不生成文件操作记录，页面不承诺删除中取消。Agent 通过 `/api/agent/files` WSS 文件通道同步执行，不创建 `files.*` 任务。处理器在 `internal/server/file_delete.go`，弹窗为 `frontend/src/lib/components/files/FileDeleteModal.svelte`。
+- 文件权限与属主修改（本机与 Agent，设计稿 docs/mockups/files/node-files-permissions.svg）：文件列表行操作「权限与属主…」对普通文件和目录开放，Agent 离线或只读路径时禁用；弹窗预填所有者、所属组与八进制权限（留空 = 不修改），权限输入旁实时显示 rwx 形式，目录可勾选「递归应用到子目录」（默认仅修改所选目录；勾选后也修改各级子目录，不修改其中的文件，不跟随软链接）。API 为 `PUT /api/nodes/:id/files/permissions`，请求 `{path, mode?, owner?, group?, recursive?}`：`mode` 为 0000–0777 三/四位八进制，`owner`/`group` 为用户名或数字 ID、空 = 不变；成功 `200` 返回 `{entry, applied_dirs?}`（`applied_dirs` 仅递归时返回，= 目标目录 + 子目录数）。应用阶段先对整棵子目录树完成校验再执行，失败即停止且不回滚（响应含 `failed_path` 与已应用目录数）；参数/软链接/根路径/文件勾选递归/全空返回 400，只读白名单或越界（含递归子树预检）返回 403，路径或节点不存在返回 404，Agent 通道未连接返回 503、操作超时返回 504。本机节点由控制中心直接执行，Agent 节点经 WSS 文件通道同步转发（复用白名单与符号链接校验），不产生 `files.*` 任务、不写文件操作记录。处理器在 `internal/server/files/file_permissions.go`，弹窗为 `frontend/src/lib/components/files/FilePermissionsModal.svelte`。
 
 尚未实现：
 
 - SSH 管理和通用命令执行、操作审计。
 - 历史指标查询和完整监控功能。
 - Nginx 编译安装、Docker 安装及非 RedHat 系发行版的包管理器安装。
-- 数据库、计划任务和安全管理功能。文件模块的后续规划包括 Agent 文本查看和编辑（内容接口仍返回 `501`）、节点级精简设置页、复制路径和目录终端跳转。复制、跨目录移动、已有文件权限修改、压缩解压、递归搜索和远程下载交给终端。网格、媒体预览、独立收藏和文件专属操作记录退出规划。详见 `docs/mockups/files/README.md`。
+- 数据库、计划任务和安全管理功能。文件模块的后续规划包括 Agent 文本查看和编辑（内容接口仍返回 `501`）、节点级精简设置页、复制路径和目录终端跳转。复制、跨目录移动、压缩解压、递归搜索和远程下载交给终端。网格、媒体预览、独立收藏和文件专属操作记录退出规划。详见 `docs/mockups/files/README.md`。
 - 多用户和细粒度权限控制。
 
 不要把前端页面中的占位导航或静态文案当作已完成的后端能力。Nginx 安装 API 会在本机执行系统命令，仅允许回环连接；反向代理仍需自行配置访问控制，不能将其暴露给不可信网络。新增功能时应同时检查 API、持久化、页面状态和错误处理是否完整。
@@ -52,7 +53,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - SSL（ssl/）：✅ 已实现。acme.sh 签发（HTTP/DNS 验证）、续期、吊销、部署到网站、acme.sh 节点管理与 ACME 账户设置、证书文件查看下载。
 - 任务（tasks/）：✅ 已实现。任务日志列表与详情查看（Agent 固定任务执行记录）。
 - 终端（terminal/）：✅ 已实现。Web 终端任务。
-- 文件（files/）：🟡 部分实现。已实现本机及 Agent 目录浏览、基础属性、新建、行内重命名、上传、永久删除、普通文件下载与目录打包下载。属性、目录浏览、新建、重命名、删除和上传由 `internal/server/files/file_channel.go` 同步转发，目标端 `AgentFileHandler` 复用本机处理器，每次使用最新白名单。Agent 在 `cmd/command/cmd_agent_files.go` 主动连接，断线清理未完成上传，重连需重新上传。上传会话空闲 30 分钟失效，服务异常退出可能遗留 `.host-hive-upload-*` 临时文件。
+- 文件（files/）：🟡 部分实现。已实现本机及 Agent 目录浏览、基础属性、新建、行内重命名、上传、永久删除、权限与属主修改、普通文件下载与目录打包下载。属性、目录浏览、新建、重命名、删除和上传由 `internal/server/files/file_channel.go` 同步转发，目标端 `AgentFileHandler` 复用本机处理器，每次使用最新白名单。Agent 在 `cmd/command/cmd_agent_files.go` 主动连接，断线清理未完成上传，重连需重新上传。上传会话空闲 30 分钟失效，服务异常退出可能遗留 `.host-hive-upload-*` 临时文件。
   - 本机支持白名单内普通 UTF-8 文本编辑，包括原子写回、mtime 冲突检测、差异行标色、撤销重做、语法高亮、语言/UTF-8 BOM/换行符选择及全屏。超过 5 MiB 只读预览前 512 KiB，二进制无法预览。另存为通过 `POST /api/nodes/:id/files/content` 创建 `0600` 文件，不覆盖已有目标。
   - 新建支持文件夹、空文件、软链接、多级目录、权限和可选属主。重命名后返回仍引用旧路径的网站和证书记录。上传支持文件和文件夹选择、拖放、暂停、继续、重试、取消、同名策略、修改时间、权限及属主。单文件上限 2 GiB，按 4 MiB 分块，最多 50 个活动上传。文件通过同目录临时文件原子发布，并短期保留回执以支持幂等重试。
   - 普通文件下载先以 `check=1` 检查可读性，Agent 只读 1 字节。准备中可关闭，失败可重试，发起后可再次下载。浏览器管理传输进度与保存结果。Agent 的普通文件和目录压缩包按 1 MiB 分块流式转发。

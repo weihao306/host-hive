@@ -7,6 +7,7 @@ func (s *Handler) Register(r gin.IRoutes) {
 	r.GET("/nodes/:id/files", s.ListFiles)
 	r.POST("/nodes/:id/files", s.CreateFile)
 	r.PUT("/nodes/:id/files", s.RenameFile)
+	r.PUT("/nodes/:id/files/permissions", s.UpdateFilePermissions)
 	r.DELETE("/nodes/:id/files", s.DeleteFiles)
 	r.POST("/nodes/:id/files/delete/preflight", s.PreviewFileDelete)
 	r.GET("/nodes/:id/files/settings", s.GetFileSettings)
