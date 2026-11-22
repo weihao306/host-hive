@@ -196,7 +196,11 @@
 {:else if route.name === "tasks"}
   <TaskLogs nodeId={route.nodeId} />
 {:else if route.name === "files"}
-  <NodeFiles nodeId={route.nodeId} />
+  <!-- 节点切换时按 nodeId 重新挂载文件页：丢弃旧节点的目录、历史、在途请求和弹窗状态，
+       新实例只读取目标 URL 的 ?path=。 -->
+  {#key route.nodeId}
+    <NodeFiles nodeId={route.nodeId} />
+  {/key}
 {:else if route.name === "terminal"}
   <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->
   {#await loadTerminalPage()}

@@ -93,7 +93,7 @@
 
   <text x="324" y="306" class="sans" font-size="11.5" font-weight="700" fill="#228365">同步 · 文件通道</text>
 
-  <text x="324" y="324" class="sans" font-size="10" fill="#4C8878">浏览 · 新建/软链接 · 重命名 · 上传 · 批量删除 · 文件下载</text>
+  <text x="324" y="324" class="sans" font-size="10" fill="#4C8878">浏览 · 属性 · 新建/软链接 · 重命名 · 上传 · 删除 · 下载</text>
 
   <rect x="674" y="296" width="84" height="19" rx="9.5" fill="#E7F7F0"/><circle cx="685" cy="305.5" r="3" fill="#27B98F"/><text x="692" y="309.5" class="sans" font-size="9.5" font-weight="600" fill="#228365">往返 120 ms</text>
 
@@ -101,9 +101,9 @@
 
   <text x="798" y="306" class="sans" font-size="11.5" font-weight="700" fill="#47879A">暂未支持</text>
 
-  <text x="798" y="324" class="sans" font-size="10" fill="#5B8496">目录打包 · 文本查看/编辑 · 属性</text>
+  <text x="798" y="324" class="sans" font-size="10" fill="#5B8496">文本查看/编辑 · 复制路径 · 目录终端</text>
 
-  <rect x="1040" y="296" width="94" height="19" rx="9.5" fill="#EAF4F8"/><circle cx="1051" cy="305.5" r="3" fill="#4D98AF"/><text x="1058" y="309.5" class="sans" font-size="9.5" font-weight="600" fill="#47879A">暂不可用</text>
+  <rect x="1040" y="296" width="94" height="19" rx="9.5" fill="#EAF4F8"/><circle cx="1051" cy="305.5" r="3" fill="#4D98AF"/><text x="1058" y="309.5" class="sans" font-size="9.5" font-weight="600" fill="#47879A">部分不可用</text>
 
   <text x="1164" y="306" class="sans" font-size="10" fill="#71817C">Agent 主动建立独立 WSS 文件通道；</text>
 
@@ -160,6 +160,6 @@
   <text x="1382" y="1038" class="sans muted tiny" text-anchor="end">目录按需读取，不提供离线快照；连接断开时显示错误并提供重试。</text>
 
   </g>
-  <text x="284" y="1088" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · Agent 节点</text><text x="1406" y="1088" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">普通文件交给浏览器下载；目录打包待实现，见 node-files-download.svg。</text>
+  <text x="284" y="1088" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件 · Agent 节点</text><text x="1406" y="1088" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">普通文件和目录压缩包均由浏览器下载。</text>
 
 </svg>

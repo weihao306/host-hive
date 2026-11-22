@@ -33,7 +33,7 @@ func defaultFileSettings(nodeID string) types.FileSettings {
 //
 // @Summary 读取文件设置
 // @Description 返回节点文件页的启用状态、默认根目录和白名单路径。从未保存过时返回
-// @Description 默认值：启用、根目录 /、白名单仅包含 /。Agent 节点暂不支持（501）。
+// @Description 默认值：启用、根目录 /、白名单仅包含 /。本机与 Agent 节点均支持。
 // @Tags 文件
 // @Produce json
 // @Param id path string true "节点 ID"

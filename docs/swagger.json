@@ -71,7 +71,7 @@
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。\n分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
+                "description": "Agent 主动建立 WebSocket，顺序处理目录浏览、路径属性查询、新建、重命名、删除预检、永久删除、分块上传和单文件分块下载请求；每次请求携带最新文件白名单，文件内容不落库。\n分块下载每块最多 1 MiB，控制中心与 Agent 对每块重新校验凭据、白名单和文件身份，文件不整体载入控制中心内存。断线清理未完成上传，重连不恢复旧会话。默认要求 WSS；开发环境可显式允许 WS。",
                 "tags": [
                     "Agent"
                 ],
@@ -2443,7 +2443,7 @@
         },
         "/api/nodes/{id}/files/settings": {
             "get": {
-                "description": "返回节点文件页的启用状态、默认根目录和白名单路径。从未保存过时返回\n默认值：启用、根目录 /、白名单仅包含 /。Agent 节点暂不支持（501）。",
+                "description": "返回节点文件页的启用状态、默认根目录和白名单路径。从未保存过时返回\n默认值：启用、根目录 /、白名单仅包含 /。本机与 Agent 节点均支持。",
                 "produces": [
                     "application/json"
                 ],
@@ -2547,7 +2547,7 @@
         },
         "/api/nodes/{id}/files/stat": {
             "get": {
-                "description": "返回单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计\n文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true。\npath 必须是绝对路径且位于白名单内。",
+                "description": "返回本机或 Agent 节点单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计\n文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true，\n语义与本机节点一致。path 必须是绝对路径且位于白名单内，解析符号链接后仍须位于白名单内。\nAgent 通过文件通道读取；未连接返回 503，操作超时返回 504。\n尚未升级的文件通道 Agent 没有该路由，属性查询会返回 404。",
                 "produces": [
                     "application/json"
                 ],
@@ -2602,8 +2602,14 @@
                             "$ref": "#/definitions/server.apiError"
                         }
                     },
-                    "501": {
-                        "description": "Agent 节点暂不支持文件功能",
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 文件操作超时",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }

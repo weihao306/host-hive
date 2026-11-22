@@ -47,6 +47,8 @@
   let statEntry = $state<FileStat | null>(null);
   let statLoading = $state(false);
   let statError = $state("");
+  // 属性请求序号：关闭弹窗或组件卸载时递增，使过期响应不再作用于弹窗。
+  let statSeq = 0;
   let editingPath = $state("");
   let downloadPath = $state("");
   let archivePath = $state("");
@@ -69,6 +71,7 @@
   // 浏览历史保存在内存中；地址栏同步当前路径，刷新页面后可恢复到同一目录。
   let history = $state<string[]>([]);
   let historyCursor = $state(-1);
+  // 目录请求序号：新请求开始或组件卸载时递增，使过期响应不再作用于页面。
   let requestSeq = 0;
 
   const nodeName = $derived(node ? node.name || "未命名节点" : "正在读取节点…");
@@ -384,21 +387,28 @@
   }
 
   async function showStat(entry: FileEntry) {
+    const seq = ++statSeq;
     statEntry = null;
     statError = "";
     statLoading = true;
     try {
-      statEntry = await getFileStat(pathNodeID, entry.path);
+      const stat = await getFileStat(pathNodeID, entry.path);
+      // 过期响应（弹窗已关闭或组件已卸载）直接丢弃，不重开弹窗。
+      if (seq !== statSeq) return;
+      statEntry = stat;
     } catch (error) {
+      if (seq !== statSeq) return;
       statError = errorText(error);
     } finally {
-      statLoading = false;
+      if (seq === statSeq) statLoading = false;
     }
   }
 
   function closeStat() {
+    statSeq += 1;
     statEntry = null;
     statError = "";
+    statLoading = false;
   }
 
   function formatModified(value: string): string {
@@ -442,6 +452,9 @@
   }
 
   onMount(() => {
+    // 节点切换会整体卸载并重新挂载本组件：卸载时标记 disposed 并递增请求序号，
+    // 使旧的初始化与在途请求不再写入状态、触发目录加载或改写地址栏。
+    let disposed = false;
     void (async () => {
       const initialPath =
         new URLSearchParams(window.location.search).get("path") || "";
@@ -449,12 +462,16 @@
         getNode(pathNodeID),
         getFileSettings(pathNodeID),
       ]);
+      if (disposed) return;
       if (nodeResult.status === "fulfilled") node = nodeResult.value;
       if (settingsResult.status === "fulfilled")
         settings = settingsResult.value;
       await loadPath(initialPath);
     })();
     return () => {
+      disposed = true;
+      requestSeq += 1;
+      statSeq += 1;
       if (highlightTimer) clearTimeout(highlightTimer);
     };
   });
@@ -674,7 +691,7 @@
     </label>
     <span class="toolbar-note"
       >{isAgent
-        ? "支持目录浏览、新建、重命名、上传、删除与普通文件下载 · 编辑及属性暂不可用"
+        ? "支持目录浏览、属性、新建、重命名、上传、删除与普通文件下载 · 编辑暂不可用"
         : "支持新建、重命名、上传、永久删除、普通文件下载、目录打包下载与文本编辑"}</span
     >
   </section>
@@ -1032,8 +1049,12 @@
                     <button
                       type="button"
                       class="row-button"
-                      disabled={isAgent}
-                      title={isAgent ? "Agent 节点属性暂不可用" : "查看属性"}
+                      disabled={isAgent && !online}
+                      title={isAgent
+                        ? online
+                          ? "通过文件通道读取属性"
+                          : "Agent 节点离线，属性暂不可用"
+                        : "查看属性"}
                       onclick={() => void showStat(entry)}>属性</button
                     >
                     <button

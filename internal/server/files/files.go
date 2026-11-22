@@ -111,9 +111,11 @@ func isNotDirectory(err error) bool {
 // GetFileStat 返回节点上单个路径的属性；目录会递归统计大小。
 //
 // @Summary 读取路径属性
-// @Description 返回单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计
-// @Description 文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true。
-// @Description path 必须是绝对路径且位于白名单内。
+// @Description 返回本机或 Agent 节点单个文件或目录的权限、所有者、修改时间和大小。目录会递归统计
+// @Description 文件数、子目录数与合计大小；统计达到 20 万条目时 truncated 为 true，
+// @Description 语义与本机节点一致。path 必须是绝对路径且位于白名单内，解析符号链接后仍须位于白名单内。
+// @Description Agent 通过文件通道读取；未连接返回 503，操作超时返回 504。
+// @Description 尚未升级的文件通道 Agent 没有该路由，属性查询会返回 404。
 // @Tags 文件
 // @Produce json
 // @Param id path string true "节点 ID"
@@ -123,7 +125,8 @@ func isNotDirectory(err error) bool {
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 403 {object} apiError "文件功能已停用或路径不在白名单内"
 // @Failure 404 {object} apiError "节点或路径不存在"
-// @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
+// @Failure 503 {object} apiError "Agent 文件通道未连接"
+// @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files/stat [get]
 func (s *Handler) GetFileStat(c *gin.Context) {
 	node, ok := s.fileNode(c, c.Param("id"))
