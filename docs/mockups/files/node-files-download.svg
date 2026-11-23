@@ -48,7 +48,7 @@
     <text x="308" y="484" class="tiny muted">文件名</text><text x="1206" y="484" class="tiny muted">操作</text>
     <g class="line"><path d="M308 496h1074M308 540h1074M308 584h1074M308 628h1074M308 672h1074M308 716h1074M308 760h1074M308 804h1074M308 848h1074M308 892h1074M308 936h1074"/></g>
     <text x="348" y="525">.cache</text><text x="348" y="569">app.example.com</text><text x="348" y="613">shop.example.com</text><text x="348" y="657">backup</text><text x="348" y="701">nginx.conf</text><text x="348" y="745">index.html</text><text x="348" y="789">logo.png</text><text x="348" y="833">app.log</text><text x="348" y="877">deploy.sh</text><text x="348" y="921">data.tar.gz</text>
-    <rect x="1266" y="597" width="72" height="26" rx="7" fill="#EAF7F1" stroke="#27B98F"/><text x="1302" y="614" class="tiny green" text-anchor="middle">打包下载</text>
+    <rect x="1266" y="597" width="72" height="26" rx="7" fill="#EAF7F1" stroke="#27B98F"/><text x="1302" y="614" class="tiny green" text-anchor="middle">下载</text>
     <rect x="1266" y="685" width="72" height="26" rx="7" class="button"/><text x="1302" y="702" class="tiny secondary" text-anchor="middle">下载</text>
   </g>
   <rect id="modal-backdrop" width="1440" height="1040" fill="#0A1211" opacity=".62"/>

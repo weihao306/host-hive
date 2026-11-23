@@ -501,8 +501,8 @@
       <h1>文件</h1>
       <p class="subtitle">
         {isAgent ? "Agent 节点" : "本机节点"} · {node?.hostname || "—"} · {isAgent
-          ? "通过 Agent 文件通道浏览、新建、重命名、上传、删除文件并修改权限与属主"
-          : "控制中心直接读写主机文件系统，支持修改权限与属主"}
+          ? "通过 Agent 文件通道浏览、新建、重命名、上传、删除文件并修改权限"
+          : "控制中心直接读写主机文件系统，支持修改权限"}
       </p>
     </div>
     <div class="heading-actions">
@@ -700,8 +700,8 @@
     </label>
     <span class="toolbar-note"
       >{isAgent
-        ? "支持目录浏览、属性、新建、重命名、上传、删除、权限与属主与普通文件下载 · 编辑暂不可用"
-        : "支持新建、重命名、上传、永久删除、权限与属主、普通文件下载、目录打包下载与文本编辑"}</span
+        ? "支持目录浏览、属性、新建、重命名、上传、删除、权限与下载 · 编辑暂不可用"
+        : "支持新建、重命名、上传、永久删除、权限、下载与文本编辑"}</span
     >
   </section>
 
@@ -1013,11 +1013,11 @@
                       class="row-button"
                       disabled={isAgent && !online}
                       title={isAgent && !online
-                        ? "Agent 节点离线，暂不可打包下载"
+                        ? "Agent 节点离线，暂不可下载"
                         : "打包压缩后下载到本地"}
                       onclick={() => {
                         archivePath = entry.path;
-                      }}>打包下载</button
+                      }}>下载</button
                     >
                   {:else if isDownloadable(entry)}
                     <button
@@ -1065,11 +1065,11 @@
                         title={list?.read_only || entry.read_only
                           ? "该路径为只读"
                           : isAgent && !online
-                            ? "Agent 节点离线，权限与属主暂不可用"
+                            ? "Agent 节点离线，权限暂不可用"
                             : "修改所有者、所属组与权限"}
                         onclick={() => {
                           permissionsEntry = entry;
-                        }}>权限与属主…</button
+                        }}>权限…</button
                       >
                     {/if}
                     <button

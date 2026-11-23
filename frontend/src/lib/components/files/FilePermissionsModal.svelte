@@ -43,7 +43,7 @@
   function message(cause: unknown): string {
     return cause instanceof Error
       ? cause.message
-      : "权限与属主修改失败，请重试";
+      : "权限修改失败，请重试";
   }
 
   async function submit() {
@@ -101,13 +101,13 @@
 >
   <header>
     <div>
-      <h2 id="permissions-title">权限与属主</h2>
+      <h2 id="permissions-title">权限</h2>
       <span title={entry.path}>{entry.path}</span>
     </div>
     <button
       type="button"
       class="close"
-      aria-label="关闭权限与属主"
+      aria-label="关闭权限"
       disabled={saving}
       onclick={onclose}>×</button
     >

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="586" viewBox="0 0 1160 586" role="img" aria-labelledby="title desc">
-  <title id="title">Host Hive · 权限与属主弹窗</title>
+  <title id="title">Host Hive · 权限弹窗</title>
   <desc id="desc">本机和 Agent 节点共用的弹窗设计，左侧为普通文件示例，右侧为目录示例。目录默认不递归；勾选后也修改各级子目录，不修改其中的文件。</desc>
   <style>
     text {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
@@ -34,14 +34,14 @@
   </defs>
 
   <rect width="1160" height="586" rx="16" fill="#F5F8F6"/>
-  <text x="40" y="45" class="heading">权限与属主</text>
-  <text x="40" y="70" class="sub">文件列表 → 行操作「权限与属主…」→ 原位弹窗 · 本机与 Agent 共用 · 已实现</text>
+  <text x="40" y="45" class="heading">权限</text>
+  <text x="40" y="70" class="sub">文件列表 → 行操作「权限…」→ 原位弹窗 · 本机与 Agent 共用 · 已实现</text>
   <text x="40" y="106" class="label">普通文件</text>
   <text x="620" y="106" class="label">目录</text>
 
   <g transform="translate(40 120)">
     <rect width="500" height="358" rx="14" class="card"/>
-    <text x="24" y="40" class="heading">权限与属主</text>
+    <text x="24" y="40" class="heading">权限</text>
     <text x="24" y="68" class="sub">/www/wwwroot/shop.example.com/index.html</text>
     <path d="M24 88h452" class="rule"/>
     <use href="#fields"/>
@@ -52,7 +52,7 @@
 
   <g transform="translate(620 120)">
     <rect width="500" height="426" rx="14" class="card"/>
-    <text x="24" y="40" class="heading">权限与属主</text>
+    <text x="24" y="40" class="heading">权限</text>
     <text x="24" y="68" class="sub">/www/wwwroot/shop.example.com</text>
     <path d="M24 88h452" class="rule"/>
     <use href="#fields"/>
