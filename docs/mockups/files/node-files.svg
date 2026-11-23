@@ -145,7 +145,7 @@
 
   <!-- Scoped row actions; general archive management remains in the terminal. -->
 
-  <rect x="1176" y="662" width="206" height="234" rx="10" fill="#fff" stroke="#DCE5E1"/><text x="1192" y="688" class="sans" font-size="12" fill="#526662" >重命名…</text><text x="1192" y="718" class="sans" font-size="12" fill="#526662" >权限…</text><text x="1192" y="748" class="sans" font-size="12" fill="#526662" >创建软链接…</text><text x="1192" y="778" class="sans" font-size="12" fill="#526662" >属性</text><text x="1192" y="808" class="sans" font-size="12" fill="#526662" >复制路径</text><text x="1192" y="838" class="sans" font-size="12" fill="#526662" >在此目录打开终端</text><line x1="1188" y1="853" x2="1370" y2="853" stroke="#ECF1EF"/><text x="1192" y="878" class="sans" font-size="12" fill="#B45F58" >删除</text>
+  <rect x="1176" y="662" width="206" height="294" rx="10" fill="#fff" stroke="#DCE5E1"/><text x="1192" y="688" class="sans" font-size="12" fill="#526662" >重命名…</text><text x="1192" y="718" class="sans" font-size="12" fill="#526662" >权限…</text><text x="1192" y="748" class="sans" font-size="12" fill="#526662" >复制到…</text><text x="1192" y="778" class="sans" font-size="12" fill="#526662" >移动到…</text><text x="1192" y="808" class="sans" font-size="12" fill="#526662" >创建软链接…</text><text x="1192" y="838" class="sans" font-size="12" fill="#526662" >属性</text><text x="1192" y="868" class="sans" font-size="12" fill="#526662" >复制路径</text><text x="1192" y="898" class="sans" font-size="12" fill="#526662" >在此目录打开终端</text><line x1="1188" y1="913" x2="1370" y2="913" stroke="#ECF1EF"/><text x="1192" y="938" class="sans" font-size="12" fill="#B45F58" >删除</text>
 
   <line x1="308" y1="1036" x2="1382" y2="1036" class="line" stroke-width="1"/>
 
@@ -158,7 +158,7 @@
   <rect x="1252" y="1104" width="126" height="32" rx="8" fill="#173E37"/>
   <text x="1315" y="1125" class="sans" font-size="11" fill="#F4FFFC" text-anchor="middle">下载</text>
 
-  <text x="284" y="1500" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件</text><text x="1406" y="1500" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">待实现：目录打包下载、复制路径、终端跳转与设置；下载流程见 node-files-download.svg。</text>
+  <text x="284" y="1500" class="sans" font-size="10" fill="#9BAAA6">Host Hive · 节点控制台 · 文件</text><text x="1406" y="1500" class="sans" font-size="10" text-anchor="end" fill="#9BAAA6">待实现：复制/移动（见 node-files-copy-move.svg）、复制路径、终端跳转与设置；下载流程见 node-files-download.svg。</text>
 
 
   <!-- Basic properties are part of the list page, not a separate preview application. -->

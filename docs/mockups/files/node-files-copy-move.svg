@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1220" viewBox="0 0 1160 1220" role="img" aria-labelledby="title desc">
+  <title id="title">Host Hive · 复制 / 移动弹窗</title>
+  <desc id="desc">本机和 Agent 节点共用的复制与移动弹窗设计。上方两张卡片为目标目录选择与同名处理；下方为移动预检、敏感目标确认和执行状态与结果约束。待实现。</desc>
+  <style>
+    text {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
+    .heading {font-size:19px;font-weight:700}
+    .label {font-weight:600}
+    .sub {fill:#526662;font-size:12px}
+    .note {fill:#82928F;font-size:11.5px}
+    .mono {font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+    .card {fill:#fff;stroke:#DCE5E1}
+    .field {fill:#FAFCFA;stroke:#D2DED8}
+    .rule {stroke:#ECF1EF}
+    .secondary {fill:#fff;stroke:#D2DED8}
+    .primary {fill:#173E37}
+    .primary-text {fill:#F4FFFC;font-weight:600}
+    .okbox {fill:#F1F8F5;stroke:#DCEEE6}
+    .warnbox {fill:#FDF6EC;stroke:#E8D5B5}
+    .folder {fill:#F0B93F;stroke:#D89C22;stroke-width:1}
+  </style>
+  <defs>
+    <g id="picker">
+      <text x="24" y="114" class="label">目标目录</text>
+      <rect x="24" y="126" width="376" height="36" rx="8" class="field"/>
+      <text x="40" y="148" class="sub">根目录 › www › wwwroot</text>
+      <rect x="404" y="126" width="72" height="36" rx="8" class="secondary"/>
+      <text x="440" y="148" text-anchor="middle" class="sub">返回上级</text>
+      <rect x="24" y="174" width="452" height="144" rx="10" class="card"/>
+      <text x="40" y="196" class="note">当前目录的子目录（仅目录，点击进入）</text>
+      <path class="folder" d="M40 208c0-1.5 1-2.5 2.5-2.5h4.5l2 2.5h6c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5h-13c-1.4 0-2.5-1.1-2.5-2.5z"/>
+      <text x="68" y="220">app.example.com</text>
+      <text x="456" y="220" class="sub">›</text>
+      <path d="M40 232h420" class="rule"/>
+      <path class="folder" d="M40 244c0-1.5 1-2.5 2.5-2.5h4.5l2 2.5h6c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5h-13c-1.4 0-2.5-1.1-2.5-2.5z"/>
+      <text x="68" y="256">backup</text>
+      <text x="456" y="256" class="sub">›</text>
+      <path d="M40 268h420" class="rule"/>
+      <path class="folder" d="M40 280c0-1.5 1-2.5 2.5-2.5h4.5l2 2.5h6c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5h-13c-1.4 0-2.5-1.1-2.5-2.5z"/>
+      <text x="68" y="292">logs</text>
+      <text x="456" y="292" class="sub">›</text>
+      <text x="24" y="346" class="label">或输入绝对路径</text>
+      <rect x="24" y="356" width="452" height="36" rx="8" class="field"/>
+      <text x="40" y="378" class="sub mono">/srv/app</text>
+    </g>
+    <g id="conflict">
+      <text x="24" y="420" class="label">同名处理</text>
+      <rect x="24" y="432" width="452" height="98" rx="8" class="field"/>
+      <circle cx="38" cy="454" r="5" fill="#173E37"/>
+      <text x="54" y="458">保留两者（默认，自动重命名新条目）</text>
+      <circle cx="38" cy="482" r="5" fill="none" stroke="#C6D2CE" stroke-width="1.2"/>
+      <text x="54" y="486">跳过（保留目标现有内容，结果计为跳过）</text>
+      <circle cx="38" cy="510" r="5" fill="none" stroke="#C6D2CE" stroke-width="1.2"/>
+      <text x="54" y="514">覆盖（仅普通文件；同名目录不合并）</text>
+    </g>
+    <g id="footer">
+      <path d="M24 664h452" class="rule"/>
+      <rect x="262" y="680" width="84" height="36" rx="8" class="secondary"/>
+      <rect x="356" y="680" width="120" height="36" rx="8" class="primary"/>
+    </g>
+  </defs>
+
+  <rect width="1160" height="1220" rx="16" fill="#F5F8F6"/>
+  <text x="40" y="45" class="heading">复制 / 移动</text>
+  <text x="40" y="70" class="sub">文件列表 → 行操作「⋯ → 复制到… / 移动到…」，或勾选多项后从工具栏批量发起（单次最多 64 项）· 本机与 Agent 共用弹窗 · 待实现</text>
+
+  <g transform="translate(40 100)">
+    <rect width="500" height="740" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">复制到…</text>
+    <text x="24" y="68" class="sub">来源：/www/wwwroot/shop.example.com（目录 · 12 项）</text>
+    <path d="M24 84h452" class="rule"/>
+    <use href="#picker"/>
+    <use href="#conflict"/>
+    <text x="24" y="570" class="note">递归复制目录全部内容（含隐藏文件与空目录）；软链接只复制链接自身，不展开目标。</text>
+    <text x="24" y="592" class="note">来源只需可读；目标目录须位于可写白名单。复制保留权限与属主（写入身份允许时）。</text>
+    <text x="24" y="614" class="note">单次最多 64 项；目录递归受 20 万条目上限约束，达到上限终止并报告已处理项。</text>
+    <use href="#footer"/>
+    <text x="304" y="702" text-anchor="middle">取消</text>
+    <text x="416" y="702" text-anchor="middle" class="primary-text">开始复制</text>
+  </g>
+
+  <g transform="translate(620 100)">
+    <rect width="500" height="740" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">移动到…</text>
+    <text x="24" y="68" class="sub">来源：/www/wwwroot/shop.example.com（目录 · 12 项）</text>
+    <path d="M24 84h452" class="rule"/>
+    <use href="#picker"/>
+    <use href="#conflict"/>
+    <text x="24" y="570" class="note">同一文件系统内为原子重命名；跨挂载点自动改为「复制后删除」，提交前在弹窗内提示。</text>
+    <text x="24" y="592" class="note">目标不能是来源自身或其子目录；来源须位于可写白名单（移动需删除原条目）。</text>
+    <text x="24" y="614" class="note">移动改变路径：预检列出仍引用旧路径的网站与证书记录，引用不自动更新（见下方卡片）。</text>
+    <use href="#footer"/>
+    <text x="304" y="702" text-anchor="middle">取消</text>
+    <text x="416" y="702" text-anchor="middle" class="primary-text">开始移动</text>
+  </g>
+
+  <g transform="translate(40 880)">
+    <rect width="500" height="300" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">移动预检 · 引用与敏感确认</text>
+    <text x="24" y="66" class="sub">移动提交前预检：返回仍引用旧路径的网站与证书记录；目标命中系统目录时需二次确认。</text>
+    <path d="M24 84h452" class="rule"/>
+    <text x="24" y="112" class="label">受影响引用（示例）</text>
+    <text x="24" y="138" class="sub">· 网站 shop.example.com：根目录 /www/wwwroot/shop.example.com</text>
+    <text x="24" y="162" class="sub">· SSL 证书 app.example.com：部署路径 /www/wwwroot/app.example.com</text>
+    <text x="24" y="192" class="note">引用不会自动更新；移动完成后需自行调整网站或证书配置。</text>
+    <rect x="24" y="214" width="452" height="64" rx="8" class="warnbox"/>
+    <text x="40" y="238" class="label">敏感目标确认</text>
+    <text x="40" y="260" class="sub">目标或解析后路径命中 /etc、/usr、/var、/boot 时，需输入大写 COPY 或 MOVE。</text>
+  </g>
+
+  <g transform="translate(620 880)">
+    <rect width="500" height="300" rx="14" class="card"/>
+    <text x="24" y="40" class="heading">执行状态与结果</text>
+    <text x="24" y="66" class="sub">执行中显示真实计数，不虚构百分比；与删除一致，执行中不提供取消。</text>
+    <path d="M24 84h452" class="rule"/>
+    <rect x="24" y="100" width="452" height="56" rx="8" class="okbox"/>
+    <text x="40" y="122">正在移动 2 项 → /srv/app · 已处理 128 / 231 项</text>
+    <text x="40" y="142" class="note">大量条目时为不定进度，只显示已处理项数与已复制字节。</text>
+    <text x="24" y="190" class="sub">完成：已移动 2 项 · 跳过 1 项（同名）</text>
+    <text x="24" y="214" class="sub">部分失败：/www/wwwroot/shop.example.com/logs —— 权限不足</text>
+    <text x="24" y="238" class="note">失败即停止；已处理项不回滚，剩余项未执行（failed_path 与 error）。</text>
+    <text x="24" y="268" class="note">Agent 经 WSS 文件通道同步执行，不产生 files.* 任务；断线或超时显示「连接中断，操作结果未确认」。</text>
+  </g>
+</svg>
