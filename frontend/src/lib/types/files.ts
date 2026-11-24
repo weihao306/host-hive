@@ -123,6 +123,52 @@ export interface FileDeleteResult {
   affected_certificates: FileReference[];
 }
 
+export type FileTransferAction = "copy" | "move";
+export type FileTransferConflict = "keep_both" | "skip" | "overwrite";
+export interface FileTransferInput {
+  action: FileTransferAction;
+  paths: string[];
+  destination: string;
+  conflict: FileTransferConflict;
+  confirm?: string;
+  cross_mount_confirmed?: boolean;
+}
+export interface FileTransferItem extends FileEntry {
+  sensitive: boolean;
+  sensitive_reasons: string[];
+  cross_mount: boolean;
+  target_exists: boolean;
+  entry_count: number;
+  total_size: number;
+}
+export interface FileTransferPreview {
+  items: FileTransferItem[];
+  affected_websites: FileReference[];
+  affected_certificates: FileReference[];
+  requires_confirmation: boolean;
+  cross_mount: boolean;
+}
+export interface FileTransfer {
+  id: string;
+  node_id: string;
+  action: FileTransferAction;
+  destination: string;
+  conflict: FileTransferConflict;
+  status: "running" | "done" | "failed";
+  total: number;
+  completed: string[];
+  skipped: string[];
+  failed_path?: string;
+  remaining: string[];
+  error?: string;
+  warning?: string;
+  entries_done: number;
+  entries_total: number;
+  bytes: number;
+  affected_websites: FileReference[];
+  affected_certificates: FileReference[];
+}
+
 export interface FileStat extends FileEntry {
   file_count: number;
   dir_count: number;

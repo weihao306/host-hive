@@ -14,10 +14,25 @@ import type {
   FileRenameInput,
   FileSettings,
   FileStat,
+  FileTransfer,
+  FileTransferInput,
+  FileTransferPreview,
 } from "../types/files";
 
 function base(nodeId: string): string {
   return `/api/nodes/${encodeURIComponent(nodeId)}/files`;
+}
+
+export function previewFileTransfer(nodeId: string, input: FileTransferInput): Promise<FileTransferPreview> {
+  return apiFetch<FileTransferPreview>(`${base(nodeId)}/transfers/preflight`, { method: "POST", body: input });
+}
+
+export function startFileTransfer(nodeId: string, input: FileTransferInput): Promise<FileTransfer> {
+  return apiFetch<FileTransfer>(`${base(nodeId)}/transfers`, { method: "POST", body: input });
+}
+
+export function getFileTransfer(nodeId: string, id: string, signal?: AbortSignal): Promise<FileTransfer> {
+  return apiFetch<FileTransfer>(`${base(nodeId)}/transfers/${encodeURIComponent(id)}`, { signal });
 }
 
 // 列出目录内容；path 留空时由服务端使用节点设置的默认根目录。

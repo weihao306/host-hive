@@ -2707,6 +2707,202 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/files/transfers": {
+            "post": {
+                "description": "在本机或 Agent 节点按请求顺序执行最多 64 项复制/移动，失败即停止且不回滚。复制保留隐藏项、空目录和符号链接自身；覆盖仅支持普通文件。跨挂载点移动采用复制后删除，Agent 轮询结果不明时不得自动重试。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "开始文件复制或移动",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "复制/移动参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileTransferInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "已开始的转移作业",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileTransfer"
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效或敏感路径未确认",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单或只读路径拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或来源不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/transfers/preflight": {
+            "post": {
+                "description": "校验最多 64 个来源和目标目录，扫描目录最多 20 万项并返回同名目标、递归大小、跨挂载点与敏感目录提示。移动返回网站和证书旧路径引用；不修改文件。要求同源 Origin。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "预检文件复制或移动",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "复制/移动预检参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FileTransferInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "预检结果",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileTransferPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "参数或路径无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin、白名单或只读路径拒绝",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或来源不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/files/transfers/{transferID}": {
+            "get": {
+                "description": "返回后台复制/移动作业的真实已处理项、字节数与部分失败结果；完成后保留 10 分钟。Agent 操作结果不明时不可自动重试。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "文件"
+                ],
+                "summary": "读取文件复制或移动状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "转移作业 ID",
+                        "name": "transferID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "转移状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.FileTransfer"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或作业不存在或已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 文件通道未连接",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 操作超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/files/uploads": {
             "post": {
                 "description": "本机及 Agent 节点，单文件最大 2 GiB，每个执行端最多 50 个活动会话；4 MiB 分块，空闲 30 分钟过期。name 为相对文件路径，文件夹上传会创建其中的子目录；path 必须已存在。要求同源 Origin 和可写白名单。policy 为 keep_both、overwrite 或 skip；mode 可选三/四位八进制权限，owner_www 要求目标节点存在 www 用户和组。Agent 通过 WSS 文件通道执行，断线清理未完成会话，未连接返回 503，超时返回 504。",
@@ -7472,6 +7668,205 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "types.FileTransfer": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "affected_certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "affected_websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "bytes": {
+                    "type": "integer"
+                },
+                "completed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "conflict": {
+                    "type": "string"
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "entries_done": {
+                    "type": "integer"
+                },
+                "entries_total": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "failed_path": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "remaining": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileTransferInput": {
+            "type": "object",
+            "required": [
+                "action",
+                "destination",
+                "paths"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "confirm": {
+                    "type": "string"
+                },
+                "conflict": {
+                    "type": "string"
+                },
+                "cross_mount_confirmed": {
+                    "type": "boolean"
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.FileTransferItem": {
+            "type": "object",
+            "properties": {
+                "cross_mount": {
+                    "type": "boolean"
+                },
+                "directory": {
+                    "type": "boolean"
+                },
+                "entry_count": {
+                    "type": "integer"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "link_target_type": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "modified_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "sensitive": {
+                    "type": "boolean"
+                },
+                "sensitive_reasons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "symlink": {
+                    "type": "string"
+                },
+                "target_exists": {
+                    "type": "boolean"
+                },
+                "total_size": {
+                    "type": "integer"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FileTransferPreview": {
+            "type": "object",
+            "properties": {
+                "affected_certificates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "affected_websites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileReference"
+                    }
+                },
+                "cross_mount": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FileTransferItem"
+                    }
+                },
+                "requires_confirmation": {
+                    "type": "boolean"
                 }
             }
         },

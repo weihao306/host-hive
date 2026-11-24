@@ -26,6 +26,7 @@
   import FileDownloadModal from "../lib/components/files/FileDownloadModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
   import FilePermissionsModal from "../lib/components/files/FilePermissionsModal.svelte";
+  import FileTransferModal from "../lib/components/files/FileTransferModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
@@ -57,6 +58,7 @@
   let uploadOpen = $state(false);
   let createOpen = $state(false);
   let permissionsEntry = $state<FileEntry | null>(null);
+  let transferRequest = $state<{ paths: string[]; action: "copy" | "move" } | null>(null);
   let selectedPaths = $state<string[]>([]);
   let selectionError = $state("");
   let deletePaths = $state<string[]>([]);
@@ -258,6 +260,10 @@
     deleteNotice = "";
     selectionError = "";
     deletePaths = [...paths];
+  }
+
+  function requestTransfer(paths: string[], action: "copy" | "move") {
+    transferRequest = { paths: [...paths], action };
   }
 
   async function handleDeleteChanged(result?: FileDeleteResult) {
@@ -750,8 +756,10 @@
   {#if selectedEntries.length}
     <section class="selection-bar" aria-live="polite">
       <span>已选择 <b>{selectedEntries.length}</b> 项</span>
-      <small>永久删除，不可恢复；目录将递归删除</small>
-      <div>
+        <small>目录将递归处理；单次最多 64 项</small>
+        <div>
+          <button type="button" disabled={list?.read_only || selectedEntries.some((entry) => entry.read_only)} onclick={() => requestTransfer(selectedEntries.map((entry) => entry.path), "copy")}>复制到…</button>
+          <button type="button" disabled={list?.read_only || selectedEntries.some((entry) => entry.read_only) || (isAgent && !online)} onclick={() => requestTransfer(selectedEntries.map((entry) => entry.path), "move")}>移动到…</button>
         <button
           type="button"
           class="selection-delete"
@@ -1044,6 +1052,10 @@
                     {/if}
                   {/if}
                   {#if renamingPath !== entry.path}
+                    {#if entry.type === "file" || entry.type === "dir"}
+                      <button type="button" class="row-button" disabled={isAgent && !online} title="复制到其他目录" onclick={() => requestTransfer([entry.path], "copy")}>复制到…</button>
+                      <button type="button" class="row-button" disabled={entry.read_only || (isAgent && !online)} title="移动到其他目录" onclick={() => requestTransfer([entry.path], "move")}>移动到…</button>
+                    {/if}
                     <button
                       type="button"
                       class="row-button"
@@ -1255,6 +1267,20 @@
     entry={permissionsEntry}
     onclose={() => (permissionsEntry = null)}
     onsaved={(result) => void handlePermissionsSaved(result)}
+  />
+{/if}
+
+{#if transferRequest}
+  <FileTransferModal
+    nodeId={pathNodeID}
+    paths={transferRequest.paths}
+    action={transferRequest.action}
+    initialDestination={currentPath}
+    onclose={() => (transferRequest = null)}
+    onchanged={() => {
+      selectedPaths = [];
+      void loadPath(currentPath, false);
+    }}
   />
 {/if}
 

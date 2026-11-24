@@ -193,3 +193,67 @@ type FilePermissionsResult struct {
 	Entry       FileEntry `json:"entry"`
 	AppliedDirs int       `json:"applied_dirs,omitempty"`
 }
+
+// FileTransferInput 是复制/移动预检或执行请求。Action 为 copy 或 move，
+// Paths 最多 64 条（与删除相同的批次约束），Destination 是必须存在的目标目录，
+// Conflict 为 keep_both（默认）、skip 或 overwrite，overwrite 仅支持普通文件。
+// 目标或移动来源命中 /etc、/usr、/var、/boot 时 Confirm 必须精确等于 COPY 或
+// MOVE；跨挂载点移动在用户确认弹窗提示后携带 CrossMount。
+type FileTransferInput struct {
+	Action      string   `json:"action" binding:"required"`
+	Paths       []string `json:"paths" binding:"required"`
+	Destination string   `json:"destination" binding:"required"`
+	Conflict    string   `json:"conflict,omitempty"`
+	Confirm     string   `json:"confirm,omitempty"`
+	CrossMount  bool     `json:"cross_mount_confirmed,omitempty"`
+}
+
+// FileTransferItem 是转移预检中的一个来源条目。EntryCount 是按 20 万条目上限
+// 扫描后的处理项数（文件与链接为 1，目录含自身、隐藏文件与空目录）；
+// TotalSize 是普通文件大小合计。CrossMount 表示来源与目标位于不同挂载点。
+type FileTransferItem struct {
+	FileEntry
+	Sensitive        bool     `json:"sensitive"`
+	SensitiveReasons []string `json:"sensitive_reasons"`
+	CrossMount       bool     `json:"cross_mount"`
+	TargetExists     bool     `json:"target_exists"`
+	EntryCount       int64    `json:"entry_count"`
+	TotalSize        int64    `json:"total_size"`
+}
+
+// FileTransferPreview 是转移执行前预检结果。移动仍引用旧路径的网站与证书记录
+// 只用于提示，执行不会自动修改任何配置。RequiresConfirmation 为 true 时执行
+// 请求必须携带对应的 COPY 或 MOVE 确认。
+type FileTransferPreview struct {
+	Items                []FileTransferItem `json:"items"`
+	AffectedWebsites     []FileReference    `json:"affected_websites"`
+	AffectedCertificates []FileReference    `json:"affected_certificates"`
+	RequiresConfirmation bool               `json:"requires_confirmation"`
+	CrossMount           bool               `json:"cross_mount"`
+}
+
+// FileTransfer 是节点侧有界内存中的转移作业。状态为 running、done 或 failed；
+// 批次按请求顺序逐项执行，失败即停止，已处理项不回滚。EntriesDone、
+// EntriesTotal 与 Bytes 是真实处理计数，不虚构百分比。Warning 用于报告
+// 跨挂载点移动中「已复制成功但源未完整删除」的部分失败。作业完成后保留
+// 10 分钟供轮询，过期自动清理，不提供取消。
+type FileTransfer struct {
+	ID                   string          `json:"id"`
+	NodeID               string          `json:"node_id"`
+	Action               string          `json:"action"`
+	Destination          string          `json:"destination"`
+	Conflict             string          `json:"conflict"`
+	Status               string          `json:"status"`
+	Total                int             `json:"total"`
+	Completed            []string        `json:"completed"`
+	Skipped              []string        `json:"skipped"`
+	FailedPath           string          `json:"failed_path,omitempty"`
+	Remaining            []string        `json:"remaining"`
+	Error                string          `json:"error,omitempty"`
+	Warning              string          `json:"warning,omitempty"`
+	EntriesDone          int64           `json:"entries_done"`
+	EntriesTotal         int64           `json:"entries_total"`
+	Bytes                int64           `json:"bytes"`
+	AffectedWebsites     []FileReference `json:"affected_websites"`
+	AffectedCertificates []FileReference `json:"affected_certificates"`
+}

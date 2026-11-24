@@ -148,7 +148,8 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 	}
 	downloadRoute := route == "/api/nodes/:id/files/download"
 	archiveRoute := strings.HasPrefix(route, "/api/nodes/:id/files/archives")
-	if route != "/api/nodes/:id/files" && route != "/api/nodes/:id/files/stat" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !strings.HasSuffix(route, "/permissions") && !downloadRoute && !archiveRoute {
+	transferRoute := strings.HasPrefix(route, "/api/nodes/:id/files/transfers")
+	if route != "/api/nodes/:id/files" && route != "/api/nodes/:id/files/stat" && !strings.HasSuffix(route, "/directories") && !strings.Contains(route, "/uploads") && !strings.HasSuffix(route, "/delete/preflight") && !strings.HasSuffix(route, "/permissions") && !downloadRoute && !archiveRoute && !transferRoute {
 		return
 	}
 	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete
@@ -167,7 +168,7 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 	if c.Request.Method == http.MethodPut {
 		limit = uploadChunkSize
 	}
-	if deleteRoute || strings.HasSuffix(route, "/delete/preflight") {
+	if deleteRoute || strings.HasSuffix(route, "/delete/preflight") || transferRoute {
 		limit = 64 << 10
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
@@ -187,6 +188,19 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		if json.Unmarshal(data, &deleteInput) == nil && deleteRoute && s.remoteFileDeleteNeedsConfirmation(c.Request.Context(), node.ID, deleteInput) && deleteInput.Confirm != fileDeleteConfirmation {
 			c.AbortWithStatusJSON(400, gin.H{"error": "包含敏感路径，请输入 DELETE 完成二次确认"})
 			return
+		}
+	}
+	if transferRoute && route == "/api/nodes/:id/files/transfers" && c.Request.Method == http.MethodPost {
+		var transfer types.FileTransferInput
+		if json.Unmarshal(data, &transfer) == nil && remoteFileTransferNeedsConfirmation(transfer) {
+			required := fileTransferConfirmMove
+			if strings.EqualFold(strings.TrimSpace(transfer.Action), "copy") {
+				required = fileTransferConfirmCopy
+			}
+			if transfer.Confirm != required {
+				c.AbortWithStatusJSON(400, gin.H{"error": "包含敏感路径，请输入对应的大写 COPY 或 MOVE 完成二次确认"})
+				return
+			}
 		}
 	}
 	peer.operation.Lock()
@@ -262,6 +276,9 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		}
 		if response.Status == http.StatusOK && (strings.HasSuffix(route, "/delete/preflight") || deleteRoute) {
 			s.enrichRemoteFileDeleteResponse(c.Request.Context(), node.ID, strings.HasSuffix(route, "/delete/preflight"), data, &response)
+		}
+		if transferRoute && response.Status >= 200 && response.Status < 300 {
+			s.enrichRemoteFileTransferResponse(c.Request.Context(), node.ID, route, data, &response)
 		}
 		c.Data(response.Status, "application/json; charset=utf-8", response.Data)
 		c.Abort()

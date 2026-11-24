@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1220" viewBox="0 0 1160 1220" role="img" aria-labelledby="title desc">
   <title id="title">Host Hive · 复制 / 移动弹窗</title>
-  <desc id="desc">本机和 Agent 节点共用的复制与移动弹窗设计。上方两张卡片为目标目录选择与同名处理；下方为移动预检、敏感目标确认和执行状态与结果约束。待实现。</desc>
+  <desc id="desc">本机和 Agent 节点共用的复制与移动弹窗。上方展示目标目录选择与同名处理，下方展示移动预检、敏感确认和作业状态。</desc>
   <style>
     text {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
     .heading {font-size:19px;font-weight:700}
@@ -61,7 +61,7 @@
 
   <rect width="1160" height="1220" rx="16" fill="#F5F8F6"/>
   <text x="40" y="45" class="heading">复制 / 移动</text>
-  <text x="40" y="70" class="sub">文件列表 → 行操作「⋯ → 复制到… / 移动到…」，或勾选多项后从工具栏批量发起（单次最多 64 项）· 本机与 Agent 共用弹窗 · 待实现</text>
+  <text x="40" y="70" class="sub">文件列表 → 行操作「⋯ → 复制到… / 移动到…」，或从批量工具栏发起（最多 64 项）· 本机与 Agent 共用弹窗</text>
 
   <g transform="translate(40 100)">
     <rect width="500" height="740" rx="14" class="card"/>
@@ -71,8 +71,8 @@
     <use href="#picker"/>
     <use href="#conflict"/>
     <text x="24" y="570" class="note">递归复制目录全部内容（含隐藏文件与空目录）；软链接只复制链接自身，不展开目标。</text>
-    <text x="24" y="592" class="note">来源只需可读；目标目录须位于可写白名单。复制保留权限与属主（写入身份允许时）。</text>
-    <text x="24" y="614" class="note">单次最多 64 项；目录递归受 20 万条目上限约束，达到上限终止并报告已处理项。</text>
+    <text x="24" y="592" class="note">来源须可读，目标目录须位于可写白名单。复制保留普通权限位。</text>
+    <text x="24" y="614" class="note">单次最多 64 个来源，预检时拒绝总计超过 20 万条目的批次。</text>
     <use href="#footer"/>
     <text x="304" y="702" text-anchor="middle">取消</text>
     <text x="416" y="702" text-anchor="middle" class="primary-text">开始复制</text>
@@ -118,6 +118,6 @@
     <text x="24" y="190" class="sub">完成：已移动 2 项 · 跳过 1 项（同名）</text>
     <text x="24" y="214" class="sub">部分失败：/www/wwwroot/shop.example.com/logs —— 权限不足</text>
     <text x="24" y="238" class="note">失败即停止；已处理项不回滚，剩余项未执行（failed_path 与 error）。</text>
-    <text x="24" y="268" class="note">Agent 经 WSS 文件通道同步执行，不产生 files.* 任务；断线或超时显示「连接中断，操作结果未确认」。</text>
+    <text x="24" y="268" class="note">作业在节点后台执行。Agent 的启动和状态查询走 WSS 文件通道，断线或超时提示结果待核对。</text>
   </g>
 </svg>

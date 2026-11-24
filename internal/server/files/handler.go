@@ -38,6 +38,12 @@ type Handler struct {
 	archiveSweepStop chan struct{}
 	archiveWG        sync.WaitGroup
 	archiveClosed    bool
+
+	transferMu        sync.Mutex
+	transfers         map[string]*fileTransferJob
+	transferSweepStop chan struct{}
+	transferWG        sync.WaitGroup
+	transferClosed    bool
 }
 
 func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
@@ -88,6 +94,18 @@ func (s *Handler) Close() {
 		}
 	}
 	s.archiveWG.Wait()
+	s.transferMu.Lock()
+	s.transferClosed = true
+	for _, job := range s.transfers {
+		job.cancel()
+	}
+	if s.transferSweepStop != nil {
+		close(s.transferSweepStop)
+		s.transferSweepStop = nil
+	}
+	s.transfers = nil
+	s.transferMu.Unlock()
+	s.transferWG.Wait()
 	for _, record := range records {
 		record.mu.Lock()
 		dir := record.dir
