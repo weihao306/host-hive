@@ -19,6 +19,9 @@ import (
 // 调用方无需关心 SQL 方言或迁移细节。
 type Store struct {
 	db *gorm.DB
+	// databasePath 为文件系统数据库路径（memory/file: DSN时留 leer）；monitoring status uses
+	// it to report the history file size, see DatabaseFileSize.
+	databasePath string
 	// secretKey 用于加密 DNS API 凭据等敏感字段：文件数据库时持久化在
 	// <数据库路径>.secret（0600），内存数据库时只在进程内随机生成。
 	secretKey []byte
@@ -67,7 +70,7 @@ func Open(path string) (*Store, error) {
 	}
 	sqlDB.SetConnMaxLifetime(time.Hour)
 
-	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}); err != nil {
+	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}, &MetricHistory{}, &MetricAggregate{}, &MonitorSetting{}); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
@@ -83,7 +86,24 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 
-	return &Store{db: db, secretKey: secretKey}, nil
+	recordPath := ""
+	if !isInMemory(path) && !strings.HasPrefix(path, "file:") {
+		recordPath = path
+	}
+	return &Store{db: db, databasePath: recordPath, secretKey: secretKey}, nil
+}
+
+// DatabaseFileSize returns the on-disk size in bytes of this Store's SQLite file,
+// or 0 for :memory: and file: DSNs (内存模式时未统计). Missing file也返回 0: caller must treat it as not counted, never as an error.
+func (s *Store) DatabaseFileSize() uint64 {
+	if s.databasePath == "" {
+		return 0
+	}
+	info, err := os.Stat(s.databasePath)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0
+	}
+	return uint64(info.Size())
 }
 
 // loadOrCreateSecretKey 读取（首次运行时创建）敏感字段的加密主密钥。

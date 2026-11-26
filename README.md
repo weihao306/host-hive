@@ -22,6 +22,8 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 文件复制与移动（本机与 Agent）：文件和目录行操作及多选工具栏可打开同一弹窗，支持目标目录绝对路径、保留两者（自动生成名称）、跳过和覆盖（仅普通文件）策略。执行前预检来源、目标、递归条目数、目标冲突、跨挂载点和移动后仍引用旧路径的网站/证书；敏感系统目录要求输入 `COPY` 或 `MOVE`。目录递归包含隐藏项与空目录，符号链接仅复制链接本身；每批最多 64 个来源、递归总计最多 20 万条目。移动同一文件系统内使用原子重命名，跨挂载点复制成功后再删除来源。作业在目标节点以内存登记，前端轮询真实条目和字节数；失败即停止且不回滚，Agent 断线/超时显示结果未知并要求刷新核对，不能自动重试。Agent 通过 `/api/agent/files` WSS 文件通道短请求启动与查询，不产生 `files.*` 任务。
 - 文件下载（本机与 Agent）：文件行「下载」（普通文件或指向普通文件的软链接）打开「下载到本地」弹窗，先调用下载接口的 `check=1` 准备检查（Agent 只读 1 字节，复核凭据、白名单与文件身份）确认文件此刻是可读普通文件，通过后由浏览器以附件形式原生下载原文件，不重新压缩。准备中可关闭（取消检查）；失败在弹窗中显示具体原因并可重试；已发起后显示「请在浏览器下载列表查看进度」，保留「再次下载」（重新检查后再次发起）和「关闭」。准备检查与实际下载非原子，传输进度、保存位置与传输错误由浏览器管理，页面不虚报本地保存成功。Agent 节点经 WSS 文件通道按 1 MiB 分块流式转发，完整文件不落入控制中心内存；通道未连接返回 `503`，分块读取超时返回 `504`。
   - 目录打包下载（本机与 Agent）：目录行「下载」打开同一弹窗，可选择 TGZ（tar + gzip，默认）或 ZIP 格式，并选择是否「保留压缩后的文件」。确认后控制中心创建后台打包任务并立即返回 `packing` 状态，页面按状态接口轮询已处理文件数、目录数和已读取字节数（总量未知，不显示百分比），就绪后自动交给浏览器原生下载。压缩包在隔离的临时目录生成（不写回源目录），包内保留与目录同名的顶层目录、空目录和隐藏文件，根目录打包时顶层名使用节点名；符号链接按目标内容打包并沿用链接名，白名单外目标、循环链接、特殊文件和读取失败会终止打包并在弹窗显示具体路径。不保留时由下载接口在完整发送后立即删除压缩包，再次请求返回 `404`；保留时压缩包放 10 分钟供「再次下载」，控制中心每分钟清理过期内容。打包期间关闭弹窗会先确认取消，取消或失败都会清理临时文件；压缩包位于系统临时目录的 `host-hive-archives-*` 下，服务异常退出可能遗留，需管理员手动清理；Agent 节点的打包与临时文件位于 Agent 主机，通过 WSS 文件通道按 1 MiB 分块转发，取消、删除与就绪后清理同样经通道完成。
+- 历史指标监控（本机与 Agent）：节点控制台「监控」页按节点保存趋势数据，采集开关按节点。每 30 秒采样写入最新快照后同样追加该节点的历史明细行；CPU 使用率百分比由相邻两样本的 `/proc/stat` 累计计数器差分计算，无法计算时（首样本、缺少字段、重启后计数器倒退）留值 NULL，趋势中 break, never fake 0。Detail rows kept 24 hours, older rows auto-folded into hourly aggregate buckets kept 7 days; both retention values returned by API, page doesn't hardcode them. Page contains 「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）, four trend charts CPU usage/system load/memory used/root disk used (threshold lines, peak marking, node-offline segments drawn as hatched grey gaps), 「指标快照与变化」comparison table against range mean (incl. proxy target reachability counts and certificate remaining days), 「趋势数据 CSV」 download and 「立即清理」. Per-node switch 「开关监控」: pause时 keeps existing trend, 开启时 immediately samples once. Agent node history stays on that host in a separate SQLite file, path set by `--metrics-database` or config field `metrics_database`, default `/var/lib/host-hive/agent-metrics.db`, creates parent directory when needed; unusable path only logs a warning and pauses collection, other functions unaffected; control centre reads it back through pull channel (waits 20 seconds, timeout returns `504`). 「网站访问数」 shows 「即将支持」, access-log request counting not implemented.
+- Agent 监控开关以控制中心保存的状态为准：Agent 启动后先同步开关，离线修改会在重新连接后同步；尚未同步时暂停历史采集。Agent 历史中的网站连通性和证书剩余天数目前无法在节点侧计算，显示为未知，不将缺失数据当作零。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - 文件模块规划：Web 聚焦目录浏览、小文本查看/编辑、上传下载及简单维护，已实现功能保持不变。下载指通过浏览器保存到用户本地设备：普通文件直接下载（本机与 Agent，弹窗自动准备检查、失败重试、再次下载），目录提供 TGZ（tar + gzip）或 ZIP 两种打包下载格式，默认 TGZ，可选是否保留压缩包。同节点复制与跨目录移动已由页面弹窗支持；剪切/粘贴、跨节点复制、通用压缩解压、远程 URL 下载和递归搜索交给终端；不再规划网格、媒体预览、独立收藏或文件专属操作记录。后续补齐 Agent 文本查看和编辑，以及复制路径、目录终端跳转和精简设置页。
 - API 文档：内置 Swagger UI（`/swagger/index.html`），按标签列出全部管理与 Agent 接口的参数、请求体和响应结构，可在页面上直接试调；文档需要管理员会话，规范由源码注解生成并随仓库提交。
@@ -136,9 +138,12 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/ssl/:certID` | 证书详情：域名/SAN、有效期、验证方式、部署关系；续期、重新签发、吊销、删除、部署/取消部署和取消运行中任务 |
 | `/nodes/:id/terminal` | 本机及 Agent 节点终端；从允许的系统用户中选择，并展示可搜索、筛选和分页的会话记录 |
 | `/nodes/:id/files` | 本机和 Agent 节点目录浏览、属性查看、新建、行内重命名、分块上传、永久删除、权限属主修改、复制与移动：排序与名称过滤、历史导航、绝对路径跳转、文件夹/文件/软链接创建、同父目录重命名、权限弹窗（八进制权限与属主，目录可递归应用到子目录）、复制/移动弹窗（单项或批量、同名策略、移动引用预检和敏感路径确认）、上传弹窗新建子目录、批量选择；本机和 Agent 均支持普通文件下载（弹窗自动准备检查、失败重试与再次下载）和目录打包下载（TGZ/ZIP、可选保留压缩包），本机另支持白名单范围内文本文件编辑；目录符号链接可像普通目录一样进入；当前路径同步到地址栏 `?path=` |
+| `/nodes/:id/monitoring` | 节点历史指标趋势：「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）、按节点「开关监控」开关、time range buttons 1h/6h/24h/7d (≤24 h raw samples, 7 d hourly aggregate), trend charts CPU usage/system load/memory/root disk (threshold lines, peak marking, node-offline grey gaps), 「指标快照与变化」comparison table, 「趋势数据 CSV」 download and 「立即清理」; Agent node history read from its own host through pull channel, 「网站访问数」 shows 「即将支持」 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 | `/swagger/index.html` | Swagger API 文档（需管理员会话；浏览器新标签页打开） |
+
+监控页的根分区趋势和历史对比以采样时的已用字节数为准，不会因扩容而重算；空间告警按最新节点快照中的占用率判断。Agent 的监控请求独立于心跳与任务执行处理，首次注册会保留配置文件中的 `metrics_database`。
 
 页面资源（Svelte 构建产物）嵌入 Go 程序，无需单独部署前端静态文件；静态构建资源位于 `/assets/*`，页面路径统一返回同一个应用入口，由浏览器端按路径渲染。`/assets/*` 的文件名包含内容哈希，服务端按不可变资源返回一年缓存；页面入口返回 `Cache-Control: no-cache`，重新部署后浏览器会重新获取入口并引用新的资源名。终端页依赖 `@xterm`，构建为独立懒加载分包：进入终端页或悬停/聚焦终端入口时才下载；分包下载期间保留节点控制台外壳并显示加载提示，下载失败时显示错误与刷新入口。
 
@@ -218,6 +223,8 @@ make rpm SAVE_IMAGE=1
 | `PUT` | `/api/agent/ssl/certificates` | Agent 上报本地证书文件的实际状态（`not_after`、指纹、状态），用于校对控制中心的记录；只能写入凭证所属节点自己的证书 |
 | `GET` | `/api/agent/ssl/files` | Agent 获取本节点进行中的证书文件读取请求（管理员在页面查看/下载时登记，只在内存中，超时自动作废，不产生任务记录） |
 | `PUT` | `/api/agent/ssl/files` | Agent 批量回报证书文件内容（单次最多 50 条，单条上限 1 MiB），控制中心转交给等待中的请求后即丢弃 |
+| `GET` | `/api/agent/monitoring` | Agent 使用节点凭证获取本节点进行中监控状态/趋势/清理/开关请求（页面访问时登记，只内存中保留，过期时自动作废，不产生任务记录），单次拉最多 5 条 |
+| `PUT` | `/api/agent/monitoring` | Agent 回报本主机历史查询结果；单次响应最多 4000 样本，超出时带 `truncated:true` 标记、请求体超过上限返回 `400`，只能写凭证所属节点自己的数据；未回报时控制中心等待超时 20 秒后返回 `504` |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取本机允许的交互账号或已连接 Agent 声明的固定用户列表 |
 | `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/files` | 列出目录内容，参数 `path`（绝对路径，省略时使用节点设置的默认根目录）和 `show_hidden`；返回条目（目录在前、名称升序）、目录/文件计数、文件合计大小、被过滤的隐藏项数量和所在挂载点容量。路径非绝对路径或目标不是目录返回 `400`，路径不存在返回 `404`，路径不在白名单内或功能停用返回 `403`；Agent 通过文件通道读取，未连接 `503`、操作超时 `504` |
@@ -243,17 +250,22 @@ make rpm SAVE_IMAGE=1
 | `DELETE` | `/api/nodes/:id/files/uploads/:uploadID` | 取消上传并清理临时文件 `204`，即使白名单设置已撤销写权限仍可取消；会话不存在 `404`，所有写操作要求同源 Origin |
 | `POST` | `/api/nodes/:id/files/directories` | 上传弹窗新建子目录，传入绝对 `path`；父目录必须存在且可写，目录权限 0700。成功 `201`，非法路径 `400`、越界/只读 `403`、父目录不存在 `404`、已存在 `409`；Agent 通道未连接 `503`、操作超时 `504` |
 | `PUT` | `/api/nodes/:id/files/settings` | 保存节点文件设置，请求含 `enabled`、`default_root` 和 `whitelist`；要求同源 `Origin`。白名单路径必须是绝对路径、互不重复且最多 32 条，启用时白名单不能为空，默认根目录必须位于白名单内，非法时返回 `400` |
+| `GET` | `/api/nodes/:id/monitoring/status` | 节点监控状态：`enabled` 采集开关、`sample_interval_seconds`, `retention`（detail hours / aggregate bucket hours / aggregate days）, `coverage`（first and last sample times and row counts）and `storage_bytes`（SQLite file size, not returned when in-memory database） |
+| `PUT` | `/api/nodes/:id/monitoring` | 按节点采集开关，请求 `{"enabled":false}`. Requires same-origin `Origin`; invalid body returns `400`, node not found returns `404`. Enabling on local node immediately samples once; existing history never deleted. Agent node writes the switch and pushes it to Agent for immediate effect |
+| `GET` | `/api/nodes/:id/monitoring/trends` | Historical trend samples. Parameter `range` (1h / 6h / 24h / 7d) and optional `interval` (raw or hour): ≤24 h defaults to raw, 7 d defaults to hourly aggregate; explicit interval still bounded by retention, cannot return already-folded detail rows. Returns `samples` array in ascending time, each item containing cpu usage / load average / memory used / disk used / proxy reachability counters / certificate remaining days; uncomputable values returned as null, never fabricated 0. Invalid range or interval returns `400` |
+| `GET` | `/api/nodes/:id/monitoring/export` | CSV trend download, parameter `format=csv` and `range`, returned as attachment; gap values are empty cells |
+| `POST` | `/api/nodes/:id/monitoring/cleanup` | Runs fold/drop now, returns `{detail_removed, buckets_folded, aggregate_removed}`, node not found returns `404` |
 | `GET` | `/api/nodes/:id/terminal/ws` | 管理员会话建立浏览器终端 WebSocket；终端数据只在内存中转发 |
 | `GET` | `/api/agent/files` | Agent 使用节点凭据主动建立 WSS 文件通道；顺序转发目录浏览、文件夹/文件/软链接创建、同父目录重命名、删除预检/永久删除、权限与属主修改与分块上传，文件内容只在内存中转，断线清理未完成上传 |
 | `GET` | `/api/agent/terminal` | Agent 使用节点凭证主动建立终端 WebSocket；生产环境必须使用 WSS |
 
 首次启动时生成 8 位用户名和 16 位密码（仅 ASCII 字母和数字），只向 stdout 输出一次，请立即保存。凭证存为 bcrypt 哈希。遗失时可运行 `host-hive auth reset --database data/host-hive.db` 重置；`host-hive auth change` 需交互式验证当前凭证后修改。两条命令均支持 `--database`，密码不会作为命令行参数传入。重置和修改会注销已有 Web 会话。Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 终止由上层代理负责，代理需设置可信的 `X-Forwarded-Proto: https`。
 
-指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。处理器型号读取 `/proc/cpuinfo` 的 `model name`；主频按 `cpufreq base_frequency`、型号字符串中的标称频率、`cpufreq cpuinfo_max_freq`、`cpu MHz` 的顺序取首个可用值（单位 MHz）。型号缺失的平台显示占位文案，主频无法确定时只显示型号。Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。终端连接默认只允许 HTTPS/WSS；仅在显式设置 `allow_insecure_agent_connections: true` 或使用 `--allow-insecure-agent-connections` 时允许开发环境 HTTP/WS，并在启动时告警。每节点及每管理员最多 10 个活动终端会话；单次最长 30 分钟、空闲 10 分钟，消息上限 64 KiB；关闭凭证、停用节点、Agent 断开或 Server 重启都会结束会话。终端不记录命令审计，仅记录所有者、节点、用户、时间、结束原因、字节计数和 PTY 尺寸。
+指标中的内存、磁盘容量单位为字节；内存已用量按 `MemTotal - MemAvailable` 估算，磁盘指标针对根分区 `/`。系统负载包含 1、5、15 分钟平均值。处理器型号读取 `/proc/cpuinfo` 的 `model name`；主频按 `cpufreq base_frequency`、型号字符串中的标称频率、`cpufreq cpuinfo_max_freq`、`cpu MHz` 的顺序取首个可用值（单位 MHz）。型号缺失的平台显示占位文案，主频无法确定时只显示型号。累计 processor counters read from `/proc/stat` cpu 汇总 row（total = sum of all fields, idle includes idle and wait fields）; used only for historical trend's CPU usage percentage by adjacent-sample diff, values outside [0, total] or counter regression (e.g. restart) recorded as NULL. Agent nodes report this field too; older version Agent's report without it leaves the gap, not filled with 0.Agent 连续约一个心跳周期（30 秒）未上报时显示“连接异常”，连续三个周期（90 秒）未上报时显示“连接失败”；收到新心跳后恢复为“连接稳定”。终端连接默认只允许 HTTPS/WSS；仅在显式设置 `allow_insecure_agent_connections: true` 或使用 `--allow-insecure-agent-connections` 时允许开发环境 HTTP/WS，并在启动时告警。每节点及每管理员最多 10 个活动终端会话；单次最长 30 分钟、空闲 10 分钟，消息上限 64 KiB；关闭凭证、停用节点、Agent 断开或 Server 重启都会结束会话。终端不记录命令审计，仅记录所有者、节点、用户、时间、结束原因、字节计数和 PTY 尺寸。
 
 ## 数据采集
 
-服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。数据库保留每个节点的元数据和最新一份资源快照，不提供历史指标查询。Agent 注册接口推荐仅通过 HTTPS 暴露；现有 HTTP 注册、心跳和固定任务领取接口保持不变（任务领取新增可选的 `?wait=<秒>` 长轮询参数，旧 Agent 不带该参数时行为不变），HTTP 会输出未加密连接警告，注册 token 和节点凭证可能被窃听。终端使用 Agent 主动建立的独立 WebSocket，不替代这些 HTTP 接口。注册凭据有效期为 60 至 86400 秒，单次凭据只能使用一次，批量凭据可重复注册直至过期或撤销。节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 Agent 节点标记为离线。
+服务启动时会尝试采集本机数据，并在运行期间每 30 秒采样一次并写入 SQLite。采集失败会记录日志，不会以不完整指标覆盖数据。总览页面每 30 秒刷新，并可手动刷新；`/api/node/metrics` 请求会立即触发一次本机采集。Database keeps, besides元数据 and latest snapshot, per-node history detail rows (local node in main database, Agent node writes its own separate file on that host); CPU usage percent stored as NULL when cannot be computed. Detail rows kept 24 hours, older ones auto-folded into 1-hour aggregate buckets kept 7 days; folding and removal run at append stage, can also trigger manually via 「立即清理」. Enabled by default, can pause per-node switch, existing history not deleted when paused.Agent 注册接口推荐仅通过 HTTPS 暴露；现有 HTTP 注册、心跳和固定任务领取接口保持不变（任务领取新增可选的 `?wait=<秒>` 长轮询参数，旧 Agent 不带该参数时行为不变），HTTP 会输出未加密连接警告，注册 token 和节点凭证可能被窃听。终端使用 Agent 主动建立的独立 WebSocket,不替代 these HTTP interfaces.注册凭据有效期为 60 至 86400 秒，单次凭据只能使用一次，批量凭据可重复注册直至过期或撤销。节点凭证以 SHA-256 哈希存储并可撤销。超过 90 秒未上报的 Agent 节点标记为离线。
 
 ## 本机与 Agent 终端安全与限制
 
@@ -271,9 +283,9 @@ Server 和 agent 使用同一个 `host-hive` 二进制，通过子命令选择�
 host-hive agent --server https://host-hive.example.com --token <一次性注册凭据> --name web-01
 ```
 
-Agent 同样支持 JSON5 配置文件：可提供 `server`、`token`、`name`。命令行参数覆盖文件中的值；默认路径仍为 `/etc/host-hive/agent.json`。首次注册成功后，程序会用节点凭据替换该文件内容（不再保存 token），后续启动从该文件读取 server 和凭据。包含注册 token 的初始配置应限制为仅服务用户可读。JSON5 注释等格式同样可用，普通 JSON 也兼容。
+Agent 同样支持 JSON5 配置文件：provide `server`, `token`, `name`, and optional `metrics_database`(the node's own historical metrics database file; default `/var/lib/host-hive/agent-metrics.db`, parent directory auto-created, can also use `--metrics-database`).命令行参数覆盖文件中的值；默认路径仍为 `/etc/host-hive/agent.json`。首次注册成功后，程序会用节点凭据替换该文件内容（不再保存 token），后续启动从该文件读取 server 和凭据。包含注册 token 的初始配置应限制为仅服务用户可读。JSON5 注释等格式同样可用，普通 JSON 也兼容。
 
-安装 `host-hive-agent` RPM 后，编辑 `/etc/host-hive/agent.json` 设置 `server`、`token` 和可选 `name`，然后执行 `systemctl enable --now host-hive-agent`。首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
+安装 `host-hive-agent` RPM 后, edit `/etc/host-hive/agent.json` setting `server`, `token`, optional `name`, and optional `metrics_database`, then execute `systemctl enable --now host-hive-agent`.首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
 
 Agent 首次注册后会把节点凭证保存到 `/etc/host-hive/agent.json`（目录权限 `0700`、文件权限 `0600`），后续启动省略 `--token` 即可；可用 `--config` 指定其他凭证文件位置。Agent 并行运行心跳和任务循环，并维护独立的文件通道：心跳、网站连通性探测和证书文件状态上报每 30 秒一轮，任务领取用长轮询（服务端最多挂起 25 秒后返回空结果，任务入队或证书文件读取请求下发时立即被唤醒，后者以 `wake` 标记返回并触发文件请求拉取），因此任务延迟只取决于执行耗时；网络或采集失败时按指数退避重试，最长 30 秒，收到 SIGINT/SIGTERM 后停止循环并关闭文件通道。`--server` 支持 HTTP 和 HTTPS；使用远程 HTTP 时会输出安全警告，生产环境应使用 HTTPS。可在 systemd 中配置 `ExecStart=/usr/bin/host-hive agent --server https://host-hive.example.com --name web-01` 并设置 `Restart=on-failure`；首次启动时应安全地向服务进程提供 `--token`，避免将其长期写入 world-readable 配置或脚本。
 

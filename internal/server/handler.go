@@ -17,6 +17,7 @@ import (
 	"host-hive/internal/server/agents"
 	"host-hive/internal/server/auth"
 	fileapi "host-hive/internal/server/files"
+	monitoringapi "host-hive/internal/server/monitoring"
 	nginxapi "host-hive/internal/server/nginx"
 	nodesapi "host-hive/internal/server/nodes"
 	sslapi "host-hive/internal/server/ssl"
@@ -41,6 +42,7 @@ type Server struct {
 	website                       *websites.Handler
 	auth                          *auth.Handler
 	ssl                           *sslapi.Handler
+	monitoring                    *monitoringapi.Handler
 	terminal                      *terminalapi.Handler
 	allowInsecureAgentConnections bool
 	agents                        *agents.Handler
@@ -221,6 +223,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/ssl", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/ssl/:certID", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/terminal", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/monitoring", s.auth.RequirePage(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -243,6 +246,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	s.files.Register(r)
 	// SSL 证书管理：acme.sh 环境、证书签发/续期/吊销/删除、部署与 DNS 凭据。
 	s.ssl.Register(r)
+	// 监控历史 API: 状态、开关、趋势、CSV 下载与 manual fold/drop cleanup.
+	s.monitoring.Register(r)
 }
 
 // initFeatures wires shared integrations before routes or sampling can use them.
@@ -273,6 +278,11 @@ func (s *Server) initFeatures() {
 	if s.terminal == nil {
 		s.terminal = terminalapi.New(s.store, s.logger, s.auth, func() bool { return s.allowInsecureAgentConnections })
 	}
+	if s.monitoring == nil {
+		// 启用开关时 immediate sample through the shared local refresh callback; the
+		// same fail-fast behavior as SSL uses after acme tasks.
+		s.monitoring = monitoringapi.New(s.store, s.logger, s.nodes.RefreshLocal, s.agents.WakeNode)
+	}
 }
 
 func (s *Server) closeNode(nodeID, reason string) {
@@ -296,4 +306,6 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.PUT("/api/agent/ssl/certificates", s.ssl.ReportAgentCertificates)
 	r.GET("/api/agent/ssl/files", s.ssl.ListAgentFiles)
 	r.PUT("/api/agent/ssl/files", s.ssl.ReportAgentFiles)
+	r.GET("/api/agent/monitoring", s.monitoring.ListAgentMonitoring)
+	r.PUT("/api/agent/monitoring", s.monitoring.ReportAgentMonitoring)
 }

@@ -32,12 +32,14 @@ type Config struct {
 	Credential string `json:"credential"`
 	Token      string `json:"token,omitempty"`
 	Name       string `json:"name,omitempty"`
+// metrics_database 是可选 node-local monitoring history file override（stage 3）, empty keeps the built-in default.
+MetricsDatabase string `json:"metrics_database,omitempty"`
 }
 
 // Run 首次运行时用注册令牌换取凭据并写入配置文件，之后并行运行上报、任务和文件通道：
 // 心跳与连通性探测按 30 秒周期上报，任务通过长轮询即时领取；
-// 任一请求失败都按指数退避重试，最长 30 秒。
-func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath string, logger *slog.Logger, collect func() (types.Node, error)) error {
+// 任一请求失败都按指数退避重试，最长 30 秒。monitoringHistoryDatabase 可选 override of the node-local metrics database path (empty → config metrics_database → built-in default). It opens after credentials are ready; an unusable path degrades with a warning (history collection paused until restart) instead of failing startup: enrollment, heartbeats, tasks and terminal must survive it.
+func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, monitoringHistoryDatabase string, logger *slog.Logger, collect func() (types.Node, error)) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -80,7 +82,7 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath strin
 		if response.NodeID == "" || response.Credential == "" {
 			return fmt.Errorf("server returned incomplete agent credentials")
 		}
-		config = Config{Server: base, NodeID: response.NodeID, Credential: response.Credential}
+		config = Config{Server: base, NodeID: response.NodeID, Credential: response.Credential, MetricsDatabase: config.MetricsDatabase}
 		if err := writeAgentConfig(configPath, config); err != nil {
 			return fmt.Errorf("save agent credentials: %w", err)
 		}
@@ -88,31 +90,66 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath strin
 	} else if config.Server != base {
 		return fmt.Errorf("configured server %q does not match --server %q", config.Server, base)
 	}
+	// Node-local monitoring history (stage 3): one collected node feeds the heartbeat
+	// and the node's own history store every cycle; MonitorSetting stays in the
+	// control-center database, mirrored over the pull channel. Degrade on an unusable
+	// path: warn once, collection paused until restart — startup survives.
+	database := monitoringHistoryDatabase
+	if database == "" {
+		database = config.MetricsDatabase
+	}
+	effectivePath := defaultAgentMetricsDatabase
+	if database != "" {
+		effectivePath = database
+	}
+	var monitoring *AgentMonitoring
+	opened, metricsPath, openErr := openAgentMetrics(config.NodeID, database)
+	if openErr != nil {
+		logger.Warn("agent monitoring history unavailable; collection paused until restart", "database", effectivePath, "error", openErr)
+	} else {
+		monitoring = opened
+		logger.Info("agent metrics database opened", "path", metricsPath)
+	}
 	go runAgentTerminal(ctx, base, config.Credential, config.NodeID, logger)
 
 	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
-	loops.Add(3)
+	loops.Add(4)
+	monitoringWake := make(chan struct{}, 1)
+	wakeMonitoring := func() {
+		select {
+		case monitoringWake <- struct{}{}:
+		default:
+		}
+	}
+	wakeMonitoring()
+	go func() {
+		defer loops.Done()
+		runAgentMonitoringLoop(ctx, client, base, config.Credential, monitoring, monitoringWake, logger)
+	}()
 	go func() {
 		defer loops.Done()
 		runAgentFiles(ctx, base, config.Credential, logger)
 	}()
 	go func() {
 		defer loops.Done()
-		runAgentReportLoop(ctx, client, base, config.Credential, config.NodeID, name, collect, logger)
+		runAgentReportLoop(ctx, client, base, config.Credential, config.NodeID, name, collect, monitoring, wakeMonitoring, logger)
 	}()
 	go func() {
 		defer loops.Done()
-		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, logger)
+		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, wakeMonitoring, logger)
 	}()
 	loops.Wait()
+	monitoring.Close()
 	return nil
 }
 
 // runAgentReportLoop 每 30 秒采集并上报一次本机状态，成功后重新探测网站代理目标的连通性；
-// 采集或上报失败按指数退避重试，最长 30 秒。
-func runAgentReportLoop(ctx context.Context, client *http.Client, base, credential, nodeID, name string, collect func() (types.Node, error), logger *slog.Logger) {
+// 采集或上报失败按指数退避重试，最长 30 秒。监控历史 append joins the same cycle on the
+// same collected node (one collection, two destinations); the first iteration is
+// the immediate sample at startup; a disabled switch skips the append.
+func runAgentReportLoop(ctx context.Context, client *http.Client, base, credential, nodeID, name string, collect func() (types.Node, error), monitoring *AgentMonitoring, wakeMonitoring func(), logger *slog.Logger) {
 	backoff := time.Second
 	for {
 		node, err := collect()
@@ -120,6 +157,14 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 			node.ID = nodeID
 			if strings.TrimSpace(name) != "" {
 				node.Name = strings.TrimSpace(name)
+			}
+			// Local history first: it works while the center is unreachable; a failing
+			// append only logs and never changes heartbeat retry pacing.
+			sampledAt := time.Now().UTC()
+			if monitoring != nil {
+				if mErr := monitoring.record(ctx, node, sampledAt); mErr != nil {
+					logger.Warn("agent metric history append failed", "error", mErr)
+				}
 			}
 			err = postAgentJSON(ctx, client, base+"/api/agent/heartbeat", credential, node, nil)
 			if err == nil {
@@ -130,6 +175,7 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 				if certErr := reportAgentSSLCertificates(ctx, client, base, credential); certErr != nil {
 					logger.Warn("ssl certificate report failed", "error", certErr)
 				}
+				wakeMonitoring()
 			}
 		}
 		if err == nil {
@@ -154,7 +200,7 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 // 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
 // 非任务唤醒（证书文件读取请求）也会让领取立即返回空结果（wake 标记），
 // 每轮返回后先拉取并回报文件读取请求，再决定是否需要回退轮询间隔。
-func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), logger *slog.Logger) {
+func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring func(), logger *slog.Logger) {
 	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
 	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
 	backoff := time.Second
@@ -172,6 +218,7 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 			continue
 		}
 		backoff = time.Second
+		wakeMonitoring()
 		// 控制中心的证书文件查看/下载请求随任务长轮询的唤醒一起送达：
 		// 每轮领取返回后（含被唤醒但无任务时）拉取并回报一次，页面不必等待心跳周期。
 		if fileErr := drainAgentSSLFiles(ctx, client, base, credential); fileErr != nil {

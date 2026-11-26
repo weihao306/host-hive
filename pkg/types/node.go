@@ -38,7 +38,10 @@ const NginxInstallMethodPackageManager = "package_manager"
 // 表示当前进程可见的逻辑 CPU 数量；CPUModel 为 /proc/cpuinfo 报告的处理器
 // 型号字符串，未提供该字段的平台为空字符串；CPUMHz 为解析出的处理器频率
 // （MHz，无法确定时为 0）；LoadAverage 为 1、5、15 分钟平均负载；
-// UptimeSeconds 为系统运行时间（秒）。
+// UptimeSeconds 为系统运行时间（秒）。CPUTicksTotal 与 CPUTicksIdle 是 /
+// proc/stat 的 cpu 汇总行累计计数（单位百毫秒，idle 含 idle、非休眠 idle、
+// wait 与低优先 wait 字段），用于两次采样差分计算 CPU 使用率；0 表示
+// 平台未提供该数据或节点上报版本无此字段。
 type Metrics struct {
 	CPUCount      int       `json:"cpu_count"`
 	CPUModel      string    `json:"cpu_model"`
@@ -49,4 +52,7 @@ type Metrics struct {
 	MemoryUsed    uint64    `json:"memory_used_bytes"`
 	DiskTotal     uint64    `json:"disk_total_bytes"`
 	DiskUsed      uint64    `json:"disk_used_bytes"`
+	// CPUTicks* 是单调累计值，重启时回到小值；0 时视为未提供，见上文。
+	CPUTicksTotal uint64 `json:"cpu_ticks_total"`
+	CPUTicksIdle  uint64 `json:"cpu_ticks_idle"`
 }

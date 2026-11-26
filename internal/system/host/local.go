@@ -53,6 +53,10 @@ func LocalNode() (Node, error) {
 	if err != nil {
 		return Node{}, fmt.Errorf("get cpu info: %w", err)
 	}
+	cpuTicksTotal, cpuTicksIdle, err := readCPUTicks()
+	if err != nil {
+		return Node{}, fmt.Errorf("get cpu ticks: %w", err)
+	}
 
 	return Node{
 		ID:             "local",
@@ -76,6 +80,8 @@ func LocalNode() (Node, error) {
 			MemoryUsed:    memory.used,
 			DiskTotal:     disk.total,
 			DiskUsed:      disk.used,
+			CPUTicksTotal: cpuTicksTotal,
+			CPUTicksIdle:  cpuTicksIdle,
 		},
 	}, nil
 }
@@ -225,6 +231,47 @@ func readUptime() (uint64, error) {
 		return 0, fmt.Errorf("invalid uptime %q", fields[0])
 	}
 	return uint64(seconds), nil
+}
+
+// readCPUTicks 返回累计 CPU tick 计数与 idle+wait 部分（单位百毫秒），供
+// 两次采样差分计算 CPU 使用率。无法读取 /proc/stat 时汇总行格式无效时
+// 返回错误，与其他采集的 fail-fast 一致；非 Linux 平台时节点上报提供字段或 0。
+func readCPUTicks() (uint64, uint64, error) {
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, err
+	}
+	total, idle, ok := parseCPUTicks(string(data))
+	if !ok {
+		return 0, 0, errors.New("/proc/stat has no valid cpu aggregate line")
+	}
+	return total, idle, nil
+}
+
+// parseCPUTicks 计算 user 到 steal 的总计与 idle + iowait；guest 时间已包含
+// 在 user/nice 中，不能重复计数。irq 和 softirq 是忙碌时间。
+func parseCPUTicks(content string) (uint64, uint64, bool) {
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "cpu" {
+			continue
+		}
+		var total, idle uint64
+		for i := 1; i < len(fields); i++ {
+			value, err := strconv.ParseUint(fields[i], 10, 64)
+			if err != nil {
+				return 0, 0, false
+			}
+			if i <= 8 {
+				total += value
+			}
+			if i == 4 || i == 5 {
+				idle += value
+			}
+		}
+		return total, idle, true
+	}
+	return 0, 0, false
 }
 
 func readOSName() string {

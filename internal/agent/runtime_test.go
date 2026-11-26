@@ -63,6 +63,8 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 			_, _ = w.Write([]byte(`{"task":null}`))
 		case "/api/agent/ssl/files":
 			_, _ = w.Write([]byte(`{"requests":[]}`))
+		case "/api/agent/monitoring":
+			_, _ = w.Write([]byte(`{"requests":[],"enabled":true}`))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -78,7 +80,7 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 		collectCount++
 		return types.Node{ID: "local", Name: "host", Hostname: "host", OS: "Linux", Arch: "amd64", Metrics: types.Metrics{CPUCount: 2, LoadAverage: []float64{0, 0, 0}}}, nil
 	}
-	err := Run(ctx, server.URL, "one-use", "named", configPath, nil, collect)
+	err := Run(ctx, server.URL, "one-use", "named", configPath, "", nil, collect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestAgentAllowsInsecureRemoteHTTP(t *testing.T) {
 }
 
 func TestRunAgentRequiresEnrollmentTokenForMissingConfig(t *testing.T) {
-	err := Run(context.Background(), "https://example.com", "", "", filepath.Join(t.TempDir(), "missing.json"), nil, nil)
+	err := Run(context.Background(), "https://example.com", "", "", filepath.Join(t.TempDir(), "missing.json"), "", nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "--token") {
 		t.Fatalf("error = %v, want missing enrollment token", err)
 	}
@@ -147,6 +149,8 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
+		case r.URL.Path == "/api/agent/monitoring" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
 			if err := json.NewDecoder(r.Body).Decode(&reported); err != nil {
 				t.Error(err)
@@ -179,7 +183,7 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
 			Metrics: types.Metrics{CPUCount: 2, LoadAverage: []float64{0, 0, 0}}}, nil
 	}
-	if err := Run(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+	if err := Run(ctx, server.URL, "", "", configPath, "", nil, collect); err != nil {
 		t.Fatal(err)
 	}
 	if len(reported.Results) != 2 {
@@ -237,6 +241,8 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 			http.Error(w, "file channel unavailable", http.StatusServiceUnavailable)
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
+		case r.URL.Path == "/api/agent/monitoring" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
 			mu.Lock()
 			_ = json.NewDecoder(r.Body).Decode(&result)
@@ -277,7 +283,7 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 		return types.Node{ID: "agent_web", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
 			Nginx: types.Nginx{Installed: true, Running: true}}, nil
 	}
-	if err := Run(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+	if err := Run(ctx, server.URL, "", "", configPath, "", nil, collect); err != nil {
 		t.Fatal(err)
 	}
 
@@ -390,7 +396,7 @@ func TestRunAgentWokenClaimDrainsFilesWithoutFallbackPoll(t *testing.T) {
 		return types.Node{ID: "agent_wake", Name: "edge", Hostname: "edge-1", OS: "Linux", Arch: "amd64",
 			Nginx: types.Nginx{Installed: true, Running: true}}, nil
 	}
-	if err := Run(ctx, server.URL, "", "", configPath, nil, collect); err != nil {
+	if err := Run(ctx, server.URL, "", "", configPath, "", nil, collect); err != nil {
 		t.Fatal(err)
 	}
 

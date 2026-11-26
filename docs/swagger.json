@@ -158,6 +158,86 @@
                 }
             }
         },
+        "/api/agent/monitoring": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点进行中的监控 data pull requests（status/trends/cleanup/setting）; Agent in每轮任务长轮询返回后和每次心跳后拉, reads own metrics database后结果接口回报. Requests only exist in control-center memory, expire after timeout, no task records. One list max 5 items; the rest wait for next pull round.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 拉取监控数据请求",
+                "responses": {
+                    "200": {
+                        "description": "待拉取的监控数据请求列表",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentMonitoringListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent reads own metrics database后批量回报 monitor results; control-center hands each to the waiting pull request, memory-only transfer, nothing copied into the main database. IDs unknown or expired are ignored; only credential-owned node's requests may be satisfied. Single batch max 5 items, per trend payload max 4000 samples (a complete 24 h raw window fits without truncation; agent truncates larger requests with truncated:true).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报监控数据",
+                "parameters": [
+                    {
+                        "description": "监控数据结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentMonitoringReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的结果列表,或超出数量/大小限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/ssl/certificates": {
             "get": {
                 "security": [
@@ -3292,6 +3372,349 @@
                 }
             }
         },
+        "/api/nodes/{id}/monitoring": {
+            "put": {
+                "description": "保存节点监控采集的启用状态。Enabled required, missing request returns 400; disabling keeps existing history rows untouched; enabling for the local node immediately samples once (sampling failure only logged, setting applied). Agent 节点：开关中still writes to control-center database（control-plane single source），新 state pushed over pull channel so agent obeys it promptly. Write request requires same-origin Origin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "监控"
+                ],
+                "summary": "监控采集开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "开关状态",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.MonitoringInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已保存状态（含采集状态）",
+                        "schema": {
+                            "$ref": "#/definitions/types.MonitoringStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式无效或 enabled missing",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin missing or inconsistent",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "保存状态失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应（数据不可可用）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/monitoring/cleanup": {
+            "post": {
+                "description": "立刻执行历史 fold/drop pass: expired detail rows into hour buckets, aggregates past retention dropped. Returns counts {detail_removed, aggregate_buckets_folded, aggregate_removed}. Write request requires same-origin Origin. Agent 节点：tells the node to run its own fold/drop over the pull channel and reports the counts (node not responding 504).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "监控"
+                ],
+                "summary": "监控历史清理",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "清理结果计数",
+                        "schema": {
+                            "$ref": "#/definitions/types.MonitoringCleanupResult"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录 or session expired",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "Origin missing or inconsistent",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "fold or drop pass failed",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应（数据不可可用）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/monitoring/export": {
+            "get": {
+                "description": "same window/interval semantics as the trends query, encoded text/csv attachment. header line t,cpu_usage,load,memory_used,disk_used,reachability_ok,reachability_unreachable,reachability_unknown,cert_days_left; load joined by ';'. empty cells for uncomputable CPU and absent certificate values. format must be csv, unknown range or interval returns 400. Agent 节点：CSV built control-side from the reported rows (no duplicated CSV writer); node not responding 504.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "监控"
+                ],
+                "summary": "趋势数据下载 CSV",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间窗口：1h、6h、24h、7d",
+                        "name": "range",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "格式, only csv",
+                        "name": "format",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "raw 或 hour；default by window length（≤24 h raw、7d hour）",
+                        "name": "interval",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "趋势数据 CSV",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "range, interval or format invalid",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录 or session expired",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "read history data failed",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应（数据不可可用）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/monitoring/status": {
+            "get": {
+                "description": "返回节点监控采集的启用状态、历史数据范围（first/last 与行数）和固定保留策略（明细小时、聚合 bucket 中小时、聚合日）。Retention 中数据中页面中显示「保留中24小时/7天」文案，前端中not 中copy constants。数据库文件大小中not 中reported. Agent 节点 history 由节点自身中metrics database，answer 中via pull channel；node not responding returns 504.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "监控"
+                ],
+                "summary": "监控采集状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "采集状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.MonitoringStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "读取状态或历史数据失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应（数据不可可用）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/monitoring/trends": {
+            "get": {
+                "description": "按 window range 中1h/6h/24h/7d 时returns one payload. interval raw 时detail rows（default windows ≤24 h, detail retention is 24 h）, hour 时folded buckets (stats carries sample_count and per-metric extremes, default 7d). samples ordered ascending; cpu_usage null draws a gap not a fake 0; the no-certificate sentinel translated to omitted cert_days_left. Unknown range or interval returns 400; an explicit raw on 7d returns 400 (detail rows beyond 24 h do not exist; use range=24h for raw or interval=hour). Agent 节点：samples read from its own metrics database via pull channel (node not responding 504); an over-cap reported payload comes with truncated:true. @Param interval query string false 「raw 或 hour；default by window length（≤24 h raw、7d hour）」",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "监控"
+                ],
+                "summary": "节点监控趋势",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间窗口：1h、6h、24h、7d",
+                        "name": "range",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "raw 或 hour，default by window length",
+                        "name": "interval",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "趋势数据",
+                        "schema": {
+                            "$ref": "#/definitions/types.MonitoringTrends"
+                        }
+                    },
+                    "400": {
+                        "description": "range or interval invalid",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录 or session expired",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "read history data failed",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应（数据不可可用）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/nginx/install": {
             "get": {
                 "description": "返回节点最近一次 Nginx 安装任务；本机节点由控制中心直接执行，返回的是已结束的任务记录。\n没有任何安装任务时返回 404。需要管理员会话。",
@@ -6176,6 +6599,31 @@
                 }
             }
         },
+        "server.agentMonitoringListResponse": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentMonitoringRequest"
+                    }
+                }
+            }
+        },
+        "server.agentMonitoringReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentMonitoringResult"
+                    }
+                }
+            }
+        },
         "server.agentSSLCertListResponse": {
             "type": "object",
             "properties": {
@@ -6907,6 +7355,67 @@
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "types.AgentMonitoringRequest": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "interval": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "range": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentMonitoringResult": {
+            "type": "object",
+            "properties": {
+                "aggregate_buckets_folded": {
+                    "type": "integer"
+                },
+                "aggregate_removed": {
+                    "type": "integer"
+                },
+                "coverage": {
+                    "$ref": "#/definitions/types.MonitoringCoverage"
+                },
+                "detail_removed": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "ok": {
+                    "type": "boolean"
+                },
+                "samples": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.MonitoringSample"
+                    }
+                },
+                "storage_bytes": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "type": "boolean"
                 }
             }
         },
@@ -7875,6 +8384,13 @@
                 "cpu_model": {
                     "type": "string"
                 },
+                "cpu_ticks_idle": {
+                    "type": "integer"
+                },
+                "cpu_ticks_total": {
+                    "description": "CPUTicks* 是单调累计值，重启时回到小值；0 时视为未提供，见上文。",
+                    "type": "integer"
+                },
                 "disk_total_bytes": {
                     "type": "integer"
                 },
@@ -7895,6 +8411,198 @@
                 },
                 "uptime_seconds": {
                     "type": "integer"
+                }
+            }
+        },
+        "types.MonitoringBucketStats": {
+            "type": "object",
+            "properties": {
+                "cpu_max": {
+                    "type": "number"
+                },
+                "cpu_min": {
+                    "type": "number"
+                },
+                "disk_used_max": {
+                    "type": "integer"
+                },
+                "disk_used_min": {
+                    "type": "integer"
+                },
+                "load_max": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "load_min": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "memory_used_max": {
+                    "type": "integer"
+                },
+                "memory_used_min": {
+                    "type": "integer"
+                },
+                "sample_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.MonitoringCleanupResult": {
+            "type": "object",
+            "properties": {
+                "aggregate_buckets_folded": {
+                    "type": "integer"
+                },
+                "aggregate_removed": {
+                    "type": "integer"
+                },
+                "detail_removed": {
+                    "type": "integer"
+                },
+                "node_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.MonitoringCoverage": {
+            "type": "object",
+            "properties": {
+                "aggregates_count": {
+                    "type": "integer"
+                },
+                "aggregates_first": {
+                    "type": "string"
+                },
+                "aggregates_last": {
+                    "type": "string"
+                },
+                "samples_count": {
+                    "type": "integer"
+                },
+                "samples_first": {
+                    "type": "string"
+                },
+                "samples_last": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.MonitoringInput": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.MonitoringReachability": {
+            "type": "object",
+            "properties": {
+                "ok": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "type": "integer"
+                },
+                "unreachable": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.MonitoringRetention": {
+            "type": "object",
+            "properties": {
+                "aggregate_bucket_hours": {
+                    "type": "integer"
+                },
+                "aggregate_days": {
+                    "type": "integer"
+                },
+                "detail_hours": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.MonitoringSample": {
+            "type": "object",
+            "properties": {
+                "cert_days_left": {
+                    "type": "integer"
+                },
+                "cpu_usage": {
+                    "type": "number"
+                },
+                "disk_used": {
+                    "type": "integer"
+                },
+                "load": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "memory_used": {
+                    "type": "integer"
+                },
+                "reachability": {
+                    "$ref": "#/definitions/types.MonitoringReachability"
+                },
+                "stats": {
+                    "$ref": "#/definitions/types.MonitoringBucketStats"
+                },
+                "t": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.MonitoringStatus": {
+            "type": "object",
+            "properties": {
+                "coverage": {
+                    "$ref": "#/definitions/types.MonitoringCoverage"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "retention": {
+                    "$ref": "#/definitions/types.MonitoringRetention"
+                },
+                "sample_interval_seconds": {
+                    "type": "integer"
+                },
+                "storage_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.MonitoringTrends": {
+            "type": "object",
+            "properties": {
+                "interval": {
+                    "type": "string"
+                },
+                "node_id": {
+                    "type": "string"
+                },
+                "range": {
+                    "type": "string"
+                },
+                "samples": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.MonitoringSample"
+                    }
+                },
+                "truncated": {
+                    "type": "boolean"
                 }
             }
         },

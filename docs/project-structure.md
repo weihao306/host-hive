@@ -64,14 +64,15 @@ cmd/command/
 ## internal/agent/ — Agent 运行时
 
 ```text
-runtime.go                注册、心跳/任务/文件通道循环，退避与取消
-config.go                 服务端 URL 校验与凭据配置读写
+runtime.go                Agent 运行循环、配置、HTTP/WSS 传输与固定任务执行
+config.go                 Server URL 校验和 credential file read/write
 transport.go              认证 HTTP 请求、任务状态与日志上报
-tasks.go                  固定任务执行器注册表、Nginx 与网站任务执行
+tasks.go                  固定任务 executor registry, Nginx and website task execution
 websites.go               网站代理目标探测与上报
-ssl.go                    acme.*/ssl.* 执行、证书状态与文件请求上报
-files.go                  WSS 文件通道连接、重连与目标端请求处理
-terminal.go               WSS 终端连接与 PTY 会话
+ssl.go                    acme.*/ssl.* 执行、cert status/file request reporting
+files.go                  WSS file channel connection, reconnect and target-side request handling
+terminal.go               WSS terminal connection and PTY session
+monitoring.go             Node metrics SQLite DB, append sample record, pull-channel status/trends/cleanup/switch readback
 *_test.go                 随执行逻辑迁移的运行时测试
 ```
 
@@ -115,6 +116,13 @@ ssl/
   agent.go                Agent 证书状态读取与上报
   ssl_local.go            本机 SSL 任务执行、取消注册表与秘密注入
   ssl_file.go             证书文件查看/下载与 Agent 内存读取请求
+monitoring/
+  handler.go              Monitoring routes Handler, sample-interval constant and required Store interface
+  status.go               节点监控状态（采集开关、sample interval、data coverage、retention、storage_bytes）
+  trends.go               Historical trend query (range/interval) and CSV export
+  cleanup.go              Manual fold/drop run（「立即清理」）
+  agent_channel.go        Agent-side pending-request registry (≤5 per fetch, wait → 504)
+  routes.go / apidoc.go   Route registration and swag response types
 terminal/                 终端连接注册表、本机 PTY、转发与会话元数据
 httpguard/                可信代理 TLS 判断、Origin 检查与 Bearer 解析
 schema/                   HTTP 文档与响应模型（不包含业务行为）
@@ -191,10 +199,12 @@ files/files.go            目录读取、属性、挂载点、PathWithin 与原�
 
 ```text
 node.go                   Node、Metrics、Nginx、AcmeStatus
+monitoring.go             MetricHistory/MetricAggregate/MonitorSetting, append/fold/prune and CPU delta
 website.go                Website、代理/重定向规则、任务载荷
 ssl.go                    证书、签发请求、DNS 提供商、文件上报结构
 task.go                   AgentTask、任务类型常量、领取/回报结构
 files.go                  文件列表、新建、重命名、删除、属性、设置结构
+monitoring.go             节点监控状态、trend samples and Agent report structures
 ```
 
 修改这里的字段属于 API 变更：同步处理器、前端 `frontend/src/lib/types/`、swag 注解与测试。
@@ -210,9 +220,9 @@ src/app.css               全局样式与主题变量（白天/黑夜/跟随系�
 src/pages/                页面级组件，一页一文件：
   Login / Overview / Nodes / NodeDetail / Settings
   Websites / WebsiteEdit（?tab= 分区：domains、url-proxy、redirect、config）
-  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles
+  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles / NodeMonitoring
 src/lib/api/              按域划分的 fetch 封装：client（基础与错误处理）、
-                          auth、nodes、agents、websites、ssl、tasks、files
+                          auth、nodes、agents、websites、ssl、tasks、files、monitoring
 src/lib/types/            与 pkg/types 对应的 TypeScript 类型
 src/lib/components/
   layout/                 AppShell、Sidebar、Topbar、Breadcrumb、NodeShell、

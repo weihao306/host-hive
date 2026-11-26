@@ -18,6 +18,7 @@ import (
 	"host-hive/internal/server/nodes"
 	"host-hive/internal/server/ssl"
 	"host-hive/internal/server/websites"
+	"host-hive/internal/server/monitoring"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
@@ -31,6 +32,7 @@ type Server struct {
 	Agents  *agents.Handler
 	SSL     *ssl.Handler
 	Website *websites.Handler
+	Monitoring *monitoring.Handler
 }
 
 func New(t *testing.T) *Server {
@@ -58,6 +60,7 @@ func New(t *testing.T) *Server {
 	s.SSL = ssl.New(store, logger, func(ctx context.Context, values []types.Website) error {
 		return s.Website.Manager.Apply(ctx, values)
 	}, s.Nodes.RefreshLocal, s.Agents.WakeNode)
+	s.Monitoring = monitoring.New(store, logger, s.Nodes.RefreshLocal, s.Agents.WakeNode)
 	return s
 }
 
@@ -70,6 +73,7 @@ func NewRouter(s *Server) (*gin.Engine, error) {
 	s.Nginx.Register(api)
 	s.Website.Register(api)
 	s.SSL.Register(api)
+	s.Monitoring.Register(api)
 	s.Agents.RegisterAdmin(api)
 	s.Agents.RegisterAgent(r.Group("/api/agent"))
 	r.GET("/api/agent/websites", s.Website.ListAgentWebsites)
@@ -78,6 +82,8 @@ func NewRouter(s *Server) (*gin.Engine, error) {
 	r.PUT("/api/agent/ssl/certificates", s.SSL.ReportAgentCertificates)
 	r.GET("/api/agent/ssl/files", s.SSL.ListAgentFiles)
 	r.PUT("/api/agent/ssl/files", s.SSL.ReportAgentFiles)
+	r.GET("/api/agent/monitoring", s.Monitoring.ListAgentMonitoring)
+	r.PUT("/api/agent/monitoring", s.Monitoring.ReportAgentMonitoring)
 	return r, nil
 }
 

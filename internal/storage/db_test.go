@@ -39,3 +39,27 @@ func TestOpenRestrictsDatabasePermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabaseFileSizeReporting: file-backed stores report their SQLite file size
+// (used by monitoring status 「存储占用」); :memory: and file: DSNs must report 0
+// so the page shows 「未统计」 instead of a fake number.
+func TestDatabaseFileSizeReporting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monitoring.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open file store: %v", err)
+	}
+	defer store.Close()
+	if store.DatabaseFileSize() == 0 {
+		t.Fatal("file store reports zero size after open+migrate")
+	}
+
+	memory, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open memory store: %v", err)
+	}
+	defer memory.Close()
+	if memory.DatabaseFileSize() != 0 {
+		t.Fatalf("memory store size = %d, want 0 (未统计)", memory.DatabaseFileSize())
+	}
+}

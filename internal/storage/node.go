@@ -65,6 +65,8 @@ type NodeMetric struct {
 	MemoryUsedBytes  uint64    `gorm:"column:memory_used_bytes;not null"`
 	DiskTotalBytes   uint64    `gorm:"column:disk_total_bytes;not null"`
 	DiskUsedBytes    uint64    `gorm:"column:disk_used_bytes;not null"`
+	CPUTicksTotal    uint64    `gorm:"column:cpu_ticks_total;not null;default:0"`
+	CPUTicksIdle     uint64    `gorm:"column:cpu_ticks_idle;not null;default:0"`
 	SampledAt        Timestamp `gorm:"column:sampled_at;type:text;not null;index"`
 }
 
@@ -109,6 +111,8 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 		MemoryUsedBytes:  node.Metrics.MemoryUsed,
 		DiskTotalBytes:   node.Metrics.DiskTotal,
 		DiskUsedBytes:    node.Metrics.DiskUsed,
+		CPUTicksTotal:    node.Metrics.CPUTicksTotal,
+		CPUTicksIdle:     node.Metrics.CPUTicksIdle,
 		SampledAt:        now,
 	}
 
@@ -131,11 +135,18 @@ func (s *Store) SaveNode(ctx context.Context, node types.Node) error {
 			DoUpdates: clause.AssignmentColumns([]string{
 				"cpu_count", "cpu_model", "cpu_mhz", "load_average", "uptime_seconds",
 				"memory_total_bytes", "memory_used_bytes",
-				"disk_total_bytes", "disk_used_bytes", "sampled_at",
+				"disk_total_bytes", "disk_used_bytes", "cpu_ticks_total", "cpu_ticks_idle", "sampled_at",
 			}),
 		}).Create(&metric).Error
 		if err != nil {
 			return fmt.Errorf("save metrics for node %q: %w", node.ID, err)
+		}
+
+		// 监控历史随最新快照同一事务时写入，本机节点时only（appendNodeHistoryTx gate）：
+		// Agent 心跳 shares this path, but its history lives in the node's own metrics
+		// database (stage 3), so the main DB keeps zero history rows for agent nodes; the latest snapshot upsert stays unchanged. Disabled node → internal skip append、历史保留。history write failure → overall node write returns error（fail-fast 时约定最新快照不半更新, next sampling cycle后 retry）.
+		if err := appendNodeHistoryTx(tx, node, now); err != nil {
+			return fmt.Errorf("append metric history for node %q: %w", node.ID, err)
 		}
 		return nil
 	})
@@ -244,6 +255,8 @@ func (n Node) toTypes() types.Node {
 			MemoryUsed:    n.Metric.MemoryUsedBytes,
 			DiskTotal:     n.Metric.DiskTotalBytes,
 			DiskUsed:      n.Metric.DiskUsedBytes,
+			CPUTicksTotal: n.Metric.CPUTicksTotal,
+			CPUTicksIdle:  n.Metric.CPUTicksIdle,
 		}
 	}
 	return node
@@ -282,6 +295,16 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 		if err := tx.Where("node_id = ?", id).Delete(&NodeMetric{}).Error; err != nil {
 			return err
 		}
+		// 监控历史、聚合与节点开关随节点删除时一起清除。
+		if err := tx.Where("node_id = ?", id).Delete(&MetricHistory{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("node_id = ?", id).Delete(&MetricAggregate{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("node_id = ?", id).Delete(&MonitorSetting{}).Error; err != nil {
+			return err
+		}
 		return tx.Model(&AgentCredential{}).Where("node_id = ? AND revoked_at IS NULL", id).Update("revoked_at", time.Now().UTC()).Error
 	})
 }
@@ -290,11 +313,16 @@ func saveNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	// 元数据和指标分别 upsert；last_seen_at 随写入更新，供连接状态计算使用。
 	now := Timestamp{Time: time.Now().UTC()}
 	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: node.ConnectionType, Status: node.Status, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), NginxInstalled: node.Nginx.Installed, NginxRunning: node.Nginx.Running, NginxEnabled: node.Nginx.Enabled, NginxVersion: node.Nginx.Version, NginxLogDir: node.Nginx.LogDir, NginxInstallMethods: nonNilStrings(node.Nginx.InstallMethods), AcmeInstalled: node.Acme.Installed, AcmeVersion: node.Acme.Version, AcmeHome: node.Acme.Home, AcmeEmail: node.Acme.Email, AcmeCA: node.Acme.CA, AcmeCAName: node.Acme.CAName, AcmeCron: node.Acme.Cron, CreatedAt: now, UpdatedAt: now, LastSeenAt: &now}
-	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, CPUModel: node.Metrics.CPUModel, CPUMHz: node.Metrics.CPUMHz, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, SampledAt: now}
+	metric := NodeMetric{NodeID: node.ID, CPUCount: node.Metrics.CPUCount, CPUModel: node.Metrics.CPUModel, CPUMHz: node.Metrics.CPUMHz, LoadAverage: nonNilFloats(node.Metrics.LoadAverage), UptimeSeconds: node.Metrics.UptimeSeconds, MemoryTotalBytes: node.Metrics.MemoryTotal, MemoryUsedBytes: node.Metrics.MemoryUsed, DiskTotalBytes: node.Metrics.DiskTotal, DiskUsedBytes: node.Metrics.DiskUsed, CPUTicksTotal: node.Metrics.CPUTicksTotal, CPUTicksIdle: node.Metrics.CPUTicksIdle, SampledAt: now}
 	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "connection_type", "status", "os", "arch", "capabilities", "nginx_installed", "nginx_running", "nginx_enabled", "nginx_version", "nginx_log_dir", "nginx_install_methods", "acme_installed", "acme_version", "acme_home", "acme_email", "acme_ca", "acme_ca_name", "acme_cron", "updated_at", "last_seen_at"})}).Create(&record).Error; err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "cpu_model", "cpu_mhz", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "sampled_at"})}).Create(&metric).Error
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}}, DoUpdates: clause.AssignmentColumns([]string{"cpu_count", "cpu_model", "cpu_mhz", "load_average", "uptime_seconds", "memory_total_bytes", "memory_used_bytes", "disk_total_bytes", "disk_used_bytes", "cpu_ticks_total", "cpu_ticks_idle", "sampled_at"})}).Create(&metric).Error; err != nil {
+		return err
+	}
+	// 监控历史随最新快照同一事务写入，与 SaveNode 一致；禁用节点时内部 skip、
+	// non-local 节点时 no main-DB history（stage 3 pull channel）.
+	return appendNodeHistoryTx(tx, node, now)
 }
 
 func nonNilStrings(values []string) []string {

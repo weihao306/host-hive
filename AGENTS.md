@@ -34,10 +34,12 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 文件权限与属主修改（本机与 Agent，设计稿 docs/mockups/files/node-files-permissions.svg）：文件列表行操作「权限与属主…」对普通文件和目录开放，Agent 离线或只读路径时禁用；弹窗预填所有者、所属组与八进制权限（留空 = 不修改），权限输入旁实时显示 rwx 形式，目录可勾选「递归应用到子目录」（默认仅修改所选目录；勾选后也修改各级子目录，不修改其中的文件，不跟随软链接）。API 为 `PUT /api/nodes/:id/files/permissions`，请求 `{path, mode?, owner?, group?, recursive?}`：`mode` 为 0000–0777 三/四位八进制，`owner`/`group` 为用户名或数字 ID、空 = 不变；成功 `200` 返回 `{entry, applied_dirs?}`（`applied_dirs` 仅递归时返回，= 目标目录 + 子目录数）。应用阶段先对整棵子目录树完成校验再执行，失败即停止且不回滚（响应含 `failed_path` 与已应用目录数）；参数/软链接/根路径/文件勾选递归/全空返回 400，只读白名单或越界（含递归子树预检）返回 403，路径或节点不存在返回 404，Agent 通道未连接返回 503、操作超时返回 504。本机节点由控制中心直接执行，Agent 节点经 WSS 文件通道同步转发（复用白名单与符号链接校验），不产生 `files.*` 任务、不写文件操作记录。处理器在 `internal/server/files/file_permissions.go`，弹窗为 `frontend/src/lib/components/files/FilePermissionsModal.svelte`。
 - 本机和 Agent 节点文件复制与移动（设计稿 docs/mockups/files/node-files-copy-move.svg）：文件或目录行操作及多选工具栏打开同一弹窗；来源最多 64 项，目标必须是已存在的可写白名单目录。同名策略为保留两者（默认，追加 ` (N)`）、跳过或覆盖普通文件（目录不合并）。复制递归包含隐藏项和空目录，符号链接只复制链接自身；特殊文件拒绝，单批扫描上限 20 万条目。来源只读允许复制，移动要求来源可写。移动不能指向自身或其子目录；同文件系统用 rename，跨挂载点在显式确认后复制再删除。预检返回目标冲突、大小/条目数、挂载点差异和移动后仍引用旧路径的网站/证书；`/etc`、`/usr`、`/var`、`/boot` 敏感路径要求输入精确的 `COPY` 或 `MOVE`。API 为 `POST /api/nodes/:id/files/transfers/preflight`、`POST /api/nodes/:id/files/transfers`、`GET /api/nodes/:id/files/transfers/:transferID`；后台作业在目标节点内存运行和保留 10 分钟，按真实条目与字节数轮询，失败即停止且不回滚，无取消接口。Agent 通过 `/api/agent/files` WSS 文件通道短请求转发，不创建 `files.*` 任务；连接中断时结果未知，禁止自动重试，应刷新核对。处理器在 `internal/server/files/file_transfer.go`，弹窗在 `frontend/src/lib/components/files/FileTransferModal.svelte`。
 
+- 本机和 Agent 节点历史指标监控（设计稿 `docs/mockups/monitoring/node-monitoring.svg`）：按节点采集开关（默认开启），每 30 秒采样在 same transaction after latest snapshot appends that node's history detail rows; CPU usage percent by adjacent-sample diff of cumulative `/proc/stat` counters（新 fields `CPUTicksTotal`/`CPUTicksIdle` in `pkg/types/node.go`, collected by `readCPUTicks` in `internal/system/host/local.go`), 无法计算时 (首样本、缺少字段、counter regression after restart) 留值 NULL, trend draws gap, never fake 0. Detail rows kept 24 hours, older rows auto-folded into 1-hour aggregate buckets kept 7 days; fold/drop runs from the append path and page 「立即清理」, retention exported by `storage.MetricRetention()` so clients hardcode nothing. Local node history stays in main DB (`metric_history`/`metric_aggregate`/`MonitorSetting` in `internal/storage/monitoring.go`, `appendNodeHistoryTx` gated on ConnectionType local), Agent node keeps its own SQLite file on that host（agent config field `metrics_database` / flag `--metrics-database`, default `/var/lib/host-hive/agent-metrics.db`, parent dir auto-created, unusable path 中 degrade-and-warn: collection paused, core functions unaffected). Control-plane API in `internal/server/monitoring/`: `GET .../monitoring/status`（含 `sample_interval_seconds`、`retention`、`coverage`、`storage_bytes`）, `PUT /api/nodes/:id/monitoring`, `GET .../monitoring/trends?range=1h|6h|24h|7d[&interval=raw|hour]`, `GET .../monitoring/export?format=csv`（annotated `@Produce plain` + `{file}`）, `POST .../monitoring/cleanup`. Agent 中 reads go through pending-request channel `internal/server/monitoring/agent_channel.go` (waits 20s → 504, ≤5 per fetch), Agent side `internal/agent/monitoring.go`, `drainAgentMonitoring` called at existing `drainAgentSSLFiles` points. Frontend page `/nodes/:id/monitoring`（`frontend/src/pages/NodeMonitoring.svelte`) draws inline SVG charts, no chart library added; 「网站访问数」 「即将支持」.
+
 尚未实现：
 
 - SSH 管理和通用命令执行、操作审计。
-- 历史指标查询和完整监控功能。
+- 监控功能中 beyond current scope: 网站访问数（access-log request counting）, per-node custom retention, metric alerting and cross-node comparison. Historical metric query itself已实现, see above.
 - Nginx 编译安装、Docker 安装及非 RedHat 系发行版的包管理器安装。
 - 数据库、计划任务和安全管理功能。文件模块的后续规划包括 Agent 文本查看和编辑（内容接口仍返回 `501`）、节点级精简设置页、复制路径和目录终端跳转。剪切/粘贴、跨节点复制、压缩解压、递归搜索和远程下载交给终端。网格、媒体预览、独立收藏和文件专属操作记录退出规划。详见 `docs/mockups/files/README.md`。
 - 多用户和细粒度权限控制。
@@ -52,6 +54,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 - 概览（overview/）：✅ 已实现。节点详情与资源快照（30 秒采样、自动刷新）。
 - 网站（websites/）：🟡 部分实现。已实现：网站列表与增删改启停、访问日志、域名管理（别名）、URL 代理、重定向、配置文件直编、连通性探测。设计稿中尚未实现：Basic 认证（auth）、IP 允许/拒绝（allow/deny）、Gzip、WebSocket、其他设置（settings）。
 - SSL（ssl/）：✅ 已实现。acme.sh 签发（HTTP/DNS 验证）、续期、吊销、部署到网站、acme.sh 节点管理与 ACME 账户设置、证书文件查看下载。
+- 监控（monitoring/）：🟡 部分实现。已实现：按节点采集开关、historical detail rows + 1-hour aggregate buckets (24 h / 7 d fixed retention), CPU usage by adjacent-sample diff, trend API with range/interval, CSV export, manual cleanup, page 「监控采样」状态 + four inline-SVG trend charts + 「指标快照与变化」对比 table; Agent node uses its own metrics SQLite file read through pull channel.设计稿中尚未实现：「网站访问数」 「即将支持」.
 - 任务（tasks/）：✅ 已实现。任务日志列表与详情查看（Agent 固定任务执行记录）。
 - 终端（terminal/）：✅ 已实现。Web 终端任务。
 - 文件（files/）：🟡 部分实现。已实现本机及 Agent 目录浏览、基础属性、新建、行内重命名、上传、永久删除、权限与属主修改、复制与移动、普通文件下载与目录打包下载。属性、目录浏览、新建、重命名、删除、传输和上传由 `internal/server/files/file_channel.go` 同步转发，目标端 `AgentFileHandler` 复用本机处理器，每次使用最新白名单。Agent 在 `cmd/command/cmd_agent_files.go` 主动连接，断线清理未完成上传，重连需重新上传。上传会话空闲 30 分钟失效，服务异常退出可能遗留 `.host-hive-upload-*` 临时文件。
@@ -81,7 +84,7 @@ internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
 docs/                               swag 生成的 API 规范（docs.go 和 swagger.json）
 docs/project-structure.md           详细项目结构与开发指引
-docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files）
+docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files、monitoring）
 data/host-hive.db                   默认 SQLite 数据库
 ```
 
@@ -139,7 +142,7 @@ git diff --check
 8. 更新功能、运行方式、API 或当前限制后，必须同步更新 `README.md`。
 9. 不要删除或覆盖用户已有的未提交修改；发现相关冲突时先阅读并基于现状工作。
 10. 默认使用 ASCII 编辑文件，只有项目已有内容或需求明确需要时才引入其他字符集。
-11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal、files；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
+11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal、files、monitoring；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
 12. 新增或修改 API 时同步更新处理器的 swag 注解并运行 `make swagger`，把生成的 `docs/docs.go` 和 `docs/swagger.json` 一并提交；注解中的说明文字避免使用英文双引号（改用「」），防止 swag 解析歧义。
 
 ## Git 提交要求

@@ -195,15 +195,13 @@
 
   <!-- Root partition disk usage -->
   <rect x="304" y="704" width="30" height="30" rx="8" fill="#FFF4E8"/><rect x="311" y="711" width="16" height="15" rx="3" stroke="#DE984D" stroke-width="1.6"/><path d="M314 715h9m-9 4h9m-9 4h5" stroke="#DE984D" stroke-width="1.2"/>
-  <text x="344" y="726" class="sans text cardh" font-weight="600">根分区占用</text><text x="626" y="724" text-anchor="end" class="sans warn" font-size="11" font-weight="600">注意空间</text>
-  <text x="304" y="762" class="sans text val">71<tspan class="unit"> % · 142 / 200 GB</tspan></text>
-  <text x="304" y="782" class="sans note">挂载点 / · statfs 采集 · 超出时标红</text>
+  <text x="344" y="726" class="sans text cardh" font-weight="600">根分区已用</text><text x="626" y="724" text-anchor="end" class="sans ok" font-size="11" font-weight="600">正常</text>
+  <text x="304" y="762" class="sans text val">142<tspan class="unit"> GB</tspan></text>
+  <text x="304" y="782" class="sans note">挂载点 / · 当前占用 71 %</text>
   <g class="grid"><line x1="304" y1="798" x2="582" y2="798"/><line x1="304" y1="824" x2="582" y2="824"/><line x1="304" y1="850" x2="582" y2="850"/><line x1="304" y1="876" x2="582" y2="876"/><line x1="304" y1="902" x2="582" y2="902"/></g>
-  <text x="626" y="801" text-anchor="end" class="sans axis">100 %</text><text x="626" y="853" text-anchor="end" class="sans axis">50 %</text><text x="626" y="905" text-anchor="end" class="sans axis">0 %</text>
+  <text x="626" y="801" text-anchor="end" class="sans axis">300 GB</text><text x="626" y="853" text-anchor="end" class="sans axis">150 GB</text><text x="626" y="905" text-anchor="end" class="sans axis">0 B</text>
   <path d="M304 862 L322 860 L340 861 L358 857 L376 859 L394 855 L412 858 L430 853 L448 856 L466 852 L484 855 L502 851 L520 854 L538 850 L556 853 L574 849 L582 851 L582 902 L304 902 Z" fill="url(#diskArea)"/>
   <path d="M304 862 L322 860 L340 861 L358 857 L376 859 L394 855 L412 858 L430 853 L448 856 L466 852 L484 855 L502 851 L520 854 L538 850 L556 853 L574 849 L582 851" stroke="#E7A34C" stroke-width="2" fill="none" stroke-linejoin="round"/>
-  <line x1="304" y1="814" x2="582" y2="814" stroke="#D98C6B" stroke-width="1.4" stroke-dasharray="5 4"/>
-  <text x="582" y="810" text-anchor="end" class="sans warn" font-size="10">阈值 85 %</text>
   <rect x="404" y="798" width="86" height="104" fill="url(#gap)"/>
   <line x1="404" y1="798" x2="404" y2="902" stroke="#D8E3DF" stroke-width="1"/><line x1="490" y1="798" x2="490" y2="902" stroke="#D8E3DF" stroke-width="1"/>
   <text x="447" y="794" text-anchor="middle" class="sans" fill="#8FA19D" font-size="10">离线 · 未采样</text>
@@ -254,7 +252,7 @@
     <line x1="1064" y1="822" x2="1386" y2="822" class="line"/>
     <text x="1064" y="838" class="sans small text">内存使用</text><text x="1180" y="838" class="small text" font-family="monospace">6.2 GB</text><text x="1386" y="838" text-anchor="end" class="sans down">▼ -0.4 GB</text>
     <line x1="1064" y1="846" x2="1386" y2="846" class="line"/>
-    <text x="1064" y="862" class="sans small text">根分区占用</text><text x="1180" y="862" class="small text" font-family="monospace">71 %</text><text x="1386" y="862" text-anchor="end" class="sans up">▲ +3.0</text>
+    <text x="1064" y="862" class="sans small text">根分区已用</text><text x="1180" y="862" class="small text" font-family="monospace">142 GB</text><text x="1386" y="862" text-anchor="end" class="sans up">▲ +6 GB</text>
     <line x1="1064" y1="870" x2="1386" y2="870" class="line"/>
     <text x="1064" y="886" class="sans small text">代理目标探测</text><text x="1180" y="886" class="small text" font-family="monospace">ok 3 · unreachable 1</text><text x="1386" y="886" text-anchor="end" class="sans warn">未检测 +1</text>
     <line x1="1064" y1="894" x2="1386" y2="894" class="line"/>
@@ -264,5 +262,5 @@
 
 
   <!-- Page footer -->
-    <text x="284" y="974" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · 监控</text><text x="1406" y="974" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">设计稿 · 当前版本仅最新一份快照, 不提供历史指标查询</text>
+    <text x="284" y="974" class="sans" fill="#9BAAA6" font-size="10">Host Hive · 节点控制台 · 监控</text><text x="1406" y="974" text-anchor="end" class="sans" fill="#9BAAA6" font-size="10">设计稿 · 历史指标按节点中保存 · 采样开关与固定保留策略（明细 24 小时 · 汇总 7 天）</text>
 </svg>
