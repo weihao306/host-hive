@@ -27,8 +27,8 @@
     <text x="59" y="251" class="side">概览</text><text x="59" y="303" class="side">网站</text><text x="59" y="355" class="side">SSL 证书</text><text x="59" y="407" class="side">任务日志</text><text x="59" y="459" class="side">终端</text>
     <rect x="12" y="484" width="226" height="44" rx="9" fill="#24413D"/><rect x="12" y="484" width="3" height="44" rx="1.5" fill="#54D6B0"/>
     <path d="M30 501h5l3 3h9v12H30z" stroke="#6DE1BE" stroke-width="1.5"/><text x="59" y="511" font-weight="600" class="white">文件</text>
-    <text x="59" y="563" class="side">数据库</text><text x="158" y="563" font-size="10" class="side-muted">即将支持</text>
-    <text x="59" y="615" class="side">监控</text><text x="158" y="615" font-size="10" class="side-muted">即将支持</text>
+    <text x="59" y="563" class="side">监控</text>
+    <text x="59" y="615" class="side">数据库</text><text x="158" y="615" font-size="10" class="side-muted">即将支持</text>
     <text x="59" y="667" class="side">计划任务</text><text x="158" y="667" font-size="10" class="side-muted">即将支持</text>
     <text x="59" y="719" class="side">安全</text><text x="158" y="719" font-size="10" class="side-muted">即将支持</text>
     <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
