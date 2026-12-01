@@ -1,0 +1,464 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none" xml:lang="zh-CN" aria-labelledby="page-title page-description">
+  <title id="page-title">Host Hive · 安全 / 告警通知</title>
+  <desc id="page-description">本机节点告警通知设计稿，包含 SMTP 邮件配置、通知事件设置及发送日志。</desc>
+  <defs>
+    <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/>
+    </filter>
+    <style>
+      text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
+      .muted{fill:#637872}.tiny{font-size:11px}.small{font-size:12px}.strong{font-weight:600}.heading{font-size:16px;font-weight:700}
+      .side{fill:#B3C4C0}.side-muted{fill:#86A19A}.light{fill:#F1FFFA}.accent{fill:#176D56}.white{fill:#F4FFFC}
+      .card{fill:#fff;stroke:#E8EFEC;filter:url(#shadow)}.line{stroke:#ECF1EF}.input{fill:#F8FAF9;stroke:#DFE9E5}
+      .icon{stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+      .tab-bg{fill:#F5F8F6}.tab-label{fill:#637872;font-weight:600}
+      .tab:focus .tab-bg,.tab:hover .tab-bg{stroke:#23876B}
+      .mail-panel,.log-panel,.log-detail{display:none}
+      #mail-settings:target ~ .mail-panel,
+      #notification-logs:target ~ .log-panel,
+      #log-detail:target ~ .log-panel,
+      #log-detail:target ~ .log-detail{display:inline}
+      #mail-settings:target ~ .event-panel,
+      #notification-logs:target ~ .event-panel,
+      #log-detail:target ~ .event-panel{display:none}
+      .event-tab .tab-bg,
+      #mail-settings:target ~ .tabs .mail-tab .tab-bg,
+      #notification-logs:target ~ .tabs .log-tab .tab-bg,
+      #log-detail:target ~ .tabs .log-tab .tab-bg{fill:#E6F3EE}
+      .event-tab .tab-label,
+      #mail-settings:target ~ .tabs .mail-tab .tab-label,
+      #notification-logs:target ~ .tabs .log-tab .tab-label,
+      #log-detail:target ~ .tabs .log-tab .tab-label{fill:#176D56}
+      #mail-settings:target ~ .tabs .event-tab .tab-bg,
+      #notification-logs:target ~ .tabs .event-tab .tab-bg,
+      #log-detail:target ~ .tabs .event-tab .tab-bg{fill:#F5F8F6}
+      #mail-settings:target ~ .tabs .event-tab .tab-label,
+      #notification-logs:target ~ .tabs .event-tab .tab-label,
+      #log-detail:target ~ .tabs .event-tab .tab-label{fill:#637872}
+    </style>
+    <symbol id="overview" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10m-10 4h6m-1 7v2m-4 0h8"/></symbol>
+    <symbol id="website" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 8h18m-14 4h4m-4 3h9"/></symbol>
+    <symbol id="certificate" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="11" rx="2"/><path d="M8 7h8m-8 4h5"/><circle cx="12" cy="18" r="3.4"/></symbol>
+    <symbol id="logs" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 7 4 5-4 5m6 0h8"/></symbol>
+    <symbol id="files" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="monitor" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></symbol>
+    <symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13a8 3 0 0 0 16 0v-13m-16 6.5a8 3 0 0 0 16 0"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6m8-6v6m-8 5h8"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0v4l2 4H4l2-4zm4 11h4"/></symbol>
+    <symbol id="mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+    <g id="switch-on"><rect width="34" height="20" rx="10" fill="#23876B"/><circle cx="24" cy="10" r="7" fill="#fff"/></g>
+    <g id="switch-off"><rect width="34" height="20" rx="10" fill="#C9D4D0"/><circle cx="10" cy="10" r="7" fill="#fff"/></g>
+    <g id="default-mail-choice">
+      <rect width="144" height="30" rx="7" class="input"/>
+      <text x="12" y="19" class="small">使用节点默认</text>
+      <path d="m122 12 4 4 4-4" stroke="#637872" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="certificate-mail-choice">
+      <rect width="144" height="30" rx="7" class="input"/>
+      <text x="12" y="19" class="small">证书通知</text>
+      <path d="m122 12 4 4 4-4" stroke="#637872" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path id="chevron" d="m0 0 4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="sent-badge">
+      <rect width="66" height="24" rx="12" fill="#E7F7F0"/>
+      <text x="33" y="16" text-anchor="middle" class="accent tiny strong">已发送</text>
+    </g>
+    <g id="failed-badge">
+      <rect width="66" height="24" rx="12" fill="#FCEBE7"/>
+      <text x="33" y="16" text-anchor="middle" class="tiny strong" style="fill:#A4483B">发送失败</text>
+    </g>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+  <!-- 节点控制台侧栏 -->
+  <rect width="250" height="1000" fill="#142A29"/>
+  <rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+  <path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+  <text x="70" y="39" class="light" style="font-size:17px;font-weight:700">Host Hive</text>
+  <text x="70" y="54" class="side-muted" style="font-size:9px" letter-spacing="1.3">NODE PANEL</text>
+  <rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+  <rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+  <use href="#overview" x="37" y="114" width="24" height="24" class="icon" color="#299B7D"/>
+  <text x="81" y="119" class="light strong">本机节点</text>
+  <circle cx="84" cy="139" r="3" fill="#27B98F"/>
+  <text x="94" y="143" style="fill:#9EE4CE;font-size:10px">连接稳定 · 192.168.10.2</text>
+  <use href="#chevron" transform="translate(211 126) rotate(-90 4 0)" color="#89AAA1"/>
+  <text x="24" y="207" class="side-muted tiny strong" letter-spacing="1.5">节点控制台</text>
+
+  <g class="icon" color="#91A8A2">
+    <use href="#overview" x="29" y="237" width="18" height="18"/>
+    <use href="#website" x="29" y="289" width="18" height="18"/>
+    <use href="#certificate" x="29" y="341" width="18" height="18"/>
+    <use href="#logs" x="29" y="393" width="18" height="18"/>
+    <use href="#terminal" x="29" y="445" width="18" height="18"/>
+    <use href="#files" x="29" y="497" width="18" height="18"/>
+    <use href="#monitor" x="29" y="549" width="18" height="18"/>
+    <use href="#database" x="29" y="601" width="18" height="18"/>
+    <use href="#calendar" x="29" y="653" width="18" height="18"/>
+    <use href="#shield" x="29" y="705" width="18" height="18" color="#6DE1BE"/>
+  </g>
+  <a href="../overview/node-detail.svg" aria-label="返回概览设计稿">
+    <rect x="12" y="224" width="226" height="44" rx="9" fill="transparent"/>
+    <text x="59" y="251" class="side">概览</text>
+  </a>
+  <text x="59" y="303" class="side">网站</text>
+  <text x="59" y="355" class="side">SSL 证书</text>
+  <text x="59" y="407" class="side">任务日志</text>
+  <text x="59" y="459" class="side">终端</text>
+  <text x="59" y="511" class="side">文件</text>
+  <text x="59" y="563" class="side">监控</text>
+  <text x="59" y="615" class="side">数据库</text><text x="158" y="615" class="side-muted tiny">即将支持</text>
+  <text x="59" y="667" class="side">计划任务</text><text x="158" y="667" class="side-muted tiny">即将支持</text>
+  <text x="59" y="719" class="light strong">安全</text>
+  <use href="#chevron" x="209" y="712" color="#89AAA1"/>
+  <path d="M38 733v17h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="54" y="733" width="184" height="34" rx="8" fill="#24413D"/>
+  <rect x="54" y="733" width="3" height="34" rx="1.5" fill="#54D6B0"/>
+  <text x="65" y="754" class="light strong">告警通知</text>
+
+  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="53" y="893" class="side small">返回节点列表</text>
+  <text x="29" y="925" class="side small">⚙</text><text x="53" y="925" class="side small">设置</text>
+  <circle cx="34" cy="962" r="16" fill="#29413D"/>
+  <text x="60" y="960" class="light tiny strong">管理员</text><text x="60" y="976" class="side-muted tiny">本地控制中心</text>
+  <text x="211" y="969" class="side-muted" style="font-size:18px">···</text>
+
+  <!-- 顶栏与页面标题 -->
+  <rect x="250" width="1190" height="72" fill="#fff"/>
+  <line x1="250" y1="71.5" x2="1440" y2="71.5" class="line"/>
+  <path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="311" y="40" class="accent small strong">节点列表</text><text x="385" y="40" class="muted small">/</text>
+  <text x="405" y="40" class="small strong">本机节点</text>
+  <rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/>
+  <circle cx="885" cy="36" r="4" fill="#27B98F"/><text x="896" y="40" class="muted tiny">控制中心正常</text>
+  <rect x="1000" y="20" width="82" height="32" rx="8" class="input"/>
+  <path d="M1017 29a7 7 0 1 0 6 11m0-12v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1035" y="40" class="muted tiny">刷新</text>
+  <rect x="1096" y="18" width="186" height="36" rx="9" class="input"/>
+  <rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+  <text x="1109" y="41" class="accent tiny strong">◐ 自动</text><text x="1171" y="41" class="muted tiny">☀ 白天</text><text x="1233" y="41" class="muted tiny">☾ 黑夜</text>
+  <circle cx="1322" cy="36" r="16" fill="#EAF4F0"/>
+  <path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="284" y="113" class="muted tiny strong" letter-spacing="1">安全 / 告警通知</text>
+  <text x="284" y="149" style="font-size:25px;font-weight:700">告警通知</text>
+  <text x="284" y="176" class="muted" style="font-size:14px">为当前节点配置邮件告警，并查看发送结果。</text>
+
+  <!-- 片段链接用于在浏览器直接打开 SVG 时预览各页签和日志详情。 -->
+  <g id="mail-settings"/><g id="notification-events"/><g id="notification-logs"/><g id="log-detail"/>
+  <g class="tabs">
+    <line x1="284" y1="239" x2="1406" y2="239" class="line"/>
+    <a href="#mail-settings" class="tab mail-tab">
+      <rect x="284" y="198" width="116" height="36" rx="8" class="tab-bg"/>
+      <text x="342" y="221" text-anchor="middle" class="tab-label">邮件配置</text>
+    </a>
+    <a href="#notification-events" class="tab event-tab">
+      <rect x="408" y="198" width="116" height="36" rx="8" class="tab-bg"/>
+      <text x="466" y="221" text-anchor="middle" class="tab-label">通知事件</text>
+    </a>
+    <a href="#notification-logs" class="tab log-tab">
+      <rect x="532" y="198" width="116" height="36" rx="8" class="tab-bg"/>
+      <text x="590" y="221" text-anchor="middle" class="tab-label">通知日志</text>
+    </a>
+  </g>
+
+  <!-- 邮件配置 -->
+  <g class="mail-panel">
+    <rect x="284" y="254" width="1122" height="676" rx="14" class="card"/>
+    <rect x="308" y="278" width="36" height="36" rx="10" fill="#EAF7F2"/>
+    <use href="#mail" x="316" y="286" width="20" height="20" class="icon" color="#23876B"/>
+    <text x="356" y="295" class="heading">邮件配置</text>
+    <text x="356" y="315" class="muted small">每套配置可使用独立的 SMTP 账号、发件人和收件人。</text>
+    <rect x="1250" y="278" width="132" height="36" rx="8" fill="#173E37"/>
+    <text x="1316" y="301" text-anchor="middle" class="white small strong">＋ 新增配置</text>
+
+    <rect x="308" y="334" width="1074" height="32" rx="7" fill="#F3F7F5"/>
+    <text x="322" y="355" class="muted small strong">配置名称</text>
+    <text x="578" y="355" class="muted small strong">SMTP 服务器</text>
+    <text x="902" y="355" class="muted small strong">发件人 / 收件人数</text>
+    <text x="1362" y="355" text-anchor="end" class="muted small strong">操作</text>
+    <rect x="308" y="372" width="1074" height="36" rx="7" fill="#EAF7F2"/>
+    <text x="322" y="395" class="strong">运维告警</text>
+    <text x="416" y="395" class="accent tiny strong">节点默认</text>
+    <text x="578" y="395" class="small">smtp.example.com:587</text>
+    <text x="902" y="395" class="small">alerts@example.com · 2 人</text>
+    <text x="1362" y="395" text-anchor="end" class="accent small strong">编辑中</text>
+    <text x="322" y="435" class="strong">证书通知</text>
+    <text x="578" y="435" class="small">smtp.example.net:465</text>
+    <text x="902" y="435" class="small">cert-alerts@example.net · 1 人</text>
+    <text x="1362" y="435" text-anchor="end" class="accent small strong">编辑 · 设为默认</text>
+    <line x1="308" y1="456" x2="1382" y2="456" class="line"/>
+
+    <text x="308" y="486" class="heading">编辑邮件配置</text>
+    <text x="308" y="514" class="small strong">配置名称</text>
+    <rect x="308" y="524" width="500" height="36" rx="7" class="input"/>
+    <text x="322" y="547">运维告警</text>
+
+    <g transform="translate(0 221)">
+    <text x="308" y="365" class="small strong">SMTP 服务器</text>
+    <text x="828" y="365" class="small strong">端口</text>
+    <text x="998" y="365" class="small strong">加密方式</text>
+    <rect x="308" y="375" width="500" height="40" rx="7" class="input"/>
+    <rect x="828" y="375" width="150" height="40" rx="7" class="input"/>
+    <rect x="998" y="375" width="384" height="40" rx="7" class="input"/>
+    <text x="322" y="400">smtp.example.com</text><text x="842" y="400">587</text><text x="1012" y="400">STARTTLS</text>
+    <use href="#chevron" x="1360" y="391" color="#637872"/>
+
+    <text x="308" y="449" class="small strong">SMTP 用户名</text>
+    <text x="828" y="449" class="small strong">密码或授权码</text>
+    <rect x="308" y="459" width="500" height="40" rx="7" class="input"/>
+    <rect x="828" y="459" width="554" height="40" rx="7" class="input"/>
+    <text x="322" y="484">alerts@example.com</text><text x="842" y="484" letter-spacing="2">••••••••••</text>
+    <text x="828" y="520" class="muted tiny">密码留空表示保留已保存的凭据；新密码只在保存时提交。</text>
+
+    <text x="308" y="558" class="small strong">发件人地址</text>
+    <rect x="308" y="568" width="500" height="40" rx="7" class="input"/>
+    <text x="322" y="593">alerts@example.com</text>
+    <text x="828" y="558" class="small strong">收件人地址</text>
+    <rect x="828" y="568" width="554" height="40" rx="7" class="input"/>
+    <text x="842" y="593">ops@example.com, oncall@example.com</text>
+    <text x="828" y="629" class="muted tiny">多个地址用英文逗号分隔。</text>
+    </g>
+
+    <line x1="308" y1="866" x2="1382" y2="866" class="line"/>
+    <text x="308" y="901" class="muted small">测试使用当前这套已保存的配置，结果写入通知日志。</text>
+    <rect x="1120" y="879" width="124" height="36" rx="8" class="input"/>
+    <text x="1182" y="902" text-anchor="middle" class="accent small strong">发送测试邮件</text>
+    <rect x="1256" y="879" width="126" height="36" rx="8" fill="#173E37"/>
+    <text x="1319" y="902" text-anchor="middle" class="white small strong">保存此配置</text>
+  </g>
+
+  <!-- 通知事件设置 -->
+  <g class="event-panel">
+    <rect x="284" y="254" width="1122" height="676" rx="14" class="card"/>
+    <rect x="308" y="274" width="36" height="36" rx="10" fill="#EAF7F2"/>
+    <use href="#bell" x="316" y="282" width="20" height="20" class="icon" color="#23876B"/>
+    <text x="356" y="291" class="heading">通知事件设置</text>
+    <text x="356" y="312" class="muted small">为每个事件选择邮件配置；修改后统一保存。</text>
+
+    <rect x="898" y="274" width="266" height="38" rx="7" class="input"/>
+    <circle cx="916" cy="292" r="5.5" fill="none" stroke="#748882" stroke-width="1.4"/>
+    <path d="m920 296 4 4" stroke="#748882" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="934" y="297" class="muted small">搜索事件名称</text>
+    <rect x="1174" y="274" width="208" height="38" rx="7" class="input"/>
+    <text x="1188" y="298" class="small">全部状态</text><use href="#chevron" x="1356" y="290" color="#637872"/>
+
+    <g class="small strong">
+      <rect x="308" y="328" width="70" height="30" rx="15" fill="#E6F3EE"/><text x="343" y="348" text-anchor="middle" class="accent small strong">全部 12</text>
+      <rect x="388" y="328" width="94" height="30" rx="15" fill="#F3F7F5"/><text x="435" y="348" text-anchor="middle" class="muted small">资源 4</text>
+      <rect x="492" y="328" width="94" height="30" rx="15" fill="#F3F7F5"/><text x="539" y="348" text-anchor="middle" class="muted small">网站 3</text>
+      <rect x="596" y="328" width="94" height="30" rx="15" fill="#F3F7F5"/><text x="643" y="348" text-anchor="middle" class="muted small">证书 2</text>
+      <rect x="700" y="328" width="94" height="30" rx="15" fill="#F3F7F5"/><text x="747" y="348" text-anchor="middle" class="muted small">任务 3</text>
+      <text x="1382" y="348" text-anchor="end" class="muted tiny">共 12 项 · 每页 6 项</text>
+    </g>
+
+    <rect x="308" y="374" width="1074" height="34" rx="7" fill="#F3F7F5"/>
+    <text x="324" y="396" class="muted small strong">事件与触发条件</text>
+    <text x="1094" y="396" class="muted small strong">类别</text>
+    <text x="1184" y="396" class="muted small strong">邮件配置</text>
+    <text x="1360" y="396" text-anchor="middle" class="muted small strong">启用</text>
+
+    <text x="324" y="435" class="strong">根分区空间不足</text><text x="324" y="453" class="muted tiny">根分区使用率达到 85%</text>
+    <rect x="1090" y="422" width="58" height="22" rx="11" fill="#FFF4E8"/><text x="1119" y="437" text-anchor="middle" class="tiny" style="fill:#A86927">资源</text>
+    <use href="#default-mail-choice" x="1172" y="421"/>
+    <use href="#switch-on" x="1342" y="426"/><line x1="308" y1="466" x2="1382" y2="466" class="line"/>
+
+    <text x="324" y="489" class="strong">内存使用率过高</text><text x="324" y="507" class="muted tiny">内存使用率达到 90% 并持续 5 分钟</text>
+    <rect x="1090" y="476" width="58" height="22" rx="11" fill="#FFF4E8"/><text x="1119" y="491" text-anchor="middle" class="tiny" style="fill:#A86927">资源</text>
+    <use href="#default-mail-choice" x="1172" y="475"/>
+    <use href="#switch-off" x="1342" y="480"/><line x1="308" y1="520" x2="1382" y2="520" class="line"/>
+
+    <text x="324" y="543" class="strong">网站上游不可达</text><text x="324" y="561" class="muted tiny">代理目标连续 3 次连接探测失败</text>
+    <rect x="1090" y="530" width="58" height="22" rx="11" fill="#EAF2FF"/><text x="1119" y="545" text-anchor="middle" class="tiny" style="fill:#4669A6">网站</text>
+    <use href="#default-mail-choice" x="1172" y="529"/>
+    <use href="#switch-on" x="1342" y="534"/><line x1="308" y1="574" x2="1382" y2="574" class="line"/>
+
+    <text x="324" y="597" class="strong">SSL 证书即将到期</text><text x="324" y="615" class="muted tiny">证书剩余有效期不超过 14 天</text>
+    <rect x="1090" y="584" width="58" height="22" rx="11" fill="#F2ECFF"/><text x="1119" y="599" text-anchor="middle" class="tiny" style="fill:#7656A9">证书</text>
+    <use href="#certificate-mail-choice" x="1172" y="583"/>
+    <use href="#switch-on" x="1342" y="588"/><line x1="308" y1="628" x2="1382" y2="628" class="line"/>
+
+    <text x="324" y="651" class="strong">SSL 证书签发失败</text><text x="324" y="669" class="muted tiny">证书状态变为失败时触发</text>
+    <rect x="1090" y="638" width="58" height="22" rx="11" fill="#F2ECFF"/><text x="1119" y="653" text-anchor="middle" class="tiny" style="fill:#7656A9">证书</text>
+    <use href="#certificate-mail-choice" x="1172" y="637"/>
+    <use href="#switch-off" x="1342" y="642"/><line x1="308" y1="682" x2="1382" y2="682" class="line"/>
+
+    <text x="324" y="705" class="strong">节点任务失败</text><text x="324" y="723" class="muted tiny">本节点任务日志新增失败记录</text>
+    <rect x="1090" y="692" width="58" height="22" rx="11" fill="#EAF7F2"/><text x="1119" y="707" text-anchor="middle" class="tiny" style="fill:#258368">任务</text>
+    <use href="#default-mail-choice" x="1172" y="691"/>
+    <use href="#switch-off" x="1342" y="696"/><line x1="308" y1="736" x2="1382" y2="736" class="line"/>
+
+    <text x="308" y="771" class="muted small">有未保存的修改。</text>
+    <text x="308" y="791" class="muted tiny">选择「使用节点默认」的事件会随默认配置切换；指定配置的事件不受影响。</text>
+    <rect x="1162" y="754" width="96" height="38" rx="8" class="input"/>
+    <text x="1210" y="778" text-anchor="middle" class="muted small strong">放弃修改</text>
+    <rect x="1270" y="754" width="112" height="38" rx="8" fill="#173E37"/>
+    <text x="1326" y="778" text-anchor="middle" class="white small strong">保存设置</text>
+
+    <line x1="308" y1="822" x2="1382" y2="822" class="line"/>
+    <text x="308" y="862" class="muted small">显示第 1–6 项，共 12 项</text>
+    <rect x="1270" y="838" width="36" height="34" rx="7" fill="#E6F3EE"/><text x="1288" y="860" text-anchor="middle" class="accent small strong">1</text>
+    <rect x="1314" y="838" width="36" height="34" rx="7" class="input"/><text x="1332" y="860" text-anchor="middle" class="small">2</text>
+    <path d="m1363 849 5 6-5 6" fill="none" stroke="#637872" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 通知日志 -->
+  <g class="log-panel">
+    <rect x="284" y="254" width="1122" height="676" rx="14" class="card"/>
+    <rect x="308" y="274" width="36" height="36" rx="10" fill="#EAF7F2"/>
+    <use href="#logs" x="316" y="282" width="20" height="20" class="icon" color="#23876B"/>
+    <text x="356" y="291" class="heading">通知日志</text>
+    <text x="356" y="312" class="muted small">按时间、事件和发送结果检索；打开记录查看发送详情。</text>
+    <text x="1112" y="297" class="muted small">保留最近 30 天</text>
+
+    <rect x="308" y="332" width="210" height="38" rx="7" class="input"/>
+    <text x="322" y="356" class="small">最近 7 天</text><use href="#chevron" x="494" y="348" color="#637872"/>
+    <rect x="530" y="332" width="220" height="38" rx="7" class="input"/>
+    <text x="544" y="356" class="small">全部事件</text><use href="#chevron" x="726" y="348" color="#637872"/>
+    <rect x="762" y="332" width="190" height="38" rx="7" class="input"/>
+    <text x="776" y="356" class="small">全部状态</text><use href="#chevron" x="928" y="348" color="#637872"/>
+    <rect x="964" y="332" width="270" height="38" rx="7" class="input"/>
+    <circle cx="982" cy="350" r="5.5" fill="none" stroke="#748882" stroke-width="1.4"/>
+    <path d="m986 354 4 4" stroke="#748882" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="1000" y="356" class="muted small">搜索事件、收件人或说明</text>
+    <rect x="1246" y="332" width="136" height="38" rx="7" fill="#F2F7F4"/>
+    <text x="1314" y="356" text-anchor="middle" class="accent small strong">重置筛选</text>
+
+    <rect x="308" y="388" width="1074" height="34" rx="7" fill="#F3F7F5"/>
+    <text x="322" y="410" class="muted small strong">发送时间</text>
+    <text x="512" y="410" class="muted small strong">通知事件</text>
+    <text x="712" y="410" class="muted small strong">收件人</text>
+    <text x="938" y="410" class="muted small strong">发送状态</text>
+    <text x="1060" y="410" class="muted small strong">说明</text>
+
+    <a href="#log-detail" aria-label="查看 SSL 证书即将到期邮件的详细日志">
+      <rect x="308" y="422" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="448" class="small">2026-11-30 10:42:18</text><text x="512" y="448" class="small">SSL 证书即将到期</text>
+      <text x="712" y="448" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="431"/>
+      <text x="1060" y="448" class="muted small">www.example.com · 剩余 12 天</text>
+    </a>
+    <line x1="308" y1="464" x2="1382" y2="464" class="line"/>
+
+    <a href="#log-detail" aria-label="查看网站上游不可达邮件的失败详情">
+      <rect x="308" y="465" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="491" class="small">2026-11-30 09:18:04</text><text x="512" y="491" class="small">网站上游不可达</text>
+      <text x="712" y="491" class="small">ops@example.com</text><use href="#failed-badge" x="938" y="474"/>
+      <text x="1060" y="491" class="muted small">连接 SMTP 服务器超时 · 查看详情 ›</text>
+    </a>
+    <line x1="308" y1="507" x2="1382" y2="507" class="line"/>
+
+    <a href="#log-detail" aria-label="查看测试邮件发送记录详情">
+      <rect x="308" y="508" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="534" class="small">2026-11-30 08:02:51</text><text x="512" y="534" class="small">测试邮件</text>
+      <text x="712" y="534" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="517"/>
+      <text x="1060" y="534" class="muted small">SMTP 服务器已接受邮件</text>
+    </a>
+    <line x1="308" y1="550" x2="1382" y2="550" class="line"/>
+
+    <a href="#log-detail" aria-label="查看根分区空间不足邮件的详情">
+      <rect x="308" y="551" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="577" class="small">2026-11-29 22:41:07</text><text x="512" y="577" class="small">根分区空间不足</text>
+      <text x="712" y="577" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="560"/>
+      <text x="1060" y="577" class="muted small">使用率 86% · /dev/sda1</text>
+    </a>
+    <line x1="308" y1="593" x2="1382" y2="593" class="line"/>
+
+    <a href="#log-detail" aria-label="查看节点任务失败邮件的详情">
+      <rect x="308" y="594" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="620" class="small">2026-11-29 17:30:22</text><text x="512" y="620" class="small">节点任务失败</text>
+      <text x="712" y="620" class="small">ops@example.com</text><use href="#failed-badge" x="938" y="603"/>
+      <text x="1060" y="620" class="muted small">SMTP 认证失败 · 查看详情 ›</text>
+    </a>
+    <line x1="308" y1="636" x2="1382" y2="636" class="line"/>
+
+    <a href="#log-detail" aria-label="查看 SSL 证书签发失败邮件的详情">
+      <rect x="308" y="637" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="663" class="small">2026-11-29 14:12:53</text><text x="512" y="663" class="small">SSL 证书签发失败</text>
+      <text x="712" y="663" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="646"/>
+      <text x="1060" y="663" class="muted small">api.example.com · ACME 校验失败</text>
+    </a>
+    <line x1="308" y1="679" x2="1382" y2="679" class="line"/>
+
+    <a href="#log-detail" aria-label="查看网站上游不可达告警邮件的详情">
+      <rect x="308" y="680" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="706" class="small">2026-11-29 12:08:31</text><text x="512" y="706" class="small">网站上游不可达</text>
+      <text x="712" y="706" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="689"/>
+      <text x="1060" y="706" class="muted small">shop.example.com · 3 次探测失败</text>
+    </a>
+    <line x1="308" y1="722" x2="1382" y2="722" class="line"/>
+
+    <a href="#log-detail" aria-label="查看内存使用率过高告警邮件的详情">
+      <rect x="308" y="723" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="749" class="small">2026-11-28 19:36:40</text><text x="512" y="749" class="small">内存使用率过高</text>
+      <text x="712" y="749" class="small">ops@example.com</text><use href="#failed-badge" x="938" y="732"/>
+      <text x="1060" y="749" class="muted small">连接 SMTP 服务器超时 · 查看详情 ›</text>
+    </a>
+    <line x1="308" y1="765" x2="1382" y2="765" class="line"/>
+
+    <a href="#log-detail" aria-label="查看 SSL 证书即将到期告警邮件的详情">
+      <rect x="308" y="766" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="792" class="small">2026-11-28 09:51:14</text><text x="512" y="792" class="small">SSL 证书即将到期</text>
+      <text x="712" y="792" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="775"/>
+      <text x="1060" y="792" class="muted small">www.example.com · 剩余 14 天</text>
+    </a>
+    <line x1="308" y1="808" x2="1382" y2="808" class="line"/>
+
+    <a href="#log-detail" aria-label="查看节点任务失败告警邮件的详情">
+      <rect x="308" y="809" width="1074" height="42" fill="transparent"/>
+      <text x="322" y="835" class="small">2026-11-27 21:09:05</text><text x="512" y="835" class="small">节点任务失败</text>
+      <text x="712" y="835" class="small">ops@example.com</text><use href="#sent-badge" x="938" y="818"/>
+      <text x="1060" y="835" class="muted small">Nginx 重载 · 已通知</text>
+    </a>
+
+    <line x1="308" y1="864" x2="1382" y2="864" class="line"/>
+    <text x="308" y="895" class="muted small">共 248 条匹配记录 · 每页 10 条</text>
+    <text x="988" y="895" class="muted small">第 1–10 条，共 25 页</text>
+    <rect x="1192" y="878" width="34" height="32" rx="7" fill="#E6F3EE"/><text x="1209" y="899" text-anchor="middle" class="accent small strong">1</text>
+    <rect x="1234" y="878" width="34" height="32" rx="7" class="input"/><text x="1251" y="899" text-anchor="middle" class="small">2</text>
+    <rect x="1276" y="878" width="34" height="32" rx="7" class="input"/><text x="1293" y="899" text-anchor="middle" class="small">3</text>
+    <text x="1320" y="899" class="muted small">…</text>
+    <rect x="1338" y="878" width="34" height="32" rx="7" class="input"/>
+    <path d="m1350 889 5 5-5 5" fill="none" stroke="#637872" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 日志详情叠层 -->
+  <g class="log-detail">
+    <rect x="250" y="72" width="1190" height="928" fill="#142A29" opacity=".28"/>
+    <rect x="854" y="156" width="552" height="688" rx="16" fill="#fff" stroke="#E8EFEC" filter="url(#shadow)"/>
+    <text x="886" y="199" class="heading">通知发送详情</text>
+    <text x="886" y="224" class="muted small">日志编号 · MAIL-20261130-091804</text>
+    <a href="#notification-logs" aria-label="关闭详情"><text x="1368" y="199" text-anchor="end" class="muted" style="font-size:22px">×</text></a>
+    <line x1="886" y1="248" x2="1374" y2="248" class="line"/>
+
+    <text x="886" y="282" class="muted small">发送状态</text><use href="#failed-badge" x="1020" y="263"/>
+    <text x="886" y="324" class="muted small">通知事件</text><text x="1020" y="324" class="strong">网站上游不可达</text>
+    <text x="886" y="366" class="muted small">触发对象</text><text x="1020" y="366" class="strong">shop.example.com</text>
+    <text x="886" y="408" class="muted small">触发时间</text><text x="1020" y="408" class="small">2026-11-30 09:18:02</text>
+    <text x="886" y="442" class="muted small">邮件配置</text><text x="1020" y="442" class="small">运维告警</text>
+    <text x="886" y="473" class="muted small">收件人</text><text x="1020" y="473" class="small">ops@example.com, oncall@example.com</text>
+    <text x="886" y="502" class="muted small">尝试次数</text><text x="1020" y="502" class="small">1 次</text>
+
+    <rect x="886" y="522" width="488" height="126" rx="9" fill="#FDF3F1" stroke="#F2D7D1"/>
+    <text x="906" y="553" class="strong" style="fill:#A4483B">发送失败原因</text>
+    <text x="906" y="580" class="small" style="fill:#75473F">连接 smtp.example.com:587 超时。</text>
+    <text x="906" y="603" class="muted tiny">服务器未在 10 秒内响应；通知尚未送达收件人。</text>
+    <text x="906" y="628" class="muted tiny">可检查邮件服务器地址、网络连接和 TLS 设置。</text>
+
+    <rect x="886" y="680" width="488" height="74" rx="9" fill="#F8FAF9" stroke="#E5ECE9"/>
+    <text x="906" y="710" class="small strong">通知内容摘要</text>
+    <text x="906" y="734" class="muted small">代理目标 10.20.0.15:8080 连续 3 次探测失败。</text>
+
+    <rect x="1240" y="784" width="134" height="40" rx="8" fill="#173E37"/>
+    <a href="#notification-logs"><text x="1307" y="809" text-anchor="middle" class="white small strong">返回通知日志</text></a>
+  </g>
+
+  <text x="284" y="972" class="muted tiny">Host Hive · 节点控制台</text>
+  <text x="1406" y="972" text-anchor="end" class="muted tiny">界面设计稿 · 配置与日志为示例</text>
+</svg>
