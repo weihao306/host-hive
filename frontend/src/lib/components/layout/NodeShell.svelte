@@ -15,7 +15,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring";
+    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -27,7 +27,7 @@
   } = $props();
 
   interface NodeNavItem {
-    key: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring";
+    key: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails";
     label: string;
     href: string;
     icon: string;
@@ -75,6 +75,12 @@
       label: "监控",
       href: `/nodes/${encodeURIComponent(nodeId)}/monitoring`,
       icon: '<path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/>',
+    },
+    {
+      key: "alert-emails",
+      label: "告警邮件",
+      href: `/nodes/${encodeURIComponent(nodeId)}/alert-emails`,
+      icon: '<path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/>',
     },
   ]);
 

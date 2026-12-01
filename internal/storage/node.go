@@ -305,6 +305,16 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 		if err := tx.Where("node_id = ?", id).Delete(&MonitorSetting{}).Error; err != nil {
 			return err
 		}
+		// 告警邮件配置、测试记录与节点开关随节点删除时一起清除。
+		if err := tx.Where("node_id = ?", id).Delete(&AlertEmailTestLog{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("node_id = ?", id).Delete(&AlertEmail{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("id = ?", id).Delete(&AlertEmailSettings{}).Error; err != nil {
+			return err
+		}
 		return tx.Model(&AgentCredential{}).Where("node_id = ? AND revoked_at IS NULL", id).Update("revoked_at", time.Now().UTC()).Error
 	})
 }

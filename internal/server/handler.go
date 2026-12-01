@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/agents"
+	alertemailapi "host-hive/internal/server/alertemail"
 	"host-hive/internal/server/auth"
 	fileapi "host-hive/internal/server/files"
 	monitoringapi "host-hive/internal/server/monitoring"
@@ -43,6 +44,7 @@ type Server struct {
 	auth                          *auth.Handler
 	ssl                           *sslapi.Handler
 	monitoring                    *monitoringapi.Handler
+	alertEmail                    *alertemailapi.Handler
 	terminal                      *terminalapi.Handler
 	allowInsecureAgentConnections bool
 	agents                        *agents.Handler
@@ -224,6 +226,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/ssl/:certID", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/terminal", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/monitoring", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/alert-emails", s.auth.RequirePage(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -248,6 +251,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	s.ssl.Register(r)
 	// 监控历史 API: 状态、开关、趋势、CSV 下载与 manual fold/drop cleanup.
 	s.monitoring.Register(r)
+	// 告警邮件 API：开关、邮件配置、测试发送与测试记录。
+	s.alertEmail.Register(r)
 }
 
 // initFeatures wires shared integrations before routes or sampling can use them.
@@ -283,6 +288,11 @@ func (s *Server) initFeatures() {
 		// same fail-fast behavior as SSL uses after acme tasks.
 		s.monitoring = monitoringapi.New(s.store, s.logger, s.nodes.RefreshLocal, s.agents.WakeNode)
 	}
+	if s.alertEmail == nil {
+		// 告警邮件按节点自行发送：本机由控制中心直接提交 SMTP，Agent 通过
+		// pull channel 在目标节点执行；唤醒复用与监控相同的回调。
+		s.alertEmail = alertemailapi.New(s.store, s.logger, s.agents.WakeNode)
+	}
 }
 
 func (s *Server) closeNode(nodeID, reason string) {
@@ -308,4 +318,6 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.PUT("/api/agent/ssl/files", s.ssl.ReportAgentFiles)
 	r.GET("/api/agent/monitoring", s.monitoring.ListAgentMonitoring)
 	r.PUT("/api/agent/monitoring", s.monitoring.ReportAgentMonitoring)
+	r.GET("/api/agent/alert-emails", s.alertEmail.ListAgentEmails)
+	r.PUT("/api/agent/alert-emails", s.alertEmail.ReportAgentEmails)
 }

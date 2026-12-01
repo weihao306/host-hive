@@ -116,13 +116,14 @@ ssl/
   agent.go                Agent 证书状态读取与上报
   ssl_local.go            本机 SSL 任务执行、取消注册表与秘密注入
   ssl_file.go             证书文件查看/下载与 Agent 内存读取请求
-monitoring/
+    monitoring/
   handler.go              Monitoring routes Handler, sample-interval constant and required Store interface
   status.go               节点监控状态（采集开关、sample interval、data coverage、retention、storage_bytes）
   trends.go               Historical trend query (range/interval) and CSV export
   cleanup.go              Manual fold/drop run（「立即清理」）
   agent_channel.go        Agent-side pending-request registry (≤5 per fetch, wait → 504)
-  routes.go / apidoc.go   Route registration and swag response types
+      routes.go / apidoc.go   Route registration and swag response types
+    alertemail/              Node SMTP alert-email settings, test sends and Agent pull channel
 terminal/                 终端连接注册表、本机 PTY、转发与会话元数据
 httpguard/                可信代理 TLS 判断、Origin 检查与 Bearer 解析
 schema/                   HTTP 文档与响应模型（不包含业务行为）
@@ -204,7 +205,8 @@ website.go                Website、代理/重定向规则、任务载荷
 ssl.go                    证书、签发请求、DNS 提供商、文件上报结构
 task.go                   AgentTask、任务类型常量、领取/回报结构
 files.go                  文件列表、新建、重命名、删除、属性、设置结构
-monitoring.go             节点监控状态、trend samples and Agent report structures
+  monitoring.go             节点监控状态、trend samples and Agent report structures
+  alert_email.go             告警邮件配置、测试记录与 Agent pull-channel structures
 ```
 
 修改这里的字段属于 API 变更：同步处理器、前端 `frontend/src/lib/types/`、swag 注解与测试。
@@ -220,9 +222,9 @@ src/app.css               全局样式与主题变量（白天/黑夜/跟随系�
 src/pages/                页面级组件，一页一文件：
   Login / Overview / Nodes / NodeDetail / Settings
   Websites / WebsiteEdit（?tab= 分区：domains、url-proxy、redirect、config）
-  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles / NodeMonitoring
+  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles / NodeMonitoring / NodeAlertEmails
 src/lib/api/              按域划分的 fetch 封装：client（基础与错误处理）、
-                          auth、nodes、agents、websites、ssl、tasks、files、monitoring
+                           auth、nodes、agents、websites、ssl、tasks、files、monitoring、alertEmail
 src/lib/types/            与 pkg/types 对应的 TypeScript 类型
 src/lib/components/
   layout/                 AppShell、Sidebar、Topbar、Breadcrumb、NodeShell、

@@ -19,6 +19,86 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/agent/alert-emails": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点进行中的告警邮件 pull request（配置列表、创建、更新、删除、测试、测试记录）；Agent 在每轮任务长轮询返回后和每次心跳后拉取，在节点自己的数据库中执行后回报结果。开关随本响应下发，Agent 只镜像它。请求只存在于控制中心内存，超时作废，不产生任务记录。单次最多 5 条，其余等待下一轮。需要节点令牌。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 拉取告警邮件请求",
+                "responses": {
+                    "200": {
+                        "description": "待执行的告警邮件请求与开关",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentAlertEmailsListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 在节点自己的数据库中执行告警邮件请求后回报结果；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本；开关回报顺带刷新 Agent 侧镜像由 Agent 自行完成。未知或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报告警邮件结果",
+                "parameters": [
+                    {
+                        "description": "告警邮件结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentAlertEmailsReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的结果列表或超出数量限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/enroll": {
             "post": {
                 "description": "Agent 使用管理员创建的注册令牌提交本机信息，换取节点专属凭据。\n请求体中的 node 至少需要 name 和 hostname；node.id 由控制中心生成并忽略传入值。\n该接口不要求管理员会话，只校验注册令牌，因此应仅通过 HTTPS 暴露：\nHTTP 下注册令牌和返回的节点凭据都可能被窃听。credential 只在此处明文返回一次。",
@@ -1471,6 +1551,571 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails": {
+            "get": {
+                "description": "返回该节点的全部 SMTP 邮件配置（不含密码）。配置保存在节点自己的数据库中：本机节点直接读取主库；Agent 节点通过 pull channel 在该节点上读取，未响应返回 504。最多 32 个，无配置时返回空列表。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "告警邮件配置列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "配置列表",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailList"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "保存一份 SMTP 配置到该节点自己的数据库。名称必填最长 64 字符；地址与邮箱按格式校验，端口为空按加密方式取默认端口（TLS 465、STARTTLS 587、无加密 25）；enabled 缺失按启用；每节点最多 32 个配置。Agent 节点通过 pull channel 在该节点上创建（密码随请求在该节点加密保存），未响应返回 504。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "新建告警邮件配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "配置内容与密码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "已创建的配置",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmail"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式或字段无效、配置数量已达上限",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails/settings": {
+            "get": {
+                "description": "返回该节点的告警邮件采集开关与主动推送开关。开关只保存在控制中心（与监控开关相同）；未保存过时返回默认值 Enabled true、PushEnabled false，updated_at 为空。适用于本机和 Agent 节点，Agent 在下次拉取时镜像新状态。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "告警邮件节点开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "当前开关",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailSettings"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取开关",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "保存该节点的告警邮件采集开关与主动推送开关，两个字段都必须出现。开关只保存在控制中心；Agent 节点在下次拉取时得到新状态并即时生效。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "保存告警邮件节点开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "开关状态",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailSettingsInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已保存的开关",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式无效或字段缺失",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存开关",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails/test": {
+            "post": {
+                "description": "mode config_id 时读取该节点已保存的配置（含本地密码），请求中出现的非空字段临时覆盖同名保存值，成功与失败都在该节点写一条测试记录；config_id 为空时使用请求参数直接发送（用于尚未保存的新配置，不写记录）。不要求配置处于启用状态。本机节点由控制中心直接提交 SMTP（单次提交上限 15 秒）；Agent 节点在目标节点上执行同样流程，未响应返回 504。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "测试告警邮件发送",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "测试目标：config_id 或临时参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailTestInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "发送成功与结果说明",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailTestStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式或发送参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或已保存配置不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取配置或写入记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "SMTP 提交失败或该节点报告失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails/{configID}": {
+            "put": {
+                "description": "用请求内容覆盖该节点数据库中已保存的配置（保存语义与新建相同）。Password 为空表示保留该节点已保存的密码不变。配置不存在返回 404。Agent 节点通过 pull channel 在该节点上执行，未响应返回 504。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "更新告警邮件配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "配置 ID",
+                        "name": "configID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "配置内容与密码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmailInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已更新的配置",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertEmail"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式或字段无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或配置不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法保存配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "在该节点自己的数据库中删除配置并一并删除其测试记录。配置不存在返回 404。Agent 节点通过 pull channel 在该节点上执行，未响应返回 504（该节点上可能已删除，重试删除仍是 404，安全）。写请求要求同源 Origin。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "删除告警邮件配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "配置 ID",
+                        "name": "configID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "已删除"
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或配置不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法删除配置",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails/{configID}/tests": {
+            "get": {
+                "description": "返回该配置最近的测试发送记录（最多 10 次，新在前）。记录保存在该节点自己的数据库中；Agent 节点通过 pull channel 读取，未响应返回 504。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "测试发送记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "配置 ID",
+                        "name": "configID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "测试记录（可为空数组）",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.AlertEmailTestLog"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取测试记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -6606,6 +7251,31 @@ const docTemplate = `{
                 }
             }
         },
+        "server.agentAlertEmailsListResponse": {
+            "type": "object",
+            "properties": {
+                "requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentAlertEmailRequest"
+                    }
+                },
+                "settings": {
+                    "$ref": "#/definitions/types.AlertEmailSettings"
+                }
+            }
+        },
+        "server.agentAlertEmailsReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentAlertEmailResult"
+                    }
+                }
+            }
+        },
         "server.agentMonitoringListResponse": {
             "type": "object",
             "properties": {
@@ -7365,6 +8035,61 @@ const docTemplate = `{
                 }
             }
         },
+        "types.AgentAlertEmailRequest": {
+            "type": "object",
+            "properties": {
+                "config_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "input": {
+                    "$ref": "#/definitions/types.AlertEmailInput"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "test": {
+                    "$ref": "#/definitions/types.AlertEmailTestInput"
+                }
+            }
+        },
+        "types.AgentAlertEmailResult": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/types.AlertEmail"
+                },
+                "configs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertEmail"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "ok": {
+                    "type": "boolean"
+                },
+                "tests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertEmailTestLog"
+                    }
+                }
+            }
+        },
         "types.AgentMonitoringRequest": {
             "type": "object",
             "properties": {
@@ -7535,6 +8260,181 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertEmail": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "has_password": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "security": {
+                    "type": "string"
+                },
+                "smtp_host": {
+                    "type": "string"
+                },
+                "smtp_port": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertEmailInput": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "security": {
+                    "type": "string"
+                },
+                "smtp_host": {
+                    "type": "string"
+                },
+                "smtp_port": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertEmailList": {
+            "type": "object",
+            "properties": {
+                "configs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertEmail"
+                    }
+                }
+            }
+        },
+        "types.AlertEmailSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "push_enabled": {
+                    "type": "boolean"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertEmailSettingsInput": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "push_enabled": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.AlertEmailTestInput": {
+            "type": "object",
+            "properties": {
+                "config_id": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "security": {
+                    "type": "string"
+                },
+                "smtp_host": {
+                    "type": "string"
+                },
+                "smtp_port": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertEmailTestLog": {
+            "type": "object",
+            "properties": {
+                "config_name": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "types.AlertEmailTestStatus": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }

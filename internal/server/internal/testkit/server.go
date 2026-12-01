@@ -13,26 +13,28 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/agents"
+	"host-hive/internal/server/alertemail"
 	"host-hive/internal/server/auth"
+	"host-hive/internal/server/monitoring"
 	"host-hive/internal/server/nginx"
 	"host-hive/internal/server/nodes"
 	"host-hive/internal/server/ssl"
 	"host-hive/internal/server/websites"
-	"host-hive/internal/server/monitoring"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
 )
 
 type Server struct {
-	Store   *storage.Store
-	Nodes   *nodes.Handler
-	Nginx   *nginx.Handler
-	Auth    *auth.Handler
-	Agents  *agents.Handler
-	SSL     *ssl.Handler
-	Website *websites.Handler
+	Store      *storage.Store
+	Nodes      *nodes.Handler
+	Nginx      *nginx.Handler
+	Auth       *auth.Handler
+	Agents     *agents.Handler
+	SSL        *ssl.Handler
+	Website    *websites.Handler
 	Monitoring *monitoring.Handler
+	AlertEmail *alertemail.Handler
 }
 
 func New(t *testing.T) *Server {
@@ -61,6 +63,7 @@ func New(t *testing.T) *Server {
 		return s.Website.Manager.Apply(ctx, values)
 	}, s.Nodes.RefreshLocal, s.Agents.WakeNode)
 	s.Monitoring = monitoring.New(store, logger, s.Nodes.RefreshLocal, s.Agents.WakeNode)
+	s.AlertEmail = alertemail.New(store, logger, s.Agents.WakeNode)
 	return s
 }
 
@@ -74,6 +77,7 @@ func NewRouter(s *Server) (*gin.Engine, error) {
 	s.Website.Register(api)
 	s.SSL.Register(api)
 	s.Monitoring.Register(api)
+	s.AlertEmail.Register(api)
 	s.Agents.RegisterAdmin(api)
 	s.Agents.RegisterAgent(r.Group("/api/agent"))
 	r.GET("/api/agent/websites", s.Website.ListAgentWebsites)
@@ -84,6 +88,8 @@ func NewRouter(s *Server) (*gin.Engine, error) {
 	r.PUT("/api/agent/ssl/files", s.SSL.ReportAgentFiles)
 	r.GET("/api/agent/monitoring", s.Monitoring.ListAgentMonitoring)
 	r.PUT("/api/agent/monitoring", s.Monitoring.ReportAgentMonitoring)
+	r.GET("/api/agent/alert-emails", s.AlertEmail.ListAgentEmails)
+	r.PUT("/api/agent/alert-emails", s.AlertEmail.ReportAgentEmails)
 	return r, nil
 }
 

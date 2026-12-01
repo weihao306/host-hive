@@ -1,0 +1,124 @@
+package types
+
+import "time"
+
+// AlertEmailSettings 是节点级告警邮件的采集开关（控制中心保存，是唯一来源）：
+// Enabled 为 false 时该节点不采集告警事件；PushEnabled 为 true 时 Agent 在本地
+// 配置变化后主动上报，false 时只由控制台按需拉取。未保存过的节点按默认值
+// Enabled true、PushEnabled false 返回，UpdatedAt 为空字符串。
+type AlertEmailSettings struct {
+	Enabled     bool   `json:"enabled"`
+	PushEnabled bool   `json:"push_enabled"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+}
+
+// AlertEmailSettingsInput 是开关更新请求体。Enabled 与 PushEnabled 都必须出现，
+// 缺失或类型错误返回 400。
+type AlertEmailSettingsInput struct {
+	Enabled     *bool `json:"enabled"`
+	PushEnabled *bool `json:"push_enabled"`
+}
+
+// AlertEmail 是节点级告警邮件配置（一个节点可有多个收件人方向独立的配置，
+// 行保存在该节点自己的 SQLite 数据库里）。To 是逗号分隔的收件人字符串。
+// SMTP 密码不序列化，响应只返回 HasPassword。
+type AlertEmail struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Enabled     bool      `json:"enabled"`
+	SMTPHost    string    `json:"smtp_host"`
+	SMTPPort    int       `json:"smtp_port"`
+	Security    string    `json:"security"`
+	Username    string    `json:"username"`
+	HasPassword bool      `json:"has_password"`
+	From        string    `json:"from"`
+	To          string    `json:"to"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// AlertEmailInput 是创建与更新邮件配置的请求体。Security 为空按 tls，
+// SMTPPort 为 0 按加密方式取默认端口；To 是逗号分隔的收件人字符串。
+// Password 为空：创建表示不设密码，更新表示保留已保存的密码。
+// Enabled 缺失时创建按启用、更新按保留现有开关。
+type AlertEmailInput struct {
+	Name     string `json:"name"`
+	Enabled  *bool  `json:"enabled"`
+	SMTPHost string `json:"smtp_host"`
+	SMTPPort int    `json:"smtp_port"`
+	Security string `json:"security"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+}
+
+// AlertEmailList 是邮件配置列表接口的响应体；无配置时 Configs 是空数组。
+type AlertEmailList struct {
+	Configs []AlertEmail `json:"configs"`
+}
+
+// AlertEmailTestInput 是测试发送请求体。ConfigID 为空时使用请求内的临时参数
+// （用于尚未保存的新配置）；非空时先读取该节点自己数据库中保存的配置，
+// 请求中出现且合法的字段覆盖同名保存值，Password 为空表示使用该节点已保存的
+// 密码。覆盖语义下 Name 只用于测试记录与邮件主题，不参与发送参数校验。
+type AlertEmailTestInput struct {
+	AlertEmailInput
+	ConfigID string `json:"config_id"`
+}
+
+// AlertEmailTestStatus 是测试发送的成功响应；Message 是可直接展示给操作者的结果说明。
+type AlertEmailTestStatus struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// AlertEmailTestLog 是已保存配置的一次测试发送记录。每个配置在该节点自己的
+// 数据库中只保留最近 10 次（写入时清理），Success 为 false 时 Message 是失败原因。
+type AlertEmailTestLog struct {
+	ID         string    `json:"id"`
+	ConfigName string    `json:"config_name"`
+	Success    bool      `json:"success"`
+	Message    string    `json:"message"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// 告警邮件 pull channel 的请求 kind：邮件配置与测试记录保存在节点自己的
+// SQLite 数据库中（本机即控制中心主库；Agent 即该节点的本地库），因此
+// Agent 节点的全部配置读写、测试与记录都通过 pull channel 在目标节点上
+// 执行，与监控历史的读取通道同形。开关不在其中：开关是唯一存在控制中心的
+// 告警邮件数据（与监控开关的约定一致），Agent 随拉取响应镜像它。
+const (
+	AgentAlertEmailConfigs      = "configs"
+	AgentAlertEmailConfigCreate = "config_create"
+	AgentAlertEmailConfigUpdate = "config_update"
+	AgentAlertEmailConfigDelete = "config_delete"
+	AgentAlertEmailTest         = "test"
+	AgentAlertEmailLogs         = "logs"
+)
+
+// AgentAlertEmailRequest 是控制中心下发给 Agent 节点的告警邮件请求。
+// 创建与更新携带完整输入（Password 为空：创建表示不设密码、更新表示保留
+// 该节点数据库中已保存的密文，明文密码不再离开节点）；测试携带测试输入，
+// 已保存配置的密码在节点本地解密，只有未保存配置的临时密码会随请求传递。
+type AgentAlertEmailRequest struct {
+	ID       string               `json:"id"`
+	Kind     string               `json:"kind"`
+	ConfigID string               `json:"config_id,omitempty"`
+	Input    *AlertEmailInput     `json:"input,omitempty"`
+	Test     *AlertEmailTestInput `json:"test,omitempty"`
+}
+
+// AgentAlertEmailResult 是 Agent 在本节点数据库上执行告警邮件请求后的回报；
+// OK 为 false 时 Error 说明失败原因，等待中的控制台请求以 502/504 携带该
+// 原因返回。Configs/Config/Tests/Message 按 kind 填写；配置响应不携带密码。
+type AgentAlertEmailResult struct {
+	ID      string              `json:"id"`
+	Kind    string              `json:"kind"`
+	OK      bool                `json:"ok"`
+	Error   string              `json:"error,omitempty"`
+	Configs []AlertEmail        `json:"configs,omitempty"`
+	Config  *AlertEmail         `json:"config,omitempty"`
+	Tests   []AlertEmailTestLog `json:"tests,omitempty"`
+	Message string              `json:"message,omitempty"`
+}

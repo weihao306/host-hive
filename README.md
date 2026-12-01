@@ -23,7 +23,8 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 文件下载（本机与 Agent）：文件行「下载」（普通文件或指向普通文件的软链接）打开「下载到本地」弹窗，先调用下载接口的 `check=1` 准备检查（Agent 只读 1 字节，复核凭据、白名单与文件身份）确认文件此刻是可读普通文件，通过后由浏览器以附件形式原生下载原文件，不重新压缩。准备中可关闭（取消检查）；失败在弹窗中显示具体原因并可重试；已发起后显示「请在浏览器下载列表查看进度」，保留「再次下载」（重新检查后再次发起）和「关闭」。准备检查与实际下载非原子，传输进度、保存位置与传输错误由浏览器管理，页面不虚报本地保存成功。Agent 节点经 WSS 文件通道按 1 MiB 分块流式转发，完整文件不落入控制中心内存；通道未连接返回 `503`，分块读取超时返回 `504`。
   - 目录打包下载（本机与 Agent）：目录行「下载」打开同一弹窗，可选择 TGZ（tar + gzip，默认）或 ZIP 格式，并选择是否「保留压缩后的文件」。确认后控制中心创建后台打包任务并立即返回 `packing` 状态，页面按状态接口轮询已处理文件数、目录数和已读取字节数（总量未知，不显示百分比），就绪后自动交给浏览器原生下载。压缩包在隔离的临时目录生成（不写回源目录），包内保留与目录同名的顶层目录、空目录和隐藏文件，根目录打包时顶层名使用节点名；符号链接按目标内容打包并沿用链接名，白名单外目标、循环链接、特殊文件和读取失败会终止打包并在弹窗显示具体路径。不保留时由下载接口在完整发送后立即删除压缩包，再次请求返回 `404`；保留时压缩包放 10 分钟供「再次下载」，控制中心每分钟清理过期内容。打包期间关闭弹窗会先确认取消，取消或失败都会清理临时文件；压缩包位于系统临时目录的 `host-hive-archives-*` 下，服务异常退出可能遗留，需管理员手动清理；Agent 节点的打包与临时文件位于 Agent 主机，通过 WSS 文件通道按 1 MiB 分块转发，取消、删除与就绪后清理同样经通道完成。
 - 历史指标监控（本机与 Agent）：节点控制台「监控」页按节点保存趋势数据，采集开关按节点。每 30 秒采样写入最新快照后同样追加该节点的历史明细行；CPU 使用率百分比由相邻两样本的 `/proc/stat` 累计计数器差分计算，无法计算时（首样本、缺少字段、重启后计数器倒退）留值 NULL，趋势中 break, never fake 0。Detail rows kept 24 hours, older rows auto-folded into hourly aggregate buckets kept 7 days; both retention values returned by API, page doesn't hardcode them. Page contains 「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）, four trend charts CPU usage/system load/memory used/root disk used (threshold lines, peak marking, node-offline segments drawn as hatched grey gaps), 「指标快照与变化」comparison table against range mean (incl. proxy target reachability counts and certificate remaining days), 「趋势数据 CSV」 download and 「立即清理」. Per-node switch 「开关监控」: pause时 keeps existing trend, 开启时 immediately samples once. Agent node history stays on that host in a separate SQLite file, path set by `--metrics-database` or config field `metrics_database`, default `/var/lib/host-hive/agent-metrics.db`, creates parent directory when needed; unusable path only logs a warning and pauses collection, other functions unaffected; control centre reads it back through pull channel (waits 20 seconds, timeout returns `504`). 「网站访问数」 shows 「即将支持」, access-log request counting not implemented.
-- Agent 监控开关以控制中心保存的状态为准：Agent 启动后先同步开关，离线修改会在重新连接后同步；尚未同步时暂停历史采集。Agent 历史中的网站连通性和证书剩余天数目前无法在节点侧计算，显示为未知，不将缺失数据当作零。
+ - Agent 监控开关以控制中心保存的状态为准：Agent 启动后先同步开关，离线修改会在重新连接后同步；尚未同步时暂停历史采集。Agent 历史中的网站连通性和证书剩余天数目前无法在节点侧计算，显示为未知，不将缺失数据当作零。
+ - 告警邮件：节点控制台「告警邮件」支持按节点保存多套 SMTP 配置、启停邮件告警、测试发送和查看最近测试结果。SMTP 密码只在节点本地加密保存，更新时密码留空表示保留原凭据；本机直接发送，Agent 节点通过既有任务长轮询唤醒的 pull channel 在目标节点执行，控制中心不保存 Agent 配置副本。
 - 监控页宽屏采用三列布局：上排为 CPU、负载和内存，下排为根分区、网站访问数占位与指标快照；窄屏自动减少列数。未采样时段留白。将指针移到曲线上可在对应图表内查看采样详情。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - 文件模块规划：Web 聚焦目录浏览、小文本查看/编辑、上传下载及简单维护，已实现功能保持不变。下载指通过浏览器保存到用户本地设备：普通文件直接下载（本机与 Agent，弹窗自动准备检查、失败重试、再次下载），目录提供 TGZ（tar + gzip）或 ZIP 两种打包下载格式，默认 TGZ，可选是否保留压缩包。同节点复制与跨目录移动已由页面弹窗支持；剪切/粘贴、跨节点复制、通用压缩解压、远程 URL 下载和递归搜索交给终端；不再规划网格、媒体预览、独立收藏或文件专属操作记录。后续补齐 Agent 文本查看和编辑，以及复制路径、目录终端跳转和精简设置页。
@@ -140,6 +141,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/terminal` | 本机及 Agent 节点终端；从允许的系统用户中选择，并展示可搜索、筛选和分页的会话记录 |
 | `/nodes/:id/files` | 本机和 Agent 节点目录浏览、属性查看、新建、行内重命名、分块上传、永久删除、权限属主修改、复制与移动：排序与名称过滤、历史导航、绝对路径跳转、文件夹/文件/软链接创建、同父目录重命名、权限弹窗（八进制权限与属主，目录可递归应用到子目录）、复制/移动弹窗（单项或批量、同名策略、移动引用预检和敏感路径确认）、上传弹窗新建子目录、批量选择；本机和 Agent 均支持普通文件下载（弹窗自动准备检查、失败重试与再次下载）和目录打包下载（TGZ/ZIP、可选保留压缩包），本机另支持白名单范围内文本文件编辑；目录符号链接可像普通目录一样进入；当前路径同步到地址栏 `?path=` |
 | `/nodes/:id/monitoring` | 节点历史指标趋势：「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）、按节点「开关监控」开关、time range buttons 1h/6h/24h/7d (≤24 h raw samples, 7 d hourly aggregate), trend charts CPU usage/system load/memory/root disk (threshold lines, peak marking, node-offline grey gaps), 「指标快照与变化」comparison table, 「趋势数据 CSV」 download and 「立即清理」; Agent node history read from its own host through pull channel, 「网站访问数」 shows 「即将支持」 |
+| `/nodes/:id/alert-emails` | 节点告警邮件：维护 SMTP 配置、启停告警邮件、测试发送并查看最近测试记录；Agent 节点由 Agent 本地执行邮件发送 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 | `/swagger/index.html` | Swagger API 文档（需管理员会话；浏览器新标签页打开） |
@@ -177,6 +179,14 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/:id/nginx/install` | 获取节点最近一次 Nginx 安装任务状态 |
 | `GET` | `/api/nodes/:id/websites` | 获取网站列表；每个网站附带 `log_enabled`、`log_path`（为空表示应用配置时由节点解析默认日志位置）、`custom_config` 和 `effective_target_type`/`effective_target`（实际生效的转发地址，使用自定义配置时取自配置中的 `proxy_pass`）以及 `reachability`（`status`、`error`、`latency_ms`、`checked_at`），`status` 为 `ok`、`unreachable` 或 `unknown` |
 | `GET` | `/api/nodes/:id/websites/:websiteID` | 获取单个网站详情；网站或节点不存在时返回 `404` |
+| `GET` | `/api/nodes/:id/alert-emails/settings` | 获取节点告警邮件总开关 |
+| `PUT` | `/api/nodes/:id/alert-emails/settings` | 更新节点告警邮件总开关 |
+| `GET` | `/api/nodes/:id/alert-emails` | 列出节点的 SMTP 配置（不返回密码） |
+| `POST` | `/api/nodes/:id/alert-emails` | 创建 SMTP 配置 |
+| `PUT` | `/api/nodes/:id/alert-emails/:configID` | 更新 SMTP 配置；密码留空时保留已有密码 |
+| `DELETE` | `/api/nodes/:id/alert-emails/:configID` | 删除 SMTP 配置及其测试记录 |
+| `POST` | `/api/nodes/:id/alert-emails/test` | 使用临时或已保存配置发送测试邮件 |
+| `GET` | `/api/nodes/:id/alert-emails/:configID/tests` | 查看配置最近的测试发送记录 |
 | `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计。任务响应含 `dispatch`（`immediate`、`background` 或预留的 `scheduled`）及 `run_at`（定时任务计划时间，可为空） |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |

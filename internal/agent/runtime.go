@@ -138,10 +138,12 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, moni
 	}()
 	go func() {
 		defer loops.Done()
-		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, wakeMonitoring, logger)
+		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, monitoring, wakeMonitoring, logger)
 	}()
 	loops.Wait()
-	monitoring.Close()
+	if monitoring != nil {
+		monitoring.Close()
+	}
 	return nil
 }
 
@@ -200,7 +202,7 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 // 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
 // 非任务唤醒（证书文件读取请求）也会让领取立即返回空结果（wake 标记），
 // 每轮返回后先拉取并回报文件读取请求，再决定是否需要回退轮询间隔。
-func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring func(), logger *slog.Logger) {
+func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), monitoring *AgentMonitoring, wakeMonitoring func(), logger *slog.Logger) {
 	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
 	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
 	backoff := time.Second
@@ -223,6 +225,9 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 		// 每轮领取返回后（含被唤醒但无任务时）拉取并回报一次，页面不必等待心跳周期。
 		if fileErr := drainAgentSSLFiles(ctx, client, base, credential); fileErr != nil {
 			logger.Warn("ssl file request drain failed", "error", fileErr)
+		}
+		if emailErr := drainAgentAlertEmails(ctx, client, base, credential, nodeID, monitoring); emailErr != nil {
+			logger.Warn("alert email request drain failed", "error", emailErr)
 		}
 		if task == nil {
 			// woken 表示服务端支持长轮询且因证书文件请求主动唤醒，

@@ -65,6 +65,8 @@ func TestRunAgentEnrollsPersistsCredentialAndReports(t *testing.T) {
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case "/api/agent/monitoring":
 			_, _ = w.Write([]byte(`{"requests":[],"enabled":true}`))
+		case "/api/agent/alert-emails":
+			_, _ = w.Write([]byte(`{"requests":[]}`))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -150,6 +152,8 @@ func TestRunAgentProbesWebsitesEachCycle(t *testing.T) {
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case r.URL.Path == "/api/agent/monitoring" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"requests":[]}`))
+		case r.URL.Path == "/api/agent/alert-emails" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case r.URL.Path == "/api/agent/websites/reachability" && r.Method == http.MethodPut:
 			if err := json.NewDecoder(r.Body).Decode(&reported); err != nil {
@@ -242,6 +246,8 @@ func TestRunAgentClaimsTaskByLongPoll(t *testing.T) {
 		case r.URL.Path == "/api/agent/ssl/files" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case r.URL.Path == "/api/agent/monitoring" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"requests":[]}`))
+		case r.URL.Path == "/api/agent/alert-emails" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"requests":[]}`))
 		case strings.HasPrefix(r.URL.Path, "/api/agent/tasks/") && r.Method == http.MethodPut:
 			mu.Lock()
