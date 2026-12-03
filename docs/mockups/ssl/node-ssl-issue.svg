@@ -38,7 +38,9 @@
     <text x="59" y="563" class="sans side" font-size="13">监控</text>
     <text x="59" y="615" class="sans side" font-size="13">数据库</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
     <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
-    <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+    <text x="59" y="719" class="sans side" font-size="13">安全</text>
+    <path d="m209 712 4 4 4-4M62 733v17h10" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="75" y="754" class="sans side" font-size="13">告警通知</text>
 
     <rect x="250" width="1190" height="72" fill="#FFFFFF"/><line x1="250" y1="71.5" x2="1440" y2="71.5" stroke="#E9EFEC"/>
     <text x="311" y="40" class="sans" fill="#3F6E63" font-size="12" font-weight="600">节点列表</text><text x="385" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="405" y="40" class="sans muted" font-size="12">本机节点</text><text x="495" y="40" class="sans" fill="#B3C0BD" font-size="12">/</text><text x="515" y="40" class="sans text" font-size="12" font-weight="600">SSL 证书</text>

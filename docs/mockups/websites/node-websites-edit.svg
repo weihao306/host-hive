@@ -37,7 +37,9 @@
   <text x="59" y="563" class="sans side" font-size="13">监控</text>
   <text x="59" y="615" class="sans side" font-size="13">数据库</text><text x="158" y="615" class="sans side-muted" font-size="10">即将支持</text>
   <text x="59" y="667" class="sans side" font-size="13">计划任务</text><text x="158" y="667" class="sans side-muted" font-size="10">即将支持</text>
-  <text x="59" y="719" class="sans side" font-size="13">安全</text><text x="158" y="719" class="sans side-muted" font-size="10">即将支持</text>
+  <text x="59" y="719" class="sans side" font-size="13">安全</text>
+  <path d="m209 712 4 4 4-4M62 733v17h10" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="75" y="754" class="sans side" font-size="13">告警通知</text>
   <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
   <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text><text x="53" y="925" class="sans side" font-size="12">设置</text>
   <circle cx="34" cy="962" r="16" fill="#29413D"/><text x="60" y="960" class="sans" fill="#E1EEEA" font-size="11" font-weight="600">管理员</text><text x="60" y="976" class="sans" fill="#79928C" font-size="9">本地控制中心</text>
