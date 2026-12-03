@@ -36,12 +36,14 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 
 - 本机和 Agent 节点历史指标监控（设计稿 `docs/mockups/monitoring/node-monitoring.svg`）：按节点采集开关（默认开启），每 30 秒采样在 same transaction after latest snapshot appends that node's history detail rows; CPU usage percent by adjacent-sample diff of cumulative `/proc/stat` counters（新 fields `CPUTicksTotal`/`CPUTicksIdle` in `pkg/types/node.go`, collected by `readCPUTicks` in `internal/system/host/local.go`), 无法计算时 (首样本、缺少字段、counter regression after restart) 留值 NULL, trend draws gap, never fake 0. Detail rows kept 24 hours, older rows auto-folded into 1-hour aggregate buckets kept 7 days; fold/drop runs from the append path and page 「立即清理」, retention exported by `storage.MetricRetention()` so clients hardcode nothing. Local node history stays in main DB (`metric_history`/`metric_aggregate`/`MonitorSetting` in `internal/storage/monitoring.go`, `appendNodeHistoryTx` gated on ConnectionType local), Agent node keeps its own SQLite file on that host（agent config field `metrics_database` / flag `--metrics-database`, default `/var/lib/host-hive/agent-metrics.db`, parent dir auto-created, unusable path 中 degrade-and-warn: collection paused, core functions unaffected). Control-plane API in `internal/server/monitoring/`: `GET .../monitoring/status`（含 `sample_interval_seconds`、`retention`、`coverage`、`storage_bytes`）, `PUT /api/nodes/:id/monitoring`, `GET .../monitoring/trends?range=1h|6h|24h|7d[&interval=raw|hour]`, `GET .../monitoring/export?format=csv`（annotated `@Produce plain` + `{file}`）, `POST .../monitoring/cleanup`. Agent 中 reads go through pending-request channel `internal/server/monitoring/agent_channel.go` (waits 20s → 504, ≤5 per fetch), Agent side `internal/agent/monitoring.go`, `drainAgentMonitoring` called at existing `drainAgentSSLFiles` points. Frontend page `/nodes/:id/monitoring`（`frontend/src/pages/NodeMonitoring.svelte`) draws inline SVG charts, no chart library added; 「网站访问数」 「即将支持」.
 
+- 节点告警邮件（设计稿 docs/mockups/security/，页面为节点控制台「安全」分组下的「告警通知」）：按节点保存多套 SMTP 配置与最近的测试记录（`alert_email`/`alert_email_settings`/`alert_email_test_log` 表，`internal/storage/alert_email.go`），SMTP 密码复用 ACME 凭据的 AES-256-GCM 密钥加密保存（`encryptSecret` 在 `internal/storage/ssl_credentials.go`，密钥在 `<数据库>.secret`），接口不返回密码明文，更新时密码留空表示保留原凭据。手动测试发送由 `pkg/email` 提交，已保存配置的测试无论成败都写入测试记录并可在页面查看，临时配置的直接发送不落记录；`alert_email_settings` 的开关字段是自动告警的预留位（默认 `enabled` true、`push_enabled` false），自动告警尚未接入。接口为 `GET|PUT /api/nodes/:id/alert-emails/settings`、`GET|POST /api/nodes/:id/alert-emails`、`PUT|DELETE /api/nodes/:id/alert-emails/:configID`、`POST /api/nodes/:id/alert-emails/test`、`GET /api/nodes/:id/alert-emails/:configID/tests`（`internal/server/alertemail/`）。Agent 节点的配置和测试记录只保存在该节点的 `metrics_database` SQLite 文件，控制中心不保存副本；读写通过既有任务长轮询唤醒的 pull channel 在目标节点执行（`internal/server/alertemail/agent_channel.go` 的 `GET|PUT /api/agent/alert-emails`，Agent 侧 `internal/agent/alert_email.go`）：配置与测试这类有副作用的请求被领取即从待处理登记表移除，Agent 必须回报，否则等待中的控制台请求 `504`；请求载荷带 `remaining_millis` 供 Agent 限制自身耗时；测试发送独立于任务领取执行并在完成时逐条回报。侧栏把「安全」渲染为可折叠分组、「告警通知」是其当前唯一子项，分组本身没有页面；窄屏图标栏模式下子项是与其他项同高的独立图标行。前端页面 `/nodes/:id/alert-emails`（`frontend/src/pages/NodeAlertEmails.svelte`）。
+
 尚未实现：
 
 - SSH 管理和通用命令执行、操作审计。
 - 监控功能中 beyond current scope: 网站访问数（access-log request counting）, per-node custom retention, metric alerting and cross-node comparison. Historical metric query itself已实现, see above.
 - Nginx 编译安装、Docker 安装及非 RedHat 系发行版的包管理器安装。
-- 数据库、计划任务和安全管理功能。文件模块的后续规划包括 Agent 文本查看和编辑（内容接口仍返回 `501`）、节点级精简设置页、复制路径和目录终端跳转。剪切/粘贴、跨节点复制、压缩解压、递归搜索和远程下载交给终端。网格、媒体预览、独立收藏和文件专属操作记录退出规划。详见 `docs/mockups/files/README.md`。
+- 数据库和计划任务功能。安全分组目前只有告警邮件配置、手动测试发送与测试记录，通知事件设置、自动告警触发和通知日志尚未实现。文件模块的后续规划包括 Agent 文本查看和编辑（内容接口仍返回 `501`）、节点级精简设置页、复制路径和目录终端跳转。剪切/粘贴、跨节点复制、压缩解压、递归搜索和远程下载交给终端。网格、媒体预览、独立收藏和文件专属操作记录退出规划。详见 `docs/mockups/files/README.md`。
 - 多用户和细粒度权限控制。
 
 不要把前端页面中的占位导航或静态文案当作已完成的后端能力。Nginx 安装 API 会在本机执行系统命令，仅允许回环连接；反向代理仍需自行配置访问控制，不能将其暴露给不可信网络。新增功能时应同时检查 API、持久化、页面状态和错误处理是否完整。
@@ -63,7 +65,8 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
   - 普通文件下载先以 `check=1` 检查可读性，Agent 只读 1 字节。准备中可关闭，失败可重试，发起后可再次下载。浏览器管理传输进度与保存结果。Agent 的普通文件和目录压缩包按 1 MiB 分块流式转发。
   - 目录打包下载支持 TGZ（默认）和 ZIP。`POST /api/nodes/:id/files/archives` 返回 `packing` 任务，`GET .../archives/:archiveID` 轮询进度，`.../download` 下载就绪压缩包，`DELETE .../archives/:archiveID` 请求取消（`202`）或删除已就绪压缩包（`204`）。压缩包在隔离临时目录生成，保留顶层目录、空目录和隐藏文件，打包 `/` 时用节点名。符号链接按目标内容打包，遇白名单外目标、循环链接、特殊文件或读取失败时终止并报告路径。可选择保留 10 分钟，后台每分钟清理，服务异常退出可能遗留 `host-hive-archives-*` 临时目录。处理器在 `internal/server/files/archives.go`，类型在 `pkg/types/file_archive.go`，打包实现在 `internal/system/files/archive.go`。
   - 文件和目录复制/移动通过 `POST .../transfers/preflight` 预检、`POST .../transfers` 创建节点侧内存作业、`GET .../transfers/:transferID` 轮询；目录递归包含隐藏文件与空目录、符号链接只复制链接自身，最多 20 万条目。移动同挂载点 rename，跨挂载点显式确认后复制并删除；同名支持自动重命名、跳过和普通文件覆盖。Agent 通过 WSS 文件通道启动/查询，不新增任务类型；结果未知时不自动重试。处理器在 `internal/server/files/file_transfer.go`，弹窗为 `frontend/src/lib/components/files/FileTransferModal.svelte`。
-- 尚未开始：SSH 管理、历史监控、数据库、计划任务、安全管理、多用户权限。
+- 安全（security/）：🟡 部分实现。已实现：节点控制台「安全」分组与「告警通知」子项导航，按节点维护多套 SMTP 告警邮件配置的增删改、手动测试发送与测试记录查看（本机由控制中心执行，Agent 配置与测试记录保存在节点本地数据库并通过 pull channel 读写）。设计稿中尚未实现：「运维告警」通知事件设置、自动告警触发与「通知日志」发送记录页。
+- 尚未开始：SSH 管理、数据库、计划任务、多用户权限。
 
 ## 识图与 OCR
 
@@ -84,7 +87,7 @@ internal/system/                    Linux 本机信息采集
 pkg/types/                          API 共享数据结构
 docs/                               swag 生成的 API 规范（docs.go 和 swagger.json）
 docs/project-structure.md           详细项目结构与开发指引
-docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files、monitoring）
+docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files、monitoring、security）
 data/host-hive.db                   默认 SQLite 数据库
 ```
 
@@ -142,7 +145,7 @@ git diff --check
 8. 更新功能、运行方式、API 或当前限制后，必须同步更新 `README.md`。
 9. 不要删除或覆盖用户已有的未提交修改；发现相关冲突时先阅读并基于现状工作。
 10. 默认使用 ASCII 编辑文件，只有项目已有内容或需求明确需要时才引入其他字符集。
-11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal、files、monitoring；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
+11. 前端页面应与 `docs/mockups/` 下按页面分区存放的 SVG 设计稿保持同步（control-center、overview、websites、ssl、tasks、terminal、files、monitoring、security；新增设计稿放入对应分区）：实现应尽量符合 SVG；SVG 可作为设计目标适度领先实现，但已实现的页面、状态、文案和交互约束不得与 SVG 冲突；新增或调整界面时应同步更新相关 SVG。
 12. 新增或修改 API 时同步更新处理器的 swag 注解并运行 `make swagger`，把生成的 `docs/docs.go` 和 `docs/swagger.json` 一并提交；注解中的说明文字避免使用英文双引号（改用「」），防止 swag 解析歧义。
 
 ## Git 提交要求

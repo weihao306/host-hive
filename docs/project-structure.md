@@ -256,7 +256,8 @@ vite.config.ts            构建配置（含开发代理）
 docs/apidoc.go 所在包之外：
   docs.go / swagger.json  swag 生成产物（make swagger，随代码提交）
   mockups/                页面 SVG 设计稿，按分区存放：control-center、
-                          overview、websites、ssl、tasks、terminal、files
+                          overview、websites、ssl、tasks、terminal、files、
+                          monitoring、security
   tests/                  手工/集成验证记录（如 test-http-services.md）
   project-structure.md    本文档
 ```
