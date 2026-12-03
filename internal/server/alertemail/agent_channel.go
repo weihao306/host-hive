@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type agentAlertEmailRequest struct {
 	request  types.AgentAlertEmailRequest
 	nodeID   string
 	deadline time.Time
+	claimed  bool
 	result   chan types.AgentAlertEmailResult
 }
 
@@ -126,7 +128,7 @@ func (s *Handler) requestAgentAlertEmail(c *gin.Context, node types.Node, reques
 // ListAgentEmails 返回 Agent 需要执行的告警邮件请求与当前开关。
 //
 // @Summary Agent 拉取告警邮件请求
-// @Description 返回凭据所属节点进行中的告警邮件 pull request（配置列表、创建、更新、删除、测试、测试记录）；Agent 在每轮任务长轮询返回后和每次心跳后拉取，在节点自己的数据库中执行后回报结果。开关随本响应下发，Agent 只镜像它。请求只存在于控制中心内存，超时作废，不产生任务记录。单次最多 5 条，其余等待下一轮。需要节点令牌。
+// @Description 返回凭据所属节点待执行的告警邮件请求及剩余等待毫秒数。Agent 在任务长轮询返回后拉取，在节点本地执行并逐条回报。预留开关仅供兼容。请求只存在于控制中心内存，拉取后不重复下发，超时作废，不产生任务记录。单次最多 5 条。需要节点令牌。
 // @Tags Agent 上报
 // @Produce json
 // @Success 200 {object} agentAlertEmailsListResponse "待执行的告警邮件请求与开关"
@@ -145,21 +147,34 @@ func (s *Handler) ListAgentEmails(c *gin.Context) {
 		return
 	}
 	registry := s.agentAlertEmailRequests()
-	now := time.Now()
-	matched := make([]types.AgentAlertEmailRequest, 0)
+	matched := make([]*agentAlertEmailRequest, 0)
 	s.alertMu.Lock()
+	now := time.Now()
 	for id, request := range registry {
-		if request.deadline.Before(now) {
+		if !request.deadline.After(now) {
 			delete(registry, id)
 			continue
 		}
-		if request.nodeID == nodeID {
-			matched = append(matched, request.request)
+		if request.nodeID == nodeID && !request.claimed {
+			matched = append(matched, request)
 		}
 	}
-	pending := matched
-	if len(pending) > maxAgentAlertEmailBatch {
-		pending = pending[:maxAgentAlertEmailBatch]
+	sort.Slice(matched, func(i, j int) bool {
+		return matched[i].deadline.Before(matched[j].deadline)
+	})
+	pending := make([]types.AgentAlertEmailRequest, 0, min(len(matched), maxAgentAlertEmailBatch))
+	for _, entry := range matched {
+		if len(pending) == maxAgentAlertEmailBatch {
+			break
+		}
+		remaining := time.Until(entry.deadline).Milliseconds()
+		if remaining <= 0 {
+			continue
+		}
+		entry.claimed = true
+		request := entry.request
+		request.RemainingMillis = &remaining
+		pending = append(pending, request)
 	}
 	s.alertMu.Unlock()
 	c.JSON(http.StatusOK, agentAlertEmailsListResponse{Requests: pending, Settings: settings})
@@ -173,7 +188,7 @@ type agentAlertEmailsListResponse struct {
 // ReportAgentEmails 接收 Agent 在本节点数据库上执行请求后的回报。
 //
 // @Summary Agent 上报告警邮件结果
-// @Description Agent 在节点自己的数据库中执行告警邮件请求后回报结果；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本；开关回报顺带刷新 Agent 侧镜像由 Agent 自行完成。未知或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。
+// @Description Agent 在节点本地执行告警邮件请求后回报结果；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本。未知、未领取或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。
 // @Tags Agent 上报
 // @Accept json
 // @Produce json
@@ -202,9 +217,10 @@ func (s *Handler) ReportAgentEmails(c *gin.Context) {
 	}
 	registry := s.agentAlertEmailRequests()
 	s.alertMu.Lock()
+	now := time.Now()
 	for _, result := range body.Results {
 		pending, ok := registry[result.ID]
-		if !ok || pending.nodeID != nodeID {
+		if !ok || pending.nodeID != nodeID || !pending.claimed || !pending.deadline.After(now) {
 			continue
 		}
 		delete(registry, result.ID)

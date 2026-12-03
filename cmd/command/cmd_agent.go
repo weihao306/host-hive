@@ -53,6 +53,6 @@ func agentCommand() *cobra.Command {
 	cmd.Flags().StringVar(&enrollmentToken, "token", "", "one-time enrollment token (first run only)")
 	cmd.Flags().StringVar(&name, "name", "", "display name for this node (defaults to hostname)")
 	cmd.Flags().StringVar(&configPath, "config", "/etc/host-hive/agent.json", "agent credential configuration file")
-	cmd.Flags().StringVar(&metricsDatabase, "metrics-database", "", "node-local monitoring history SQLite path (default /var/lib/host-hive/agent-metrics.db)")
+	cmd.Flags().StringVar(&metricsDatabase, "metrics-database", "", "node-local SQLite path for monitoring and alert email (default /var/lib/host-hive/agent-metrics.db)")
 	return cmd
 }

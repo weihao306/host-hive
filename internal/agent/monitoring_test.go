@@ -176,7 +176,7 @@ func TestAgentMetricsConfigRoundTrip(t *testing.T) {
 func openTestMetrics(t *testing.T) (*AgentMonitoring, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "history", "agent-metrics.db")
-	monitoring, openedPath, err := openAgentMetrics("agent_local", path)
+	store, openedPath, err := openAgentStore("agent_local", path)
 	if err != nil {
 		t.Fatalf("open node metrics at %s: %v", path, err)
 	}
@@ -187,8 +187,8 @@ func openTestMetrics(t *testing.T) (*AgentMonitoring, string) {
 	if err != nil || !info.IsDir() {
 		t.Fatalf("metrics parent directory = err %v, want created", err)
 	}
-	t.Cleanup(monitoring.Close)
-	return monitoring, path
+	t.Cleanup(func() { _ = store.Close() })
+	return &AgentMonitoring{nodeID: "agent_local", store: store}, path
 }
 
 // TestAgentSamplerAppendsAndHonoursSwitch appends two heartbeat samples into the

@@ -105,7 +105,7 @@
 
   <text x="284" y="113" class="muted tiny strong" letter-spacing="1">安全 / 告警通知</text>
   <text x="284" y="149" style="font-size:25px;font-weight:700">告警通知</text>
-  <text x="284" y="176" class="muted" style="font-size:14px">为当前节点配置邮件告警，并查看发送结果。</text>
+  <text x="284" y="176" class="muted" style="font-size:14px">配置当前节点的 SMTP 并测试发送。自动告警尚未接入。</text>
 
   <g class="tabs">
     <line x1="284" y1="239" x2="1406" y2="239" class="line"/>

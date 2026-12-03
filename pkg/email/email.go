@@ -45,15 +45,18 @@ var ErrTimeout = errors.New("smtp server did not respond in time")
 // ErrUnsupportedSecurity 表示加密方式不在支持的三种之内。
 var ErrUnsupportedSecurity = errors.New("unsupported smtp security")
 
-// Send 把 subject/body 作为 UTF-8 纯文本邮件提交给目标服务器。ctx 为空时
-// 使用 SendTimeout 的独立截止；错误信息面向控制台展示，携带 SMTP 响应或
-// 连接失败的原因。
+// Send 把 subject/body 作为 UTF-8 纯文本邮件提交给目标服务器。拨号和 SMTP
+// 会话共用 SendTimeout 与调用方截止时间中较早的一个。
 func Send(ctx context.Context, t Target, subject, body string) error {
+	return send(ctx, t, subject, body, &tls.Config{ServerName: t.Host, MinVersion: tls.VersionTLS12})
+}
+
+func send(ctx context.Context, t Target, subject, body string, config *tls.Config) error {
 	if ctx == nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), SendTimeout)
-		defer cancel()
+		ctx = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
+	defer cancel()
 	security := t.Security
 	if security == "" {
 		security = SecurityTLS
@@ -62,20 +65,23 @@ func Send(ctx context.Context, t Target, subject, body string) error {
 		return fmt.Errorf("SMTP 端口 %d 无效", t.Port)
 	}
 	addr := net.JoinHostPort(t.Host, fmt.Sprint(t.Port))
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(SendTimeout)
-	}
+	deadline, _ := ctx.Deadline()
 	dialer := &net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("连接 %s 失败：%s", addr, dialError(err))
 	}
 	defer conn.Close()
-	conn.SetDeadline(deadline)
+	if err := conn.SetDeadline(deadline); err != nil {
+		return ioError(err)
+	}
+	// DialContext 只在拨号期间监听取消，连接建立后由这里中断阻塞的读写。
+	socket := conn
+	stop := context.AfterFunc(ctx, func() { _ = socket.SetDeadline(time.Now()) })
+	defer stop()
 
 	if security == SecurityTLS {
-		conn, err = startTLS(conn, t.Host, deadline)
+		conn, err = startTLS(conn, config)
 		if err != nil {
 			return err
 		}
@@ -84,7 +90,6 @@ func Send(ctx context.Context, t Target, subject, body string) error {
 	}
 
 	client := textproto.NewConn(conn)
-	defer client.Cmd("QUIT")
 	if _, _, err := client.ReadResponse(220); err != nil {
 		return protocolError("SMTP 服务器问候失败", err)
 	}
@@ -99,12 +104,13 @@ func Send(ctx context.Context, t Target, subject, body string) error {
 		if err := smtpCommand(client, 220, "STARTTLS"); err != nil {
 			return protocolError("STARTTLS 握手失败", err)
 		}
-		conn, err = startTLS(conn, t.Host, deadline)
+		conn, err = startTLS(conn, config)
 		if err != nil {
 			return err
 		}
 		client = textproto.NewConn(conn)
-		if _, err := hello(client, t.Host); err != nil {
+		ehlo, err = hello(client, t.Host)
+		if err != nil {
 			return err
 		}
 	}
@@ -139,17 +145,16 @@ func Send(ctx context.Context, t Target, subject, body string) error {
 	if _, _, err := client.ReadResponse(250); err != nil {
 		return protocolError("SMTP 服务器拒绝了这封邮件", err)
 	}
+	_, _ = client.Cmd("QUIT")
 	return nil
 }
 
 // startTLS 在既有连接上完成 TLS 客户端握手。
-func startTLS(conn net.Conn, host string, deadline time.Time) (net.Conn, error) {
-	config := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+func startTLS(conn net.Conn, config *tls.Config) (net.Conn, error) {
 	tlsConn := tls.Client(conn, config)
 	if err := tlsConn.Handshake(); err != nil {
 		return nil, fmt.Errorf("TLS 握手失败：%s", ioError(err))
 	}
-	tlsConn.SetDeadline(deadline)
 	return tlsConn, nil
 }
 

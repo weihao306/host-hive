@@ -5,7 +5,7 @@
 // 直接读写；Agent 节点即该节点的本地数据库，其配置读写、测试发送与测试记录
 // 全部通过 GET/PUT /api/agent/alert-emails 的 pull channel 在目标节点上执行，
 // 控制中心不保存任何副本（与监控历史的节点本地库约定一致）。开关是唯一例外：
-// 开关只保存在控制中心（与监控开关相同），Agent 随拉取响应镜像它。
+// 预留开关只保存在控制中心，目前不影响手动测试。
 package alertemail
 
 import (
@@ -110,7 +110,7 @@ func (s *Handler) alertNode(c *gin.Context, id string) (types.Node, bool) {
 // GetSettings 返回节点告警邮件开关。
 //
 // @Summary 告警邮件节点开关
-// @Description 返回该节点的告警邮件采集开关与主动推送开关。开关只保存在控制中心（与监控开关相同）；未保存过时返回默认值 Enabled true、PushEnabled false，updated_at 为空。适用于本机和 Agent 节点，Agent 在下次拉取时镜像新状态。需要管理员会话。
+// @Description 返回控制中心保存的预留开关。未保存过时默认 enabled 为 true、push_enabled 为 false、updated_at 为空。自动告警与主动推送尚未接入，手动测试不受这些开关影响。需要管理员会话。
 // @Tags 告警邮件
 // @Produce json
 // @Param id path string true "节点 ID，本机为 local"
@@ -135,7 +135,7 @@ func (s *Handler) GetSettings(c *gin.Context) {
 // UpdateSettings 保存节点告警邮件开关。
 //
 // @Summary 保存告警邮件节点开关
-// @Description 保存该节点的告警邮件采集开关与主动推送开关，两个字段都必须出现。开关只保存在控制中心；Agent 节点在下次拉取时得到新状态并即时生效。写请求要求同源 Origin。需要管理员会话。
+// @Description 在控制中心保存预留的 enabled 和 push_enabled 开关，两个字段都必须出现。当前仅保存设置，手动测试不受影响。写请求要求同源 Origin。需要管理员会话。
 // @Tags 告警邮件
 // @Accept json
 // @Produce json
@@ -169,10 +169,6 @@ func (s *Handler) UpdateSettings(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存告警邮件开关"})
 		return
-	}
-	// 开关保存在控制中心；唤醒 Agent 让它在下一次拉取时立即读到新状态。
-	if node.ConnectionType != "local" {
-		s.wakeNode(node.ID)
 	}
 	c.JSON(http.StatusOK, settings)
 }

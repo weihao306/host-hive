@@ -10,17 +10,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
-
-// defaultAgentMetricsDatabase 是节点自身监控历史 database 的默认路径；配置文件 metrics_database 和 --metrics-database override it.
-const defaultAgentMetricsDatabase = "/var/lib/host-hive/agent-metrics.db"
 
 // maxAgentMonitoringSamples bounds one trend report payload; beyond the cap the
 // rows are cut and the truncated marker travels so the page shows a gap
@@ -32,7 +27,7 @@ const defaultAgentMetricsDatabase = "/var/lib/host-hive/agent-metrics.db"
 // body near 1.5 MiB of JSON (a rendered sample costs roughly 300 bytes).
 const maxAgentMonitoringSamples = 4000
 
-// AgentMonitoring owns the node-local history store plus the in-memory mirror of
+// AgentMonitoring uses the node-local store and owns the in-memory mirror of
 // the control-plane switch. MonitorSetting stays in the control-center database
 // as its single source of truth; this file may physically contain the table (the
 // shared Store schema migrates it) but nothing here reads or writes it — the
@@ -42,42 +37,6 @@ type AgentMonitoring struct {
 	store  *storage.Store
 	mu      sync.Mutex
 	enabled bool
-}
-
-// openAgentMetrics creates the parent directory when missing and opens the
-// node-local history store with the same retention/fold API as the center, then
-// seeds the minimal node row so appends pass their unknown-node check. An
-// unusable path returns an error to Run, which degrades: a warning plus no
-// collection until restart. Startup is not failed because history is auxiliary
-// read-mostly state — enrollment, heartbeats, tasks and terminal must survive a
-// wrong or unwritable metrics path.
-func openAgentMetrics(nodeID, database string) (*AgentMonitoring, string, error) {
-	path := database
-	if path == "" {
-		path = defaultAgentMetricsDatabase
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, path, fmt.Errorf("create metrics directory %q: %w", dir, err)
-	}
-	store, err := storage.Open(path)
-	if err != nil {
-		return nil, path, fmt.Errorf("open agent metrics database %q: %w", path, err)
-	}
-	node := types.Node{ID: nodeID, ConnectionType: "agent", Status: "online"}
-	if err := store.EnsureNodeRow(context.Background(), node); err != nil {
-		store.Close()
-		return nil, path, fmt.Errorf("seed node row: %w", err)
-	}
-	monitoring := &AgentMonitoring{nodeID: nodeID, store: store}
-	return monitoring, path, nil
-}
-
-// Close releases the node-local store handle at shutdown.
-func (m *AgentMonitoring) Close() {
-	if m != nil && m.store != nil {
-		m.store.Close()
-	}
 }
 
 // SetEnabled mirrors the control-plane switch learned from a pushed setting request.

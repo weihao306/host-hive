@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -12,31 +14,76 @@ import (
 	"host-hive/pkg/types"
 )
 
-func drainAgentAlertEmails(ctx context.Context, client *http.Client, base, credential, nodeID string, monitoring *AgentMonitoring) error {
-	var response struct {
-		Requests []types.AgentAlertEmailRequest `json:"requests"`
-		Settings types.AlertEmailSettings `json:"settings"`
+// Leave time to report the result before the control center stops waiting.
+const agentAlertEmailReportReserve = time.Second
+
+// Wake on task-poll returns, but keep SMTP work out of the task loop.
+func runAgentAlertEmailLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, store *storage.Store, wake <-chan struct{}, logger *slog.Logger) {
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+			if err := drainAgentAlertEmails(ctx, client, base, credential, nodeID, store); err != nil && ctx.Err() == nil {
+				logger.Warn("alert email request drain failed", "error", err)
+			}
+		}
 	}
-	if err := getAgentJSON(ctx, client, base+"/api/agent/alert-emails", credential, &response); err != nil {
-		return fmt.Errorf("fetch alert email requests: %w", err)
+}
+
+func drainAgentAlertEmails(ctx context.Context, client *http.Client, base, credential, nodeID string, store *storage.Store) error {
+	endpoint := base + "/api/agent/alert-emails"
+	for ctx.Err() == nil {
+		var response struct {
+			Requests []types.AgentAlertEmailRequest `json:"requests"`
+		}
+		fetchStarted := time.Now()
+		if err := getAgentJSON(ctx, client, endpoint, credential, &response); err != nil {
+			return fmt.Errorf("fetch alert email requests: %w", err)
+		}
+		if len(response.Requests) == 0 {
+			return nil
+		}
+		var reportErr error
+		for _, request := range response.Requests {
+			if err := handleAgentAlertEmail(ctx, client, endpoint, credential, nodeID, store, fetchStarted, request); err != nil {
+				reportErr = errors.Join(reportErr, err)
+			}
+		}
+		if reportErr != nil {
+			return fmt.Errorf("report alert email results: %w", reportErr)
+		}
 	}
-	if len(response.Requests) == 0 {
-		return nil
+	return ctx.Err()
+}
+
+func handleAgentAlertEmail(ctx context.Context, client *http.Client, endpoint, credential, nodeID string, store *storage.Store, fetchStarted time.Time, request types.AgentAlertEmailRequest) error {
+	executeCtx, reportCtx := ctx, ctx
+	if request.RemainingMillis != nil {
+		// Measuring from before the GET accounts for time spent in transit without
+		// comparing wall clocks on different hosts.
+		deadline := fetchStarted.Add(time.Duration(*request.RemainingMillis) * time.Millisecond)
+		if time.Until(deadline) <= 0 {
+			return nil
+		}
+		var cancelReport, cancelExecute context.CancelFunc
+		reportCtx, cancelReport = context.WithDeadline(ctx, deadline)
+		defer cancelReport()
+		executeCtx, cancelExecute = context.WithDeadline(ctx, deadline.Add(-agentAlertEmailReportReserve))
+		defer cancelExecute()
 	}
-	if monitoring == nil || monitoring.store == nil { return fmt.Errorf("alert email store unavailable") }
-	store := monitoring.store
-	results := make([]types.AgentAlertEmailResult, 0, len(response.Requests))
-	for _, request := range response.Requests {
-		results = append(results, executeAgentAlertEmail(ctx, store, nodeID, request))
-	}
-	if err := postAgentJSON(ctx, client, base+"/api/agent/alert-emails", credential, map[string]any{"results": results}, nil); err != nil {
-		return fmt.Errorf("report alert email results: %w", err)
-	}
-	return nil
+	result := executeAgentAlertEmail(executeCtx, store, nodeID, request)
+	return postAgentJSON(reportCtx, client, endpoint, credential, map[string]any{"results": []types.AgentAlertEmailResult{result}}, nil)
 }
 
 func executeAgentAlertEmail(ctx context.Context, store *storage.Store, nodeID string, request types.AgentAlertEmailRequest) types.AgentAlertEmailResult {
 	result := types.AgentAlertEmailResult{ID: request.ID, Kind: request.Kind, OK: true}
+	if store == nil {
+		return failedAlertEmailResult(result, "Agent 本地数据库不可用，请检查数据库路径和 Agent 日志")
+	}
+	if ctx.Err() != nil {
+		return failedAlertEmailResult(result, "告警邮件请求的剩余时间不足，未执行")
+	}
 	switch request.Kind {
 	case types.AgentAlertEmailConfigs:
 		configs, err := store.ListAlertEmails(ctx, nodeID)

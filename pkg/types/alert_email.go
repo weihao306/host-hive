@@ -2,10 +2,8 @@ package types
 
 import "time"
 
-// AlertEmailSettings 是节点级告警邮件的采集开关（控制中心保存，是唯一来源）：
-// Enabled 为 false 时该节点不采集告警事件；PushEnabled 为 true 时 Agent 在本地
-// 配置变化后主动上报，false 时只由控制台按需拉取。未保存过的节点按默认值
-// Enabled true、PushEnabled false 返回，UpdatedAt 为空字符串。
+// AlertEmailSettings 是控制中心保存的预留开关。自动告警与主动推送尚未接入，
+// 开关不影响手动测试。未保存时默认 Enabled true、PushEnabled false，UpdatedAt 为空。
 type AlertEmailSettings struct {
 	Enabled     bool   `json:"enabled"`
 	PushEnabled bool   `json:"push_enabled"`
@@ -86,8 +84,7 @@ type AlertEmailTestLog struct {
 // 告警邮件 pull channel 的请求 kind：邮件配置与测试记录保存在节点自己的
 // SQLite 数据库中（本机即控制中心主库；Agent 即该节点的本地库），因此
 // Agent 节点的全部配置读写、测试与记录都通过 pull channel 在目标节点上
-// 执行，与监控历史的读取通道同形。开关不在其中：开关是唯一存在控制中心的
-// 告警邮件数据（与监控开关的约定一致），Agent 随拉取响应镜像它。
+// 执行，与监控历史的读取通道同形。预留开关单独保存在控制中心。
 const (
 	AgentAlertEmailConfigs      = "configs"
 	AgentAlertEmailConfigCreate = "config_create"
@@ -107,6 +104,9 @@ type AgentAlertEmailRequest struct {
 	ConfigID string               `json:"config_id,omitempty"`
 	Input    *AlertEmailInput     `json:"input,omitempty"`
 	Test     *AlertEmailTestInput `json:"test,omitempty"`
+	// RemainingMillis 为控制中心发出响应时的剩余等待时间，避免依赖节点时钟同步。
+	// nil 表示连接到尚未提供此字段的旧版控制中心。
+	RemainingMillis *int64 `json:"remaining_millis,omitempty"`
 }
 
 // AgentAlertEmailResult 是 Agent 在本节点数据库上执行告警邮件请求后的回报；

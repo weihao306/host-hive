@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"host-hive/internal/storage"
 	hostinfo "host-hive/internal/system/host"
 	"host-hive/pkg/types"
 )
@@ -24,6 +25,7 @@ const (
 	// agentTaskFallbackPoll 在服务端不支持长轮询（立即返回空结果）时补齐轮询间隔，
 	// 避免与旧版控制中心形成紧密循环。
 	agentTaskFallbackPoll = 5 * time.Second
+	defaultAgentMetricsDatabase = "/var/lib/host-hive/agent-metrics.db"
 )
 
 type Config struct {
@@ -32,14 +34,15 @@ type Config struct {
 	Credential string `json:"credential"`
 	Token      string `json:"token,omitempty"`
 	Name       string `json:"name,omitempty"`
-// metrics_database 是可选 node-local monitoring history file override（stage 3）, empty keeps the built-in default.
-MetricsDatabase string `json:"metrics_database,omitempty"`
+	// MetricsDatabase overrides the default path for the shared node-local store.
+	MetricsDatabase string `json:"metrics_database,omitempty"`
 }
 
 // Run 首次运行时用注册令牌换取凭据并写入配置文件，之后并行运行上报、任务和文件通道：
 // 心跳与连通性探测按 30 秒周期上报，任务通过长轮询即时领取；
-// 任一请求失败都按指数退避重试，最长 30 秒。monitoringHistoryDatabase 可选 override of the node-local metrics database path (empty → config metrics_database → built-in default). It opens after credentials are ready; an unusable path degrades with a warning (history collection paused until restart) instead of failing startup: enrollment, heartbeats, tasks and terminal must survive it.
-func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, monitoringHistoryDatabase string, logger *slog.Logger, collect func() (types.Node, error)) error {
+// 本地 SQLite 在凭据就绪后打开或创建。路径依次取命令行、配置文件、默认路径。
+// 数据库不可用时暂停历史采样和邮件操作，心跳与任务继续运行。
+func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, database string, logger *slog.Logger, collect func() (types.Node, error)) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -90,32 +93,37 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, moni
 	} else if config.Server != base {
 		return fmt.Errorf("configured server %q does not match --server %q", config.Server, base)
 	}
-	// Node-local monitoring history (stage 3): one collected node feeds the heartbeat
-	// and the node's own history store every cycle; MonitorSetting stays in the
-	// control-center database, mirrored over the pull channel. Degrade on an unusable
-	// path: warn once, collection paused until restart — startup survives.
-	database := monitoringHistoryDatabase
+	// Open or create the shared local store before starting any Agent loops.
 	if database == "" {
 		database = config.MetricsDatabase
 	}
-	effectivePath := defaultAgentMetricsDatabase
-	if database != "" {
-		effectivePath = database
-	}
 	var monitoring *AgentMonitoring
-	opened, metricsPath, openErr := openAgentMetrics(config.NodeID, database)
+	store, databasePath, openErr := openAgentStore(config.NodeID, database)
 	if openErr != nil {
-		logger.Warn("agent monitoring history unavailable; collection paused until restart", "database", effectivePath, "error", openErr)
+		logger.Warn("agent local database unavailable; monitoring history and alert email disabled until restart", "database", databasePath, "error", openErr)
 	} else {
-		monitoring = opened
-		logger.Info("agent metrics database opened", "path", metricsPath)
+		defer store.Close()
+		monitoring = &AgentMonitoring{nodeID: config.NodeID, store: store}
+		logger.Info("agent local database opened", "path", databasePath)
 	}
 	go runAgentTerminal(ctx, base, config.Credential, config.NodeID, logger)
 
 	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
-	loops.Add(4)
+	loops.Add(5)
+	alertEmailWake := make(chan struct{}, 1)
+	wakeAlertEmail := func() {
+		select {
+		case alertEmailWake <- struct{}{}:
+		default:
+		}
+	}
+	wakeAlertEmail()
+	go func() {
+		defer loops.Done()
+		runAgentAlertEmailLoop(ctx, client, base, config.Credential, config.NodeID, store, alertEmailWake, logger)
+	}()
 	monitoringWake := make(chan struct{}, 1)
 	wakeMonitoring := func() {
 		select {
@@ -138,13 +146,27 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, moni
 	}()
 	go func() {
 		defer loops.Done()
-		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, monitoring, wakeMonitoring, logger)
+		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, wakeMonitoring, wakeAlertEmail, logger)
 	}()
 	loops.Wait()
-	if monitoring != nil {
-		monitoring.Close()
-	}
 	return nil
+}
+
+// openAgentStore opens or creates the SQLite store shared by monitoring and email.
+func openAgentStore(nodeID, path string) (*storage.Store, string, error) {
+	if path == "" {
+		path = defaultAgentMetricsDatabase
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		return nil, path, fmt.Errorf("open agent local database: %w", err)
+	}
+	node := types.Node{ID: nodeID, ConnectionType: "agent", Status: "online"}
+	if err := store.EnsureNodeRow(context.Background(), node); err != nil {
+		store.Close()
+		return nil, path, fmt.Errorf("seed node row: %w", err)
+	}
+	return store, path, nil
 }
 
 // runAgentReportLoop 每 30 秒采集并上报一次本机状态，成功后重新探测网站代理目标的连通性；
@@ -202,7 +224,7 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 // 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
 // 非任务唤醒（证书文件读取请求）也会让领取立即返回空结果（wake 标记），
 // 每轮返回后先拉取并回报文件读取请求，再决定是否需要回退轮询间隔。
-func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), monitoring *AgentMonitoring, wakeMonitoring func(), logger *slog.Logger) {
+func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring, wakeAlertEmail func(), logger *slog.Logger) {
 	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
 	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
 	backoff := time.Second
@@ -221,13 +243,11 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 		}
 		backoff = time.Second
 		wakeMonitoring()
+		wakeAlertEmail()
 		// 控制中心的证书文件查看/下载请求随任务长轮询的唤醒一起送达：
 		// 每轮领取返回后（含被唤醒但无任务时）拉取并回报一次，页面不必等待心跳周期。
 		if fileErr := drainAgentSSLFiles(ctx, client, base, credential); fileErr != nil {
 			logger.Warn("ssl file request drain failed", "error", fileErr)
-		}
-		if emailErr := drainAgentAlertEmails(ctx, client, base, credential, nodeID, monitoring); emailErr != nil {
-			logger.Warn("alert email request drain failed", "error", emailErr)
 		}
 		if task == nil {
 			// woken 表示服务端支持长轮询且因证书文件请求主动唤醒，

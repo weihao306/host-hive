@@ -19,7 +19,7 @@
                         "AgentBearer": []
                     }
                 ],
-                "description": "返回凭据所属节点进行中的告警邮件 pull request（配置列表、创建、更新、删除、测试、测试记录）；Agent 在每轮任务长轮询返回后和每次心跳后拉取，在节点自己的数据库中执行后回报结果。开关随本响应下发，Agent 只镜像它。请求只存在于控制中心内存，超时作废，不产生任务记录。单次最多 5 条，其余等待下一轮。需要节点令牌。",
+                "description": "返回凭据所属节点待执行的告警邮件请求及剩余等待毫秒数。Agent 在任务长轮询返回后拉取，在节点本地执行并逐条回报。预留开关仅供兼容。请求只存在于控制中心内存，拉取后不重复下发，超时作废，不产生任务记录。单次最多 5 条。需要节点令牌。",
                 "produces": [
                     "application/json"
                 ],
@@ -48,7 +48,7 @@
                         "AgentBearer": []
                     }
                 ],
-                "description": "Agent 在节点自己的数据库中执行告警邮件请求后回报结果；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本；开关回报顺带刷新 Agent 侧镜像由 Agent 自行完成。未知或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。",
+                "description": "Agent 在节点本地执行告警邮件请求后回报结果；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本。未知、未领取或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1693,7 +1693,7 @@
         },
         "/api/nodes/{id}/alert-emails/settings": {
             "get": {
-                "description": "返回该节点的告警邮件采集开关与主动推送开关。开关只保存在控制中心（与监控开关相同）；未保存过时返回默认值 Enabled true、PushEnabled false，updated_at 为空。适用于本机和 Agent 节点，Agent 在下次拉取时镜像新状态。需要管理员会话。",
+                "description": "返回控制中心保存的预留开关。未保存过时默认 enabled 为 true、push_enabled 为 false、updated_at 为空。自动告警与主动推送尚未接入，手动测试不受这些开关影响。需要管理员会话。",
                 "produces": [
                     "application/json"
                 ],
@@ -1738,7 +1738,7 @@
                 }
             },
             "put": {
-                "description": "保存该节点的告警邮件采集开关与主动推送开关，两个字段都必须出现。开关只保存在控制中心；Agent 节点在下次拉取时得到新状态并即时生效。写请求要求同源 Origin。需要管理员会话。",
+                "description": "在控制中心保存预留的 enabled 和 push_enabled 开关，两个字段都必须出现。当前仅保存设置，手动测试不受影响。写请求要求同源 Origin。需要管理员会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -8042,6 +8042,10 @@
                 },
                 "kind": {
                     "type": "string"
+                },
+                "remaining_millis": {
+                    "description": "RemainingMillis 为控制中心发出响应时的剩余等待时间，避免依赖节点时钟同步。\nnil 表示连接到尚未提供此字段的旧版控制中心。",
+                    "type": "integer"
                 },
                 "test": {
                     "$ref": "#/definitions/types.AlertEmailTestInput"

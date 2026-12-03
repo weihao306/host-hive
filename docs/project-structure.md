@@ -64,7 +64,7 @@ cmd/command/
 ## internal/agent/ — Agent 运行时
 
 ```text
-runtime.go                Agent 运行循环、配置、HTTP/WSS 传输与固定任务执行
+runtime.go                Agent 运行循环、配置、启动时打开或创建节点本地 SQLite 库、HTTP/WSS 传输与固定任务执行
 config.go                 Server URL 校验和 credential file read/write
 transport.go              认证 HTTP 请求、任务状态与日志上报
 tasks.go                  固定任务 executor registry, Nginx and website task execution
@@ -72,7 +72,8 @@ websites.go               网站代理目标探测与上报
 ssl.go                    acme.*/ssl.* 执行、cert status/file request reporting
 files.go                  WSS file channel connection, reconnect and target-side request handling
 terminal.go               WSS terminal connection and PTY session
-monitoring.go             Node metrics SQLite DB, append sample record, pull-channel status/trends/cleanup/switch readback
+monitoring.go             监控历史采集与 pull-channel status/trends/cleanup/switch readback（共用库由 runtime.go 打开）
+alert_email.go            告警邮件 pull-channel 请求执行、测试发送与逐条回报
 *_test.go                 随执行逻辑迁移的运行时测试
 ```
 
@@ -205,11 +206,21 @@ website.go                Website、代理/重定向规则、任务载荷
 ssl.go                    证书、签发请求、DNS 提供商、文件上报结构
 task.go                   AgentTask、任务类型常量、领取/回报结构
 files.go                  文件列表、新建、重命名、删除、属性、设置结构
-  monitoring.go             节点监控状态、trend samples and Agent report structures
-  alert_email.go             告警邮件配置、测试记录与 Agent pull-channel structures
+monitoring.go             节点监控状态、trend samples and Agent report structures
+alert_email.go            告警邮件配置、测试记录、Agent pull-channel 请求与回报结构
 ```
 
 修改这里的字段属于 API 变更：同步处理器、前端 `frontend/src/lib/types/`、swag 注解与测试。
+
+## pkg/email/ — SMTP 提交客户端
+
+告警邮件使用的最小 SMTP 客户端，无第三方依赖：`email.go` 实现隐式 TLS、STARTTLS 与明文直连及 `AUTH LOGIN` 提交（`Send` 的拨号与整个会话共用 `SendTimeout` 和调用方截止中较早的一个；STARTTLS 后以升级后的 EHLO 判断认证能力），`validate.go` 校验 `Target` 并生成测试邮件主题、正文与摘要。控制中心本机测试发送与 Agent 节点上的发送共用此包。
+
+```text
+email.go                  连接、TLS/STARTTLS、EHLO/AUTH/MAIL/RCPT/DATA 会话与错误文案
+validate.go               Target 校验、默认端口、测试邮件文本与摘要
+*_test.go                 STARTTLS 后认证能力与整体截止时间的协议层测试
+```
 
 ## frontend/ — 前端
 
