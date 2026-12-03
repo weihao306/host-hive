@@ -60,7 +60,7 @@
     <use href="#monitor" x="29" y="549" width="18" height="18"/>
     <use href="#database" x="29" y="601" width="18" height="18"/>
     <use href="#calendar" x="29" y="653" width="18" height="18"/>
-    <use href="#mail" x="29" y="705" width="18" height="18" color="#6DE1BE"/>
+    <use href="#shield" x="29" y="705" width="18" height="18" color="#6DE1BE"/>
   </g>
   <a href="../overview/node-detail.svg" aria-label="返回概览设计稿">
     <rect x="12" y="224" width="226" height="44" rx="9" fill="transparent"/>
@@ -74,9 +74,12 @@
   <text x="59" y="563" class="side">监控</text>
   <text x="59" y="615" class="side">数据库</text><text x="158" y="615" class="side-muted tiny">即将支持</text>
   <text x="59" y="667" class="side">计划任务</text><text x="158" y="667" class="side-muted tiny">即将支持</text>
-  <rect x="12" y="685" width="226" height="44" rx="9" fill="#24413D"/>
-  <rect x="12" y="685" width="3" height="44" rx="1.5" fill="#54D6B0"/>
-  <text x="59" y="713" class="light strong">告警邮件</text>
+  <text x="59" y="719" class="light strong">安全</text>
+  <use href="#chevron" x="209" y="712" color="#89AAA1"/>
+  <path d="M38 733v17h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="54" y="733" width="184" height="34" rx="8" fill="#24413D"/>
+  <rect x="54" y="733" width="3" height="34" rx="1.5" fill="#54D6B0"/>
+  <text x="65" y="754" class="light strong">告警通知</text>
 
   <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
   <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>

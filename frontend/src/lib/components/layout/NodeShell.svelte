@@ -27,10 +27,22 @@
   } = $props();
 
   interface NodeNavItem {
-    key: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails";
+    key: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring";
     label: string;
     href: string;
     icon: string;
+  }
+
+  // 分组行本身不是页面，只把同一主题下的页面缩进在一起。
+  interface NodeNavGroup {
+    label: string;
+    icon: string;
+    children: Array<{
+      key: "alert-emails";
+      label: string;
+      href: string;
+      icon: string;
+    }>;
   }
 
   const nav = $derived<NodeNavItem[]>([
@@ -76,13 +88,27 @@
       href: `/nodes/${encodeURIComponent(nodeId)}/monitoring`,
       icon: '<path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/>',
     },
-    {
-      key: "alert-emails",
-      label: "告警邮件",
-      href: `/nodes/${encodeURIComponent(nodeId)}/alert-emails`,
-      icon: '<path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/>',
-    },
   ]);
+
+  // 「安全」是节点控制台的分组，本身没有页面；当前分组内的页面只有告警通知。
+  const securityGroup = $derived<NodeNavGroup>({
+    label: "安全",
+    icon: '<path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/>',
+    children: [
+      {
+        key: "alert-emails",
+        label: "告警通知",
+        href: `/nodes/${encodeURIComponent(nodeId)}/alert-emails`,
+        icon: '<path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/>',
+      },
+    ],
+  });
+
+  const securityActive = $derived(
+    securityGroup.children.some((item) => item.key === active),
+  );
+
+  let securityOpen = $state(true);
 
   const disabledNav: Array<{ label: string; icon: string }> = [
     {
@@ -93,7 +119,6 @@
       label: "计划任务",
       icon: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6M16 2v6M8 13h8"/>',
     },
-    { label: "安全", icon: '<path d="M12 3v19M5 9l7 7 7-7M3 21h18"/>' },
   ];
 </script>
 
@@ -169,6 +194,64 @@
         <small>即将支持</small>
       </span>
     {/each}
+    <button
+      class="node-nav nav-group"
+      class:group-active={securityActive}
+      type="button"
+      aria-expanded={securityOpen}
+      aria-controls="node-nav-security"
+      onclick={() => (securityOpen = !securityOpen)}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        {@html securityGroup.icon}
+      </svg>
+      <span>{securityGroup.label}</span>
+      <svg
+        class="group-caret"
+        viewBox="0 0 8 8"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m0 0 4 4 4-4"></path>
+      </svg>
+    </button>
+    {#if securityOpen}
+      <div class="nav-group-children" id="node-nav-security">
+        {#each securityGroup.children as item (item.key)}
+          <a
+            class="node-nav child"
+            class:active={active === item.key}
+            href={item.href}
+            aria-current={active === item.key ? "page" : undefined}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              {@html item.icon}
+            </svg>
+            <span>{item.label}</span>
+          </a>
+        {/each}
+      </div>
+    {/if}
   </nav>
 
   <div class="sidebar-bottom">
@@ -374,6 +457,77 @@
     cursor: default;
   }
 
+  .nav-group {
+    width: 100%;
+    border: 0;
+    background: none;
+    color: #b3c4c0;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nav-group .group-caret {
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    color: #89aaa1;
+  }
+
+  .nav-group[aria-expanded="false"] .group-caret {
+    transform: rotate(-90deg);
+  }
+
+  /* 分组内的页面当前激活时，分组行与其中的图标同色，与 docs/mockups/security/ 一致。 */
+  .nav-group.group-active {
+    color: #f1fffa;
+    font-weight: 600;
+  }
+
+  .nav-group.group-active > svg:first-of-type {
+    color: #6de1be;
+  }
+
+  /* 分组内的页面缩进，挂在分组图标下方的树线上。 */
+  .nav-group-children {
+    position: relative;
+    margin-left: 42px;
+    display: grid;
+    gap: 2px;
+  }
+
+  .nav-group-children::before {
+    content: "";
+    position: absolute;
+    left: -16px;
+    top: -4px;
+    bottom: 17px;
+    width: 1.4px;
+    border-radius: 1px;
+    background: #78958e;
+  }
+
+  .node-nav.child {
+    min-height: 34px;
+    padding-left: 11px;
+  }
+
+  .node-nav.child > svg {
+    display: none;
+  }
+
+  .node-nav.child::after {
+    content: "";
+    position: absolute;
+    left: -17px;
+    top: 50%;
+    width: 17px;
+    height: 1.4px;
+    border-radius: 1px;
+    background: #78958e;
+  }
+
   .sidebar-bottom {
     margin-top: auto;
     display: block;
@@ -542,6 +696,26 @@
     .node-nav svg {
       width: 19px;
       height: 19px;
+    }
+
+    .nav-group .group-caret,
+    .nav-group-children::before,
+    .node-nav.child::after {
+      display: none;
+    }
+
+    /* 图标栏里没有缩进位置，分组内的页面按独立图标行显示。 */
+    .nav-group-children {
+      margin-left: 0;
+    }
+
+    .node-nav.child {
+      min-height: 44px;
+      padding-left: 0;
+    }
+
+    .node-nav.child > svg {
+      display: block;
     }
 
     .sidebar-bottom {

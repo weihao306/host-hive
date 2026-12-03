@@ -75,7 +75,7 @@
 </script>
 
 {#if node}
-  <NodeShell nodeId={pathNodeID} active="alert-emails" nodeName={node.name || node.hostname} statusLabel={node.status} online={node.status === "online"} address={node.ip || "—"} trail={[{ label: "告警邮件" }]}>
+  <NodeShell nodeId={pathNodeID} active="alert-emails" nodeName={node.name || node.hostname} statusLabel={node.status} online={node.status === "online"} address={node.ip || "—"}>
     <div class="page">
       <div class="heading"><div><p class="eyebrow">安全 / 告警通知</p><h1>告警通知</h1><p>配置当前节点的 SMTP 并测试发送。自动告警尚未接入。</p></div></div>
       {#if error}<p class="feedback error" role="alert">{error}</p>{/if}

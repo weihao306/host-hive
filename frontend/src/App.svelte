@@ -91,7 +91,7 @@
     tasks: "任务日志",
     files: "文件",
     monitoring: "监控",
-    "alert-emails": "告警邮件",
+    "alert-emails": "告警通知",
     terminal: "终端",
     "not-found": "页面不存在",
   };
