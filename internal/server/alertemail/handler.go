@@ -45,6 +45,7 @@ type Store interface {
 	RecordAlertNotification(ctx context.Context, nodeID string, entry types.AlertNotificationInput) error
 	ListAlertNotifications(ctx context.Context, nodeID string, filter storage.AlertNotificationFilter) (types.AlertNotificationList, error)
 	GetAlertNotification(ctx context.Context, nodeID, id string) (types.AlertNotification, error)
+	ListAlertEmailTests(ctx context.Context, nodeID, configID string) ([]types.AlertEmailTestLog, error)
 }
 
 // sendTestFunc 抽象一次带主题与正文的 SMTP 提交，便于处理器测试注入；
@@ -91,6 +92,7 @@ func (s *Handler) Register(r gin.IRoutes) {
 	r.POST("/nodes/:id/alert-emails/test", s.TestEmail)
 	r.GET("/nodes/:id/alert-emails/notifications", s.ListNotifications)
 	r.GET("/nodes/:id/alert-emails/notifications/:logID", s.GetNotification)
+	r.GET("/nodes/:id/alert-emails/:configID/tests", s.ListTests)
 	r.PUT("/nodes/:id/alert-emails/:configID", s.UpdateEmail)
 	r.DELETE("/nodes/:id/alert-emails/:configID", s.DeleteEmail)
 }

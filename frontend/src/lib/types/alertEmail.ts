@@ -35,3 +35,10 @@ export interface AlertEmailTestStatus {
   status: string;
   message: string;
 }
+export interface AlertEmailTestLog {
+  id: string;
+  config_name: string;
+  success: boolean;
+  message: string;
+  created_at: string;
+}

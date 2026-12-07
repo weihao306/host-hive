@@ -157,10 +157,11 @@ func mergeTestInput(saved types.AlertEmail, savedPassword string, in types.Alert
 	return targetFromInput(input)
 }
 
-// recordAlertTest 把一次测试发送写进该节点的通知日志（成功与失败都记录，
-// 未保存配置的直接发送同样记录，config_id 留空）。日志是展示用审计，写入
-// 失败只记日志，不影响测试发送本身的响应。
+// recordAlertTest 记录已保存配置的测试发送结果；写入失败不影响测试响应。
 func (s *Handler) recordAlertTest(c *gin.Context, nodeID, configID, configName string, target email.Target, sendErr error) {
+	if configID == "" {
+		return
+	}
 	entry := types.AlertNotificationInput{
 		Event:      types.AlertEventTest,
 		EventLabel: types.AlertEventTestLabel,

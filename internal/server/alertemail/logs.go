@@ -178,7 +178,9 @@ func (s *Handler) ListNotifications(c *gin.Context) {
 			failure.write(c)
 			return
 		}
-		c.JSON(http.StatusOK, notificationList(result.Notifications))
+		list := notificationList(result.Notifications)
+		list.Page, list.PageSize = query.Page, query.PageSize
+		c.JSON(http.StatusOK, list)
 		return
 	}
 	filter, err := notificationFilter(query)
@@ -250,4 +252,45 @@ func (s *Handler) GetNotification(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, record)
+}
+
+// ListTests 保留配置页的测试历史接口，兼容仍使用 logs 请求的旧版 Agent。
+//
+// @Summary 邮件配置最近的测试记录
+// @Description 返回当前节点指定配置的最近 10 条测试记录，新记录在前。兼容新版与旧版 Agent。需要管理员会话。
+// @Tags 告警邮件
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param configID path string true "配置 ID"
+// @Success 200 {array} types.AlertEmailTestLog "测试记录（可为空数组）"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 500 {object} apiError "无法读取测试记录"
+// @Failure 502 {object} apiError "该节点报告执行失败"
+// @Failure 504 {object} apiError "Agent 节点未响应"
+// @Router /api/nodes/{id}/alert-emails/{configID}/tests [get]
+func (s *Handler) ListTests(c *gin.Context) {
+	node, ok := s.alertNode(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	configID := c.Param("configID")
+	if node.ConnectionType != "local" {
+		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
+			Kind: types.AgentAlertEmailLogs, ConfigID: configID,
+		})
+		if failure != nil {
+			failure.write(c)
+			return
+		}
+		c.JSON(http.StatusOK, nonNil(result.Tests))
+		return
+	}
+	logs, err := s.store.ListAlertEmailTests(c.Request.Context(), node.ID, configID)
+	if err != nil {
+		s.logger.Error("list alert email tests failed", "node_id", node.ID, "config_id", configID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取测试记录"})
+		return
+	}
+	c.JSON(http.StatusOK, nonNil(logs))
 }

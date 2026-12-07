@@ -72,8 +72,14 @@ type AlertEmailTestStatus struct {
 }
 
 // 测试发送的记录与其他告警邮件发送记录一样保存在通知日志里，见
-// pkg/types/alert_notification.go；邮件配置编辑区通过通知日志接口按
-// config_id 查询自己最近的发送结果。
+// pkg/types/alert_notification.go。
+type AlertEmailTestLog struct {
+	ID         string    `json:"id"`
+	ConfigName string    `json:"config_name"`
+	Success    bool      `json:"success"`
+	Message    string    `json:"message"`
+	CreatedAt  time.Time `json:"created_at"`
+}
 
 // 告警邮件 pull channel 的请求 kind：邮件配置、通知日志和测试发送都保存在节点
 // 自己的 SQLite 数据库中（本机即控制中心主库；Agent 即该节点的本地库），因此
@@ -85,6 +91,7 @@ const (
 	AgentAlertEmailConfigUpdate  = "config_update"
 	AgentAlertEmailConfigDelete  = "config_delete"
 	AgentAlertEmailTest          = "test"
+	AgentAlertEmailLogs          = "logs" // Configuration history, compatible with older agents and servers.
 	AgentAlertEmailNotifications = "notifications"
 	AgentAlertEmailNotification  = "notification"
 )
@@ -119,6 +126,7 @@ type AgentAlertEmailResult struct {
 	Error         string                 `json:"error,omitempty"`
 	Configs       []AlertEmail           `json:"configs,omitempty"`
 	Config        *AlertEmail            `json:"config,omitempty"`
+	Tests         []AlertEmailTestLog    `json:"tests,omitempty"`
 	Notifications *AlertNotificationList `json:"notifications,omitempty"`
 	Notification  *AlertNotification     `json:"notification,omitempty"`
 	Message       string                 `json:"message,omitempty"`

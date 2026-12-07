@@ -186,11 +186,13 @@ func (s *Store) ListAlertNotifications(ctx context.Context, nodeID string, filte
 	}
 	now := time.Now().UTC()
 	windowStart := now.Add(-alertNotificationRetention)
+	since := windowStart
+	if filter.Since.After(since) {
+		since = filter.Since
+	}
 	filtered := func() *gorm.DB {
-		query := s.db.WithContext(ctx).Model(&AlertNotificationLog{}).Where("node_id = ?", nodeID)
-		if !filter.Since.IsZero() && filter.Since.After(windowStart) {
-			query = query.Where("sort_key >= ?", filter.Since.UTC().UnixNano())
-		}
+		query := s.db.WithContext(ctx).Model(&AlertNotificationLog{}).
+			Where("node_id = ? AND sort_key >= ?", nodeID, since.UnixNano())
 		if filter.Event != "" {
 			query = query.Where("event = ?", filter.Event)
 		}
@@ -205,7 +207,7 @@ func (s *Store) ListAlertNotifications(ctx context.Context, nodeID string, filte
 		}
 		if filter.Query != "" {
 			like := "%" + escapeLikePattern(filter.Query) + "%"
-			query = query.Where("event_label LIKE ? ESCAPE '\\' OR recipients LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR config_name LIKE ? ESCAPE '\\'", like, like, like, like, like)
+			query = query.Where("(event_label LIKE ? ESCAPE '\\' OR recipients LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR config_name LIKE ? ESCAPE '\\')", like, like, like, like, like)
 		}
 		return query
 	}
@@ -245,7 +247,8 @@ func (s *Store) ListAlertNotifications(ctx context.Context, nodeID string, filte
 // GetAlertNotification 返回单条通知日志；不存在返回 ErrAlertNotificationNotFound。
 func (s *Store) GetAlertNotification(ctx context.Context, nodeID, id string) (types.AlertNotification, error) {
 	var record AlertNotificationLog
-	err := s.db.WithContext(ctx).Where("node_id = ? AND id = ?", nodeID, id).Take(&record).Error
+	cutoff := time.Now().Add(-alertNotificationRetention).UnixNano()
+	err := s.db.WithContext(ctx).Where("node_id = ? AND id = ? AND sort_key >= ?", nodeID, id, cutoff).Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return types.AlertNotification{}, ErrAlertNotificationNotFound
 	}
@@ -253,6 +256,30 @@ func (s *Store) GetAlertNotification(ctx context.Context, nodeID, id string) (ty
 		return types.AlertNotification{}, fmt.Errorf("get alert notification: %w", err)
 	}
 	return record.toTypes(), nil
+}
+
+// ListAlertEmailTests projects notification rows into the legacy test history format.
+func (s *Store) ListAlertEmailTests(ctx context.Context, nodeID, configID string) ([]types.AlertEmailTestLog, error) {
+	var records []AlertNotificationLog
+	cutoff := time.Now().Add(-alertNotificationRetention).UnixNano()
+	err := s.db.WithContext(ctx).
+		Where("node_id = ? AND config_id = ? AND event = ? AND sort_key >= ?", nodeID, configID, types.AlertEventTest, cutoff).
+		Order("sort_key DESC").Order("id DESC").Limit(10).Find(&records).Error
+	if err != nil {
+		return nil, fmt.Errorf("list alert email tests: %w", err)
+	}
+	logs := make([]types.AlertEmailTestLog, 0, len(records))
+	for _, record := range records {
+		message := record.Detail
+		if record.Success && record.Summary != "" {
+			message = record.Summary
+		}
+		logs = append(logs, types.AlertEmailTestLog{
+			ID: record.ID, ConfigName: record.ConfigName, Success: record.Success,
+			Message: message, CreatedAt: record.CreatedAt.UTC(),
+		})
+	}
+	return logs, nil
 }
 
 func (l AlertNotificationLog) toTypes() types.AlertNotification {

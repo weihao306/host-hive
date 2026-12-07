@@ -79,6 +79,10 @@ func (s *stubStore) RecordAlertNotification(context.Context, string, types.Alert
 	return storage.ErrAlertEmailNotFound
 }
 
+func (s *stubStore) ListAlertEmailTests(context.Context, string, string) ([]types.AlertEmailTestLog, error) {
+	return nil, nil
+}
+
 // listCalls 记录控制中心侧对通知日志方法的调用：Agent 节点的日志只存在节点
 // 自己的数据库里，控制台请求不应触达主库。
 type notificationCall struct {

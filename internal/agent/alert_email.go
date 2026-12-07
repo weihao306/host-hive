@@ -117,6 +117,9 @@ func executeAgentAlertEmail(ctx context.Context, store *storage.Store, nodeID st
 		}
 		list, err := store.ListAlertNotifications(ctx, nodeID, filter)
 		result.Notifications, result.OK, result.Error = &list, err == nil, errorText(err)
+	case types.AgentAlertEmailLogs:
+		logs, err := store.ListAlertEmailTests(ctx, nodeID, request.ConfigID)
+		result.Tests, result.OK, result.Error = logs, err == nil, errorText(err)
 	case types.AgentAlertEmailNotification:
 		record, err := store.GetAlertNotification(ctx, nodeID, request.NotificationID)
 		if errors.Is(err, storage.ErrAlertNotificationNotFound) {
@@ -246,10 +249,11 @@ func sendAgentAlertEmailTest(ctx context.Context, store *storage.Store, nodeID s
 	return email.Summary(target), true, ""
 }
 
-// recordAgentAlertTest 把本节点发出的一次测试发送写进本节点的通知日志（成功与
-// 失败都记录，未保存配置的直接发送同样记录，config_id 留空）。日志是展示用
-// 审计，写入失败不影响测试发送的回报。
+// recordAgentAlertTest 记录已保存配置的测试发送结果；写入失败不影响测试回报。
 func recordAgentAlertTest(ctx context.Context, store *storage.Store, nodeID, configID, configName string, target email.Target, sendErr error) {
+	if configID == "" {
+		return
+	}
 	entry := types.AlertNotificationInput{
 		Event:      types.AlertEventTest,
 		EventLabel: types.AlertEventTestLabel,

@@ -25,8 +25,7 @@ func recordTest(t *testing.T, store *Store, nodeID string, entry types.AlertNoti
 	}
 }
 
-// allWindow returns a filter without a time window, i.e. the whole retention
-// window: the storage layer only adds a lower bound when the caller asks for one.
+// allWindow uses the full retention window.
 func allWindow() AlertNotificationFilter {
 	return AlertNotificationFilter{Limit: 100}
 }
@@ -49,6 +48,7 @@ func TestAlertNotificationRecordsAndPrunesRetentionWindow(t *testing.T) {
 	if err := store.db.Create(&AlertNotificationLog{
 		ID:          "mail_other_old",
 		NodeID:      "agent_1",
+		SortKey:     cutoff.UnixNano(),
 		Event:       types.AlertEventTest,
 		EventLabel:  types.AlertEventTestLabel,
 		TriggeredAt: Timestamp{Time: cutoff},
@@ -70,12 +70,19 @@ func TestAlertNotificationRecordsAndPrunesRetentionWindow(t *testing.T) {
 		t.Fatalf("retention_days = %d, want %d", list.RetentionDays, AlertNotificationRetention())
 	}
 	// Pruning is per node; another node's aged row is untouched.
-	other, err := store.ListAlertNotifications(ctx, "agent_1", AlertNotificationFilter{Limit: 10})
+	var otherCount int64
+	if err := store.db.Model(&AlertNotificationLog{}).Where("id = ?", "mail_other_old").Count(&otherCount).Error; err != nil || otherCount != 1 {
+		t.Fatalf("aged row on other node: count = %d, err = %v", otherCount, err)
+	}
+	other, err := store.ListAlertNotifications(ctx, "agent_1", AlertNotificationFilter{Since: time.Now().Add(-alertNotificationRetention), Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other.Total != 1 {
-		t.Fatalf("other node total = %d, want its aged row kept until it writes again", other.Total)
+	if other.Total != 0 || len(other.Logs) != 0 || len(other.Events) != 0 {
+		t.Fatalf("30-day list includes an expired row: %+v", other)
+	}
+	if _, err := store.GetAlertNotification(ctx, "agent_1", "mail_other_old"); !errors.Is(err, ErrAlertNotificationNotFound) {
+		t.Fatalf("expired detail error = %v, want not found", err)
 	}
 }
 
@@ -199,6 +206,16 @@ func TestAlertNotificationListFiltersAndEvents(t *testing.T) {
 	}
 	if page1.Logs[0].ID == page2.Logs[0].ID {
 		t.Fatalf("pages overlap: %s", page1.Logs[0].ID)
+	}
+}
+
+func TestAlertNotificationSearchStaysOnNode(t *testing.T) {
+	store, _ := openTestStore(t)
+	recordTest(t, store, "local", types.AlertNotificationInput{Detail: "SMTP timeout"})
+	recordTest(t, store, "agent_1", types.AlertNotificationInput{Recipients: "timeout@example.com"})
+	list, err := store.ListAlertNotifications(context.Background(), "local", AlertNotificationFilter{Query: "timeout", Limit: 10})
+	if err != nil || list.Total != 1 || len(list.Logs) != 1 || list.Logs[0].Detail != "SMTP timeout" {
+		t.Fatalf("search result = %+v, err = %v", list, err)
 	}
 }
 

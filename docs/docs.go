@@ -2233,6 +2233,75 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/alert-emails/{configID}/tests": {
+            "get": {
+                "description": "返回当前节点指定配置的最近 10 条测试记录，新记录在前。兼容新版与旧版 Agent。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "邮件配置最近的测试记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "配置 ID",
+                        "name": "configID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "测试记录（可为空数组）",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.AlertEmailTestLog"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取测试记录",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/files": {
             "get": {
                 "description": "读取本机或 Agent 节点的目录内容，目录排在文件之前、名称升序；默认过滤隐藏项。\npath 省略时使用节点设置的默认根目录。路径必须是绝对路径且位于白名单内，\n解析符号链接后仍须位于白名单内，否则返回 403。Agent 通过文件通道读取；未连接返回 503，操作超时返回 504。",
@@ -8208,6 +8277,12 @@ const docTemplate = `{
                 },
                 "ok": {
                     "type": "boolean"
+                },
+                "tests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertEmailTestLog"
+                    }
                 }
             }
         },
@@ -8526,6 +8601,26 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "types.AlertEmailTestLog": {
+            "type": "object",
+            "properties": {
+                "config_name": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
                 }
             }
         },

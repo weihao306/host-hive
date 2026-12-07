@@ -187,6 +187,7 @@ make rpm SAVE_IMAGE=1
 | `PUT` | `/api/nodes/:id/alert-emails/:configID` | 更新 SMTP 配置；密码留空时保留已有密码 |
 | `DELETE` | `/api/nodes/:id/alert-emails/:configID` | 删除 SMTP 配置；该配置已有的通知日志保留，其中的 `config_name` 保持发送当时的名称 |
 | `POST` | `/api/nodes/:id/alert-emails/test` | 使用临时或已保存配置发送测试邮件；使用已保存配置时本次发送会记录到通知日志 |
+| `GET` | `/api/nodes/:id/alert-emails/:configID/tests` | 查看该配置最近 10 条测试记录；支持分批升级期间的新旧 Agent。独立的「通知日志」分区需要 Agent 支持通知日志协议 |
 | `GET` | `/api/nodes/:id/alert-emails/notifications` | 分页获取当前节点的告警邮件发送记录；支持 `range`（`24h`、`7d`、`30d`，默认 `7d`，最大窗口即保留窗口）、`event`、`status`（`sent`、`failed`）、`config_id`、`search`（最长 200 字符）、`page` 和 `page_size`（默认 25，最大 100）；响应含命中总数、当前页记录、`retention_days` 和可选事件列表（按保留窗口统计）。非法筛选返回 `400`。本机读取主库，Agent 在目标节点的指标库执行同样的筛选与分页，通道不可用返回 `503`、超时返回 `504`、节点报错返回 `502` |
 | `GET` | `/api/nodes/:id/alert-emails/notifications/:logID` | 获取单条发送记录，含失败原因和邮件正文摘要；记录不存在返回 `404` |
 | `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |

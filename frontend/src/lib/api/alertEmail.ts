@@ -3,6 +3,7 @@ import type {
   AlertEmail,
   AlertEmailInput,
   AlertEmailSettings,
+  AlertEmailTestLog,
   AlertEmailTestStatus,
 } from "../types/alertEmail";
 
@@ -20,6 +21,10 @@ export function setAlertEmailSettings(nodeId: string, input: AlertEmailSettings)
 
 export function listAlertEmails(nodeId: string): Promise<{ configs: AlertEmail[] }> {
   return apiFetch<{ configs: AlertEmail[] }>(`${base(nodeId)}`);
+}
+
+export function listAlertEmailTests(nodeId: string, id: string, signal?: AbortSignal): Promise<AlertEmailTestLog[]> {
+  return apiFetch<AlertEmailTestLog[]>(`${base(nodeId)}/${encodeURIComponent(id)}/tests`, { signal });
 }
 
 export function createAlertEmail(nodeId: string, input: AlertEmailInput): Promise<AlertEmail> {

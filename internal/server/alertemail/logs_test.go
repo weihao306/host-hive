@@ -177,7 +177,7 @@ func TestAgentNotificationQueriesRunOnTheNode(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &list); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if list.Total != 1 || len(list.Logs) != 1 || list.Logs[0].ID != "mail_node" {
+	if list.Total != 1 || list.Page != 2 || list.PageSize != 5 || len(list.Logs) != 1 || list.Logs[0].ID != "mail_node" {
 		t.Fatalf("list = %+v, want the node's own rows", list)
 	}
 	if list.RetentionDays != storage.AlertNotificationRetention() {
@@ -203,6 +203,28 @@ func TestAgentNotificationQueriesRunOnTheNode(t *testing.T) {
 
 	if calls := handler.store.(*stubStore).notificationCalls; len(calls) != 0 {
 		t.Fatalf("store calls = %+v, want the control plane to read nothing for agent nodes", calls)
+	}
+}
+
+func TestLegacyAlertEmailHistoryThroughAgent(t *testing.T) {
+	_, router, woken := newChannelTest(t, 4*time.Second)
+	done := requestConsole(router, http.MethodGet, "/api/nodes/agent_1/alert-emails/eml_1/tests", "")
+	awaitWake(t, woken, "agent_1")
+	pulled := agentPull(t, router, "node-token")
+	if len(pulled.Requests) != 1 || pulled.Requests[0].Kind != "logs" || pulled.Requests[0].ConfigID != "eml_1" {
+		t.Fatalf("legacy history request = %+v", pulled.Requests)
+	}
+	result := types.AgentAlertEmailResult{
+		ID: pulled.Requests[0].ID, Kind: "logs", OK: true,
+		Tests: []types.AlertEmailTestLog{{ID: "test_1", Message: "SMTP timeout"}},
+	}
+	if got := agentReport(t, router, "node-token", result); got.Code != http.StatusOK {
+		t.Fatalf("legacy report = %d %s", got.Code, got.Body.String())
+	}
+	response := awaitConsole(t, done)
+	var records []types.AlertEmailTestLog
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &records) != nil || len(records) != 1 || records[0].Message != "SMTP timeout" {
+		t.Fatalf("legacy history = %d %s", response.Code, response.Body.String())
 	}
 }
 

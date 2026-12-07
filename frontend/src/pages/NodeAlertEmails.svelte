@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import {
     createAlertEmail,
     deleteAlertEmail,
+    listAlertEmailTests,
     listAlertEmails,
     testAlertEmail,
     updateAlertEmail,
@@ -10,7 +11,7 @@
   import { getAlertNotification, listAlertNotifications } from "../lib/api/alertNotification";
   import { ApiError } from "../lib/api/client";
   import { getNode } from "../lib/api/nodes";
-  import type { AlertEmail, AlertEmailInput } from "../lib/types/alertEmail";
+  import type { AlertEmail, AlertEmailInput, AlertEmailTestLog } from "../lib/types/alertEmail";
   import type { AlertNotification, AlertNotificationOption } from "../lib/types/alertNotification";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
@@ -45,7 +46,11 @@
     if (key === "config") url.searchParams.delete("tab");
     else url.searchParams.set("tab", key);
     window.history.replaceState({}, "", url);
-    if (key === "logs" && logs.length === 0) void loadLogs();
+    if (key === "logs") void loadLogs();
+    else {
+      logsRequest?.abort();
+      closeLog();
+    }
   }
 
   let node = $state<Node | null>(null);
@@ -58,8 +63,11 @@
   let message = $state("");
   let error = $state("");
 
-  // 邮件配置编辑区里的「最近测试记录」直接读通知日志，不再另有一套记录。
-  let history = $state<AlertNotification[]>([]);
+  let history = $state<AlertEmailTestLog[]>([]);
+  let historyError = $state("");
+  let historyRequest: AbortController | undefined;
+  let logsRequest: AbortController | undefined;
+  let detailRequest: AbortController | undefined;
 
   // 通知日志的筛选与分页，参数名与服务端一致；保留天数取自接口，页面不硬编码。
   let range = $state("7d");
@@ -118,23 +126,29 @@
   });
 
   function edit(config: AlertEmail) {
+    if (selectedId !== config.id) history = [];
     selectedId = config.id;
     form = { name: config.name, enabled: config.enabled, smtp_host: config.smtp_host, smtp_port: config.smtp_port, security: config.security, username: config.username, password: "", from: config.from, to: config.to };
     void loadHistory(config.id);
   }
-  // loadHistory 读该配置最近的测试发送记录（通知日志按 config_id 与 test 事件筛选）。
   async function loadHistory(id: string) {
+    historyRequest?.abort();
+    const request = new AbortController();
+    historyRequest = request;
+    historyError = "";
     try {
-      const result = await listAlertNotifications(pathNodeID, { range: "30d", event: "test", config_id: id, page: 1, page_size: 10 });
-      history = result.logs;
-    } catch {
-      history = [];
+      const result = await listAlertEmailTests(pathNodeID, id, request.signal);
+      if (!request.signal.aborted) history = result;
+    } catch (value) {
+      if (!request.signal.aborted) historyError = displayError(value);
     }
   }
   function newConfig() {
+    historyRequest?.abort();
     selectedId = "";
     form = blankInput();
     history = [];
+    historyError = "";
     message = "";
     error = "";
   }
@@ -143,12 +157,12 @@
     error = "";
     try {
       node = await getNode(pathNodeID);
+      if (activeSection === "logs") void loadLogs();
       configs = (await listAlertEmails(pathNodeID)).configs;
       if (selectedId) {
         const current = configs.find((item) => item.id === selectedId);
         if (current) edit(current);
       }
-      if (activeSection === "logs") await loadLogs();
     } catch (value) {
       error = displayError(value);
     } finally {
@@ -188,18 +202,23 @@
     try {
       const result = await testAlertEmail(pathNodeID, { ...form, config_id: selectedId || undefined });
       message = result.message || "测试邮件已发送。";
-      if (selectedId) await loadHistory(selectedId);
     } catch (value) {
       error = displayError(value);
     } finally {
       testing = false;
+      if (selectedId) void loadHistory(selectedId);
+      if (activeSection === "logs") void loadLogs();
     }
   }
 
   // loadLogs 按当前筛选读取一页通知日志；页码超出范围时回到最后一页重读一次。
   async function loadLogs(retry = true) {
+    logsRequest?.abort();
+    const request = new AbortController();
+    logsRequest = request;
     logsLoading = true;
     logsError = "";
+    logs = [];
     try {
       const result = await listAlertNotifications(pathNodeID, {
         range,
@@ -208,7 +227,8 @@
         search,
         page,
         page_size: pageSize,
-      });
+      }, request.signal);
+      if (request.signal.aborted) return;
       logs = result.logs;
       events = result.events;
       total = result.total;
@@ -219,10 +239,9 @@
         await loadLogs(false);
       }
     } catch (value) {
-      logsError = displayError(value);
-      logs = [];
+      if (!request.signal.aborted) logsError = displayError(value);
     } finally {
-      logsLoading = false;
+      if (!request.signal.aborted) logsLoading = false;
     }
   }
   function applyFilter(apply: () => void) {
@@ -246,21 +265,36 @@
   }
   // openLog 先展示列表里已有的行，再补上服务端返回的完整发送详情。
   async function openLog(record: AlertNotification) {
+    detailRequest?.abort();
+    const request = new AbortController();
+    detailRequest = request;
     detail = record;
     detailLoading = true;
     try {
-      detail = await getAlertNotification(pathNodeID, record.id);
+      const result = await getAlertNotification(pathNodeID, record.id, request.signal);
+      if (!request.signal.aborted) detail = result;
     } catch (value) {
+      if (request.signal.aborted) return;
       detail = null;
       logsError = displayError(value);
     } finally {
-      detailLoading = false;
+      if (!request.signal.aborted) detailLoading = false;
     }
   }
+  function closeLog() {
+    detailRequest?.abort();
+    detail = null;
+    detailLoading = false;
+  }
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && detail) detail = null;
+    if (event.key === "Escape" && detail) closeLog();
   }
   onMount(refresh);
+  onDestroy(() => {
+    historyRequest?.abort();
+    logsRequest?.abort();
+    detailRequest?.abort();
+  });
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -289,7 +323,7 @@
         <section class="panel editor"><h2>{selectedId ? "编辑邮件配置" : "新增邮件配置"}</h2><form onsubmit={(event) => { event.preventDefault(); void save(); }}>
           <div class="grid"><label>配置名称<input required maxlength="64" bind:value={form.name} /></label><label>SMTP 服务器<input required bind:value={form.smtp_host} placeholder="smtp.example.com" /></label><label>端口<input type="number" min="0" max="65535" bind:value={form.smtp_port} placeholder="按加密方式默认" /></label><label>加密方式<select bind:value={form.security}><option value="tls">TLS</option><option value="starttls">STARTTLS</option><option value="none">无加密</option></select></label><label>SMTP 用户名<input bind:value={form.username} /></label><label>密码或授权码<input type="password" autocomplete="new-password" bind:value={form.password} placeholder={selectedId ? "留空保留已保存密码" : "可选"} /></label><label>发件人地址<input required type="email" bind:value={form.from} /></label><label>收件人地址<input required bind:value={form.to} placeholder="ops@example.com,admin@example.com" /></label></div>
           <div class="actions"><button type="button" class="secondary" disabled={testing} onclick={() => void sendTest()}>✉ 测试发送</button><span class="spacer"></span><button type="button" class="secondary" onclick={newConfig}>取消</button><button class="primary" disabled={saving}>{saving ? "保存中…" : "保存配置"}</button></div>
-        </form>{#if selectedId}<div class="history"><h3>最近测试记录</h3>{#if history.length === 0}<p class="empty">暂无测试记录。</p>{:else}{#each history as item (item.id)}<div><span class:bad={item.status === "failed"}>{statusLabel(item.status)}</span><b>{noteText(item)}</b><time>{formatTime(item.created_at)}</time></div>{/each}{/if}</div>{/if}</section>
+        </form>{#if selectedId}<div class="history"><h3>最近测试记录</h3>{#if historyError}<p class="feedback error" role="alert">{historyError}</p>{:else if history.length === 0}<p class="empty">暂无测试记录。</p>{:else}{#each history as item (item.id)}<div><span class:bad={!item.success}>{item.success ? "已发送" : "发送失败"}</span><b>{item.message.trim() || "—"}</b><time>{formatTime(item.created_at)}</time></div>{/each}{/if}</div>{/if}</section>
       {:else}
         <section class="panel logs">
           <div class="panel-title"><div><h2>通知日志</h2><p>按时间、事件和发送结果检索；打开记录查看发送详情。当前只有手动测试发送会写入日志，自动告警尚未接入。</p></div><span class="retention">{retentionDays ? `保留最近 ${retentionDays} 天` : "保留窗口由服务端给出"}</span></div>
@@ -302,7 +336,7 @@
           </div>
           {#if logsError}<p class="feedback error" role="alert">{logsError}</p>{/if}
           {#if logsLoading && logs.length === 0}<p class="empty">正在读取通知日志…</p>
-          {:else if logs.length === 0}<p class="empty">没有匹配的通知记录。</p>
+          {:else if logs.length === 0}{#if !logsError}<p class="empty">没有匹配的通知记录。</p>{/if}
           {:else}
             <div class="table-wrap"><table><thead><tr><th>发送时间</th><th>通知事件</th><th>收件人</th><th>发送状态</th><th>说明</th></tr></thead><tbody>
               {#each logs as record (record.id)}
@@ -331,7 +365,7 @@
     {#if detail}
       <div class="log-modal" role="dialog" aria-modal="true" aria-label="通知发送详情">
         <div class="log-dialog">
-          <button type="button" class="close" onclick={() => (detail = null)} aria-label="关闭">×</button>
+          <button type="button" class="close" onclick={closeLog} aria-label="关闭">×</button>
           <h2>通知发送详情</h2>
           <p class="log-id">日志编号 · {detail.id}</p>
           <dl>
@@ -350,7 +384,7 @@
             <div><dt>通知内容摘要</dt><dd>{detail.summary || "—"}</dd></div>
           </dl>
           {#if detailLoading}<p class="empty">正在读取发送详情…</p>{/if}
-          <div class="log-actions"><button type="button" class="secondary" onclick={() => (detail = null)}>返回通知日志</button></div>
+          <div class="log-actions"><button type="button" class="secondary" onclick={closeLog}>返回通知日志</button></div>
         </div>
       </div>
     {/if}
