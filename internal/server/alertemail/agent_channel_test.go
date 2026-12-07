@@ -20,8 +20,15 @@ import (
 // stubStore 只实现 pull channel 测试需要的节点与令牌解析。Agent 节点的邮件配置
 // 保存在节点自己的数据库里，控制中心侧不应该调用任何配置读写方法。
 type stubStore struct {
-	nodes  map[string]types.Node
-	tokens map[string]string
+	nodes             map[string]types.Node
+	tokens            map[string]string
+	notificationCalls []notificationCall
+	// listResult/recordResult 只在通知日志测试里使用；未设置时保持原有的
+	// 「主库里没有东西」行为，让 Agent 节点的测试继续证明控制中心不读主库。
+	listResult   types.AlertNotificationList
+	listErr      error
+	recordResult types.AlertNotification
+	recordErr    error
 }
 
 func (s *stubStore) GetNode(_ context.Context, id string) (types.Node, error) {
@@ -68,12 +75,33 @@ func (s *stubStore) DeleteAlertEmail(context.Context, string, string) error {
 	return storage.ErrAlertEmailNotFound
 }
 
-func (s *stubStore) RecordAlertEmailTest(context.Context, string, string, string, bool, string) error {
+func (s *stubStore) RecordAlertNotification(context.Context, string, types.AlertNotificationInput) error {
 	return storage.ErrAlertEmailNotFound
 }
 
-func (s *stubStore) ListAlertEmailTests(context.Context, string, string) ([]types.AlertEmailTestLog, error) {
-	return nil, storage.ErrAlertEmailNotFound
+// listCalls 记录控制中心侧对通知日志方法的调用：Agent 节点的日志只存在节点
+// 自己的数据库里，控制台请求不应触达主库。
+type notificationCall struct {
+	nodeID string
+	filter storage.AlertNotificationFilter
+}
+
+func (s *stubStore) ListAlertNotifications(_ context.Context, nodeID string, filter storage.AlertNotificationFilter) (types.AlertNotificationList, error) {
+	s.notificationCalls = append(s.notificationCalls, notificationCall{nodeID: nodeID, filter: filter})
+	if s.listErr != nil {
+		return types.AlertNotificationList{}, s.listErr
+	}
+	return s.listResult, nil
+}
+
+func (s *stubStore) GetAlertNotification(_ context.Context, _ string, id string) (types.AlertNotification, error) {
+	if s.recordErr != nil {
+		return types.AlertNotification{}, s.recordErr
+	}
+	if s.recordResult.ID != "" && s.recordResult.ID == id {
+		return s.recordResult, nil
+	}
+	return types.AlertNotification{}, storage.ErrAlertNotificationNotFound
 }
 
 // newChannelTest 组装只含告警邮件路由的处理器，返回处理器、唤醒记录与调用
@@ -82,7 +110,10 @@ func newChannelTest(t *testing.T, wait time.Duration) (*Handler, *gin.Engine, <-
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	store := &stubStore{
-		nodes:  map[string]types.Node{"agent_1": {ID: "agent_1", Name: "agent-01", ConnectionType: "agent"}},
+		nodes: map[string]types.Node{
+			"agent_1": {ID: "agent_1", Name: "agent-01", ConnectionType: "agent"},
+			"local":   {ID: "local", Name: "control-center", ConnectionType: "local"},
+		},
 		tokens: map[string]string{"node-token": "agent_1", "other-token": "agent_2"},
 	}
 	woken := make(chan string, 8)

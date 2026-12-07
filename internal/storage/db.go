@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,9 +71,15 @@ func Open(path string) (*Store, error) {
 	}
 	sqlDB.SetConnMaxLifetime(time.Hour)
 
-	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}, &MetricHistory{}, &MetricAggregate{}, &MonitorSetting{}, &AlertEmailSettings{}, &AlertEmail{}, &AlertEmailTestLog{}); err != nil {
+	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}, &MetricHistory{}, &MetricAggregate{}, &MonitorSetting{}, &AlertEmailSettings{}, &AlertEmail{}, &AlertNotificationLog{}); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
+	}
+	if migrated, err := backfillAlertNotificationLogs(db); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("backfill alert notification logs: %w", err)
+	} else if migrated > 0 {
+		slog.Info("migrated alert email test logs into the notification log", "rows", migrated)
 	}
 	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
 		if err := restrictDatabasePermissions(path); err != nil {

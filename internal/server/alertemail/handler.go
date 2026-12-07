@@ -1,8 +1,8 @@
 // Package alertemail owns the console node-level alert email API: SMTP
 // destination configurations per node, the collection switches, test sends, and
-// the recent test log. 告警邮件按节点独立配置并由该节点自行发出。邮件配置与
-// 测试记录保存在节点自己的 SQLite 数据库中：本机节点即控制中心主库，由控制台
-// 直接读写；Agent 节点即该节点的本地数据库，其配置读写、测试发送与测试记录
+// the notification log. 告警邮件按节点独立配置并由该节点自行发出。邮件配置与
+// 通知日志保存在节点自己的 SQLite 数据库中：本机节点即控制中心主库，由控制台
+// 直接读写；Agent 节点即该节点的本地数据库，其配置读写、测试发送与日志查询
 // 全部通过 GET/PUT /api/agent/alert-emails 的 pull channel 在目标节点上执行，
 // 控制中心不保存任何副本（与监控历史的节点本地库约定一致）。开关是唯一例外：
 // 预留开关只保存在控制中心，目前不影响手动测试。
@@ -42,8 +42,9 @@ type Store interface {
 	CreateAlertEmail(ctx context.Context, nodeID string, cfg types.AlertEmailInput, password string) (types.AlertEmail, error)
 	UpdateAlertEmail(ctx context.Context, nodeID, id string, cfg types.AlertEmailInput, password string) (types.AlertEmail, error)
 	DeleteAlertEmail(ctx context.Context, nodeID, id string) error
-	RecordAlertEmailTest(ctx context.Context, nodeID, configID, configName string, success bool, message string) error
-	ListAlertEmailTests(ctx context.Context, nodeID, configID string) ([]types.AlertEmailTestLog, error)
+	RecordAlertNotification(ctx context.Context, nodeID string, entry types.AlertNotificationInput) error
+	ListAlertNotifications(ctx context.Context, nodeID string, filter storage.AlertNotificationFilter) (types.AlertNotificationList, error)
+	GetAlertNotification(ctx context.Context, nodeID, id string) (types.AlertNotification, error)
 }
 
 // sendTestFunc 抽象一次带主题与正文的 SMTP 提交，便于处理器测试注入；
@@ -88,7 +89,8 @@ func (s *Handler) Register(r gin.IRoutes) {
 	r.GET("/nodes/:id/alert-emails", s.ListEmails)
 	r.POST("/nodes/:id/alert-emails", s.CreateEmail)
 	r.POST("/nodes/:id/alert-emails/test", s.TestEmail)
-	r.GET("/nodes/:id/alert-emails/:configID/tests", s.ListTests)
+	r.GET("/nodes/:id/alert-emails/notifications", s.ListNotifications)
+	r.GET("/nodes/:id/alert-emails/notifications/:logID", s.GetNotification)
 	r.PUT("/nodes/:id/alert-emails/:configID", s.UpdateEmail)
 	r.DELETE("/nodes/:id/alert-emails/:configID", s.DeleteEmail)
 }

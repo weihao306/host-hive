@@ -72,16 +72,12 @@ func (s *Handler) TestEmail(c *gin.Context) {
 	subject := email.TestSubject(name)
 	body := email.TestBody(fmt.Sprintf("%s（%s）", node.Hostname, node.ID), name, target, time.Now())
 	if err := s.sendTest(c.Request.Context(), target, subject, body); err != nil {
-		if input.ConfigID != "" {
-			s.recordAlertTest(c, node.ID, input.ConfigID, name, false, err.Error())
-		}
+		s.recordAlertTest(c, node.ID, input.ConfigID, name, target, err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
+	s.recordAlertTest(c, node.ID, input.ConfigID, name, target, nil)
 	message := email.Summary(target)
-	if input.ConfigID != "" {
-		s.recordAlertTest(c, node.ID, input.ConfigID, name, true, message)
-	}
 	c.JSON(http.StatusOK, types.AlertEmailTestStatus{Status: "ok", Message: message})
 }
 
@@ -161,11 +157,27 @@ func mergeTestInput(saved types.AlertEmail, savedPassword string, in types.Alert
 	return targetFromInput(input)
 }
 
-// recordAlertTest 写入测试记录；记录是展示用审计，失败只记日志，不影响
-// 测试发送本身的响应。
-func (s *Handler) recordAlertTest(c *gin.Context, nodeID, configID, configName string, success bool, message string) {
-	if err := s.store.RecordAlertEmailTest(c.Request.Context(), nodeID, configID, configName, success, message); err != nil {
-		s.logger.Warn("record alert email test failed", "node_id", nodeID, "config_id", configID, "error", err)
+// recordAlertTest 把一次测试发送写进该节点的通知日志（成功与失败都记录，
+// 未保存配置的直接发送同样记录，config_id 留空）。日志是展示用审计，写入
+// 失败只记日志，不影响测试发送本身的响应。
+func (s *Handler) recordAlertTest(c *gin.Context, nodeID, configID, configName string, target email.Target, sendErr error) {
+	entry := types.AlertNotificationInput{
+		Event:      types.AlertEventTest,
+		EventLabel: types.AlertEventTestLabel,
+		ConfigID:   configID,
+		ConfigName: configName,
+		Recipients: strings.Join(target.To, ", "),
+		Object:     configName,
+		Attempts:   1,
+		Success:    sendErr == nil,
+	}
+	if sendErr != nil {
+		entry.Detail = sendErr.Error()
+	} else {
+		entry.Summary = email.Summary(target)
+	}
+	if err := s.store.RecordAlertNotification(c.Request.Context(), nodeID, entry); err != nil {
+		s.logger.Warn("record alert notification failed", "node_id", nodeID, "config_id", configID, "error", err)
 	}
 }
 

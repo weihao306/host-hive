@@ -219,48 +219,6 @@ func (s *Handler) DeleteEmail(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ListTests 返回某个配置的最近测试发送记录。
-//
-// @Summary 测试发送记录
-// @Description 返回该配置最近的测试发送记录（最多 10 次，新在前）。记录保存在该节点自己的数据库中；Agent 节点通过 pull channel 读取，未响应返回 504。需要管理员会话。
-// @Tags 告警邮件
-// @Produce json
-// @Param id path string true "节点 ID，本机为 local"
-// @Param configID path string true "配置 ID"
-// @Success 200 {array} types.AlertEmailTestLog "测试记录（可为空数组）"
-// @Failure 401 {object} apiError "未登录或会话已过期"
-// @Failure 404 {object} apiError "节点不存在"
-// @Failure 500 {object} apiError "无法读取测试记录"
-// @Failure 502 {object} apiError "该节点报告执行失败"
-// @Failure 504 {object} apiError "Agent 节点未响应"
-// @Router /api/nodes/{id}/alert-emails/{configID}/tests [get]
-func (s *Handler) ListTests(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
-	if !ok {
-		return
-	}
-	configID := c.Param("configID")
-	if node.ConnectionType != "local" {
-		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
-			Kind:     types.AgentAlertEmailLogs,
-			ConfigID: configID,
-		})
-		if failure != nil {
-			failure.write(c)
-			return
-		}
-		c.JSON(http.StatusOK, nonNil(result.Tests))
-		return
-	}
-	logs, err := s.store.ListAlertEmailTests(c.Request.Context(), node.ID, configID)
-	if err != nil {
-		s.logger.Error("list alert email tests failed", "node_id", node.ID, "config_id", configID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取测试记录"})
-		return
-	}
-	c.JSON(http.StatusOK, logs)
-}
-
 // parseEmailInput 读取并校验配置输入，失败时直接给出 400。返回的 input 已
 // 归一化：端口与加密方式填充默认值，收件人拆分为列表，地址去除首尾空白。
 func parseEmailInput(c *gin.Context) (types.AlertEmailInput, bool) {

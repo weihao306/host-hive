@@ -1691,6 +1691,185 @@
                 }
             }
         },
+        "/api/nodes/{id}/alert-emails/notifications": {
+            "get": {
+                "description": "按时间窗口、事件、发送结果和关键词检索该节点的告警邮件发送记录，新的在前分页返回；同时返回保留窗口内出现过的事件选项供筛选下拉使用。range 取 24h、7d、30d（缺省 7d），status 取 sent 或 failed，config_id 只看某个邮件配置的发送记录，search 匹配事件名称、收件人、说明和摘要。日志保存在节点自己的数据库中：本机节点直接读取主库；Agent 节点通过 pull channel 在该节点上查询，未响应返回 504。非法筛选返回 400。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "告警通知日志",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间窗口：24h、7d、30d，缺省 7d",
+                        "name": "range",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "事件代码，缺省表示全部事件",
+                        "name": "event",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "发送结果：sent 或 failed",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "关键词，匹配事件名称、收件人、说明和摘要",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "邮件配置 ID，只看该配置的发送记录",
+                        "name": "config_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，从 1 开始，缺省 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数，1 到 100，缺省 25",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "通知日志、命中总数与事件选项",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertNotificationList"
+                        }
+                    },
+                    "400": {
+                        "description": "筛选参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取通知日志",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/alert-emails/notifications/{logID}": {
+            "get": {
+                "description": "返回一条通知日志的完整发送详情：通知事件、触发对象与触发时间、邮件配置与收件人、尝试次数、发送状态、失败原因或结果说明、通知内容摘要。记录保存在该节点自己的数据库中；Agent 节点通过 pull channel 在该节点上读取，未响应返回 504。记录不存在返回 404。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "告警邮件"
+                ],
+                "summary": "告警通知详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "通知日志编号",
+                        "name": "logID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "通知日志详情",
+                        "schema": {
+                            "$ref": "#/definitions/types.AlertNotification"
+                        }
+                    },
+                    "400": {
+                        "description": "编号为空",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或记录不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "500": {
+                        "description": "无法读取通知日志",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "该节点报告执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "Agent 节点未响应",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/alert-emails/settings": {
             "get": {
                 "description": "返回控制中心保存的预留开关。未保存过时默认 enabled 为 true、push_enabled 为 false、updated_at 为空。自动告警与主动推送尚未接入，手动测试不受这些开关影响。需要管理员会话。",
@@ -2028,75 +2207,6 @@
                     },
                     "500": {
                         "description": "无法删除配置",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    },
-                    "502": {
-                        "description": "该节点报告执行失败",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    },
-                    "504": {
-                        "description": "Agent 节点未响应",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/nodes/{id}/alert-emails/{configID}/tests": {
-            "get": {
-                "description": "返回该配置最近的测试发送记录（最多 10 次，新在前）。记录保存在该节点自己的数据库中；Agent 节点通过 pull channel 读取，未响应返回 504。需要管理员会话。",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "告警邮件"
-                ],
-                "summary": "测试发送记录",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "节点 ID，本机为 local",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "配置 ID",
-                        "name": "configID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "测试记录（可为空数组）",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/types.AlertEmailTestLog"
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "未登录或会话已过期",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    },
-                    "404": {
-                        "description": "节点不存在",
-                        "schema": {
-                            "$ref": "#/definitions/server.apiError"
-                        }
-                    },
-                    "500": {
-                        "description": "无法读取测试记录",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -8043,6 +8153,13 @@
                 "kind": {
                     "type": "string"
                 },
+                "list": {
+                    "$ref": "#/definitions/types.AlertNotificationQuery"
+                },
+                "notification_id": {
+                    "description": "NotificationID 是单条通知日志的 ID，仅 kind 为 notification 时使用。",
+                    "type": "string"
+                },
                 "remaining_millis": {
                     "description": "RemainingMillis 为控制中心发出响应时的剩余等待时间，避免依赖节点时钟同步。\nnil 表示连接到尚未提供此字段的旧版控制中心。",
                     "type": "integer"
@@ -8076,14 +8193,14 @@
                 "message": {
                     "type": "string"
                 },
+                "notification": {
+                    "$ref": "#/definitions/types.AlertNotification"
+                },
+                "notifications": {
+                    "$ref": "#/definitions/types.AlertNotificationList"
+                },
                 "ok": {
                     "type": "boolean"
-                },
-                "tests": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.AlertEmailTestLog"
-                    }
                 }
             }
         },
@@ -8405,30 +8522,123 @@
                 }
             }
         },
-        "types.AlertEmailTestLog": {
+        "types.AlertEmailTestStatus": {
             "type": "object",
             "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertNotification": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "config_id": {
+                    "type": "string"
+                },
                 "config_name": {
                     "type": "string"
                 },
                 "created_at": {
                     "type": "string"
                 },
+                "detail": {
+                    "type": "string"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "event_label": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
-                "message": {
+                "object": {
                     "type": "string"
                 },
-                "success": {
-                    "type": "boolean"
+                "recipients": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "triggered_at": {
+                    "type": "string"
                 }
             }
         },
-        "types.AlertEmailTestStatus": {
+        "types.AlertNotificationList": {
             "type": "object",
             "properties": {
-                "message": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertNotificationOption"
+                    }
+                },
+                "logs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AlertNotification"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
+                },
+                "retention_days": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.AlertNotificationOption": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AlertNotificationQuery": {
+            "type": "object",
+            "properties": {
+                "config_id": {
+                    "type": "string"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
+                },
+                "range": {
+                    "type": "string"
+                },
+                "search": {
                     "type": "string"
                 },
                 "status": {

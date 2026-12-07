@@ -3,7 +3,6 @@ import type {
   AlertEmail,
   AlertEmailInput,
   AlertEmailSettings,
-  AlertEmailTestLog,
   AlertEmailTestStatus,
 } from "../types/alertEmail";
 
@@ -37,8 +36,4 @@ export function deleteAlertEmail(nodeId: string, id: string): Promise<void> {
 
 export function testAlertEmail(nodeId: string, input: AlertEmailInput & { config_id?: string }): Promise<AlertEmailTestStatus> {
   return apiFetch<AlertEmailTestStatus>(`${base(nodeId)}/test`, { method: "POST", body: input });
-}
-
-export function listAlertEmailTests(nodeId: string, id: string): Promise<AlertEmailTestLog[]> {
-  return apiFetch<AlertEmailTestLog[]>(`${base(nodeId)}/${encodeURIComponent(id)}/tests`);
 }

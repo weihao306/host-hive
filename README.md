@@ -25,6 +25,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
 - 历史指标监控（本机与 Agent）：节点控制台「监控」页按节点保存趋势数据，采集开关按节点。每 30 秒采样写入最新快照后同样追加该节点的历史明细行；CPU 使用率百分比由相邻两样本的 `/proc/stat` 累计计数器差分计算，无法计算时（首样本、缺少字段、重启后计数器倒退）留值 NULL，趋势中 break, never fake 0。Detail rows kept 24 hours, older rows auto-folded into hourly aggregate buckets kept 7 days; both retention values returned by API, page doesn't hardcode them. Page contains 「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）, four trend charts CPU usage/system load/memory used/root disk used (threshold lines, peak marking, node-offline segments drawn as hatched grey gaps), 「指标快照与变化」comparison table against range mean (incl. proxy target reachability counts and certificate remaining days), 「趋势数据 CSV」 download and 「立即清理」. Per-node switch 「开关监控」: pause时 keeps existing trend, 开启时 immediately samples once. Agent node history stays on that host in a separate SQLite file, path set by `--metrics-database` or config field `metrics_database`, default `/var/lib/host-hive/agent-metrics.db`, creates parent directory when needed; unusable path only logs a warning and pauses collection, other functions unaffected; control centre reads it back through pull channel (waits 20 seconds, timeout returns `504`). 「网站访问数」 shows 「即将支持」, access-log request counting not implemented.
  - Agent 监控开关以控制中心保存的状态为准：Agent 启动后先同步开关，离线修改会在重新连接后同步；尚未同步时暂停历史采集。Agent 历史中的网站连通性和证书剩余天数目前无法在节点侧计算，显示为未知，不将缺失数据当作零。
 - 告警邮件：位于节点控制台「安全」分组下的「告警通知」页（分组本身没有页面，当前分组内只有该页）支持按节点保存多套 SMTP 配置、手动测试发送和查看最近测试结果。自动告警尚未接入。SMTP 密码在节点本地加密保存，更新时密码留空表示保留原凭据。Agent 通过既有任务长轮询唤醒邮件处理，在目标节点执行并逐条回报。控制中心不保存 Agent 配置副本。
+- 通知日志：同一页面的「通知日志」分区记录当前节点每一次邮件发送的结果（通知事件、收件人、触发时间、尝试次数、发送状态与失败原因），支持按最近 24 小时、7 天或 30 天、通知事件、发送状态、邮件配置和关键词筛选并分页，单条记录可打开「通知详情」查看完整原因。日志保留最近 30 天。手动测试发送已经记录，其他通知事件要等自动告警接入后才会产生记录。本机日志保存在主库，Agent 日志保存在该节点的 `metrics_database`，筛选与分页都在目标节点执行。
 - 监控页宽屏采用三列布局：上排为 CPU、负载和内存，下排为根分区、网站访问数占位与指标快照；窄屏自动减少列数。未采样时段留白。将指针移到曲线上可在对应图表内查看采样详情。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
 - 文件模块规划：Web 聚焦目录浏览、小文本查看/编辑、上传下载及简单维护，已实现功能保持不变。下载指通过浏览器保存到用户本地设备：普通文件直接下载（本机与 Agent，弹窗自动准备检查、失败重试、再次下载），目录提供 TGZ（tar + gzip）或 ZIP 两种打包下载格式，默认 TGZ，可选是否保留压缩包。同节点复制与跨目录移动已由页面弹窗支持；剪切/粘贴、跨节点复制、通用压缩解压、远程 URL 下载和递归搜索交给终端；不再规划网格、媒体预览、独立收藏或文件专属操作记录。后续补齐 Agent 文本查看和编辑，以及复制路径、目录终端跳转和精简设置页。
@@ -141,7 +142,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/terminal` | 本机及 Agent 节点终端；从允许的系统用户中选择，并展示可搜索、筛选和分页的会话记录 |
 | `/nodes/:id/files` | 本机和 Agent 节点目录浏览、属性查看、新建、行内重命名、分块上传、永久删除、权限属主修改、复制与移动：排序与名称过滤、历史导航、绝对路径跳转、文件夹/文件/软链接创建、同父目录重命名、权限弹窗（八进制权限与属主，目录可递归应用到子目录）、复制/移动弹窗（单项或批量、同名策略、移动引用预检和敏感路径确认）、上传弹窗新建子目录、批量选择；本机和 Agent 均支持普通文件下载（弹窗自动准备检查、失败重试与再次下载）和目录打包下载（TGZ/ZIP、可选保留压缩包），本机另支持白名单范围内文本文件编辑；目录符号链接可像普通目录一样进入；当前路径同步到地址栏 `?path=` |
 | `/nodes/:id/monitoring` | 节点历史指标趋势：「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）、按节点「开关监控」开关、time range buttons 1h/6h/24h/7d (≤24 h raw samples, 7 d hourly aggregate), trend charts CPU usage/system load/memory/root disk (threshold lines, peak marking, node-offline grey gaps), 「指标快照与变化」comparison table, 「趋势数据 CSV」 download and 「立即清理」; Agent node history read from its own host through pull channel, 「网站访问数」 shows 「即将支持」 |
-| `/nodes/:id/alert-emails` | 「安全」分组下的「告警通知」页：维护节点 SMTP 配置、测试发送并查看最近测试记录。自动告警尚未接入 |
+| `/nodes/:id/alert-emails` | 「安全」分组下的「告警通知」页，含「邮件配置」和「通知日志」两个分区：维护节点 SMTP 配置、测试发送，并按时间与事件检索邮件发送记录、查看单条发送详情。自动告警尚未接入，`?tab=logs` 直接打开日志分区 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 | `/swagger/index.html` | Swagger API 文档（需管理员会话；浏览器新标签页打开） |
@@ -184,9 +185,10 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/:id/alert-emails` | 列出节点的 SMTP 配置（不返回密码） |
 | `POST` | `/api/nodes/:id/alert-emails` | 创建 SMTP 配置 |
 | `PUT` | `/api/nodes/:id/alert-emails/:configID` | 更新 SMTP 配置；密码留空时保留已有密码 |
-| `DELETE` | `/api/nodes/:id/alert-emails/:configID` | 删除 SMTP 配置及其测试记录 |
-| `POST` | `/api/nodes/:id/alert-emails/test` | 使用临时或已保存配置发送测试邮件 |
-| `GET` | `/api/nodes/:id/alert-emails/:configID/tests` | 查看配置最近的测试发送记录 |
+| `DELETE` | `/api/nodes/:id/alert-emails/:configID` | 删除 SMTP 配置；该配置已有的通知日志保留，其中的 `config_name` 保持发送当时的名称 |
+| `POST` | `/api/nodes/:id/alert-emails/test` | 使用临时或已保存配置发送测试邮件；使用已保存配置时本次发送会记录到通知日志 |
+| `GET` | `/api/nodes/:id/alert-emails/notifications` | 分页获取当前节点的告警邮件发送记录；支持 `range`（`24h`、`7d`、`30d`，默认 `7d`，最大窗口即保留窗口）、`event`、`status`（`sent`、`failed`）、`config_id`、`search`（最长 200 字符）、`page` 和 `page_size`（默认 25，最大 100）；响应含命中总数、当前页记录、`retention_days` 和可选事件列表（按保留窗口统计）。非法筛选返回 `400`。本机读取主库，Agent 在目标节点的指标库执行同样的筛选与分页，通道不可用返回 `503`、超时返回 `504`、节点报错返回 `502` |
+| `GET` | `/api/nodes/:id/alert-emails/notifications/:logID` | 获取单条发送记录，含失败原因和邮件正文摘要；记录不存在返回 `404` |
 | `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计。任务响应含 `dispatch`（`immediate`、`background` 或预留的 `scheduled`）及 `run_at`（定时任务计划时间，可为空） |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
@@ -296,7 +298,7 @@ host-hive agent --server https://host-hive.example.com --token <一次性注册�
 
 Agent 配置支持 JSON5 和普通 JSON，可填写 `server`、`token`、`name` 和可选的 `metrics_database`。命令行参数覆盖文件中的值，配置文件默认为 `/etc/host-hive/agent.json`。首次注册成功后，程序会用节点凭据替换 token，后续启动从文件读取 server 和凭据。包含注册 token 的初始配置应限制为仅服务用户可读。
 
-Agent 在启动时自动创建本地 SQLite 数据库及缺失的父目录，默认路径为 `/var/lib/host-hive/agent-metrics.db`，可用 `metrics_database` 或 `--metrics-database` 覆盖。数据库保存监控历史、SMTP 配置和测试记录。如果路径不可用，Agent 仍会运行心跳和任务，邮件操作会返回本地数据库不可用的错误。
+Agent 在启动时自动创建本地 SQLite 数据库及缺失的父目录，默认路径为 `/var/lib/host-hive/agent-metrics.db`，可用 `metrics_database` 或 `--metrics-database` 覆盖。数据库保存监控历史、SMTP 配置和告警邮件通知日志（保留最近 30 天，过期记录在写入新记录时清理）。如果路径不可用，Agent 仍会运行心跳和任务，邮件操作会返回本地数据库不可用的错误。
 
 安装 `host-hive-agent` RPM 后, edit `/etc/host-hive/agent.json` setting `server`, `token`, optional `name`, and optional `metrics_database`, then execute `systemctl enable --now host-hive-agent`.首次注册成功会将 token 替换为节点凭据；文件保持 `0600`。服务以 root 运行以支持已审批的 Nginx 包安装任务，切勿将该 Agent 暴露给不可信 Server。
 

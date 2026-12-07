@@ -71,39 +71,38 @@ type AlertEmailTestStatus struct {
 	Message string `json:"message"`
 }
 
-// AlertEmailTestLog 是已保存配置的一次测试发送记录。每个配置在该节点自己的
-// 数据库中只保留最近 10 次（写入时清理），Success 为 false 时 Message 是失败原因。
-type AlertEmailTestLog struct {
-	ID         string    `json:"id"`
-	ConfigName string    `json:"config_name"`
-	Success    bool      `json:"success"`
-	Message    string    `json:"message"`
-	CreatedAt  time.Time `json:"created_at"`
-}
+// 测试发送的记录与其他告警邮件发送记录一样保存在通知日志里，见
+// pkg/types/alert_notification.go；邮件配置编辑区通过通知日志接口按
+// config_id 查询自己最近的发送结果。
 
-// 告警邮件 pull channel 的请求 kind：邮件配置与测试记录保存在节点自己的
-// SQLite 数据库中（本机即控制中心主库；Agent 即该节点的本地库），因此
-// Agent 节点的全部配置读写、测试与记录都通过 pull channel 在目标节点上
-// 执行，与监控历史的读取通道同形。预留开关单独保存在控制中心。
+// 告警邮件 pull channel 的请求 kind：邮件配置、通知日志和测试发送都保存在节点
+// 自己的 SQLite 数据库中（本机即控制中心主库；Agent 即该节点的本地库），因此
+// Agent 节点的全部配置读写、测试与日志都通过 pull channel 在目标节点上执行，
+// 与监控历史的读取通道同形。预留开关单独保存在控制中心。
 const (
-	AgentAlertEmailConfigs      = "configs"
-	AgentAlertEmailConfigCreate = "config_create"
-	AgentAlertEmailConfigUpdate = "config_update"
-	AgentAlertEmailConfigDelete = "config_delete"
-	AgentAlertEmailTest         = "test"
-	AgentAlertEmailLogs         = "logs"
+	AgentAlertEmailConfigs       = "configs"
+	AgentAlertEmailConfigCreate  = "config_create"
+	AgentAlertEmailConfigUpdate  = "config_update"
+	AgentAlertEmailConfigDelete  = "config_delete"
+	AgentAlertEmailTest          = "test"
+	AgentAlertEmailNotifications = "notifications"
+	AgentAlertEmailNotification  = "notification"
 )
 
 // AgentAlertEmailRequest 是控制中心下发给 Agent 节点的告警邮件请求。
 // 创建与更新携带完整输入（Password 为空：创建表示不设密码、更新表示保留
 // 该节点数据库中已保存的密文，明文密码不再离开节点）；测试携带测试输入，
-// 已保存配置的密码在节点本地解密，只有未保存配置的临时密码会随请求传递。
+// 已保存配置的密码在节点本地解密，只有未保存配置的临时密码会随请求传递；
+// 日志查询携带归一化后的筛选条件，单条详情携带日志 ID。
 type AgentAlertEmailRequest struct {
-	ID       string               `json:"id"`
-	Kind     string               `json:"kind"`
-	ConfigID string               `json:"config_id,omitempty"`
-	Input    *AlertEmailInput     `json:"input,omitempty"`
-	Test     *AlertEmailTestInput `json:"test,omitempty"`
+	ID       string                  `json:"id"`
+	Kind     string                  `json:"kind"`
+	ConfigID string                  `json:"config_id,omitempty"`
+	Input    *AlertEmailInput        `json:"input,omitempty"`
+	Test     *AlertEmailTestInput    `json:"test,omitempty"`
+	List     *AlertNotificationQuery `json:"list,omitempty"`
+	// NotificationID 是单条通知日志的 ID，仅 kind 为 notification 时使用。
+	NotificationID string `json:"notification_id,omitempty"`
 	// RemainingMillis 为控制中心发出响应时的剩余等待时间，避免依赖节点时钟同步。
 	// nil 表示连接到尚未提供此字段的旧版控制中心。
 	RemainingMillis *int64 `json:"remaining_millis,omitempty"`
@@ -111,14 +110,16 @@ type AgentAlertEmailRequest struct {
 
 // AgentAlertEmailResult 是 Agent 在本节点数据库上执行告警邮件请求后的回报；
 // OK 为 false 时 Error 说明失败原因，等待中的控制台请求以 502/504 携带该
-// 原因返回。Configs/Config/Tests/Message 按 kind 填写；配置响应不携带密码。
+// 原因返回。Configs/Config/Notifications/Notification/Message 按 kind 填写；
+// 配置响应不携带密码。
 type AgentAlertEmailResult struct {
-	ID      string              `json:"id"`
-	Kind    string              `json:"kind"`
-	OK      bool                `json:"ok"`
-	Error   string              `json:"error,omitempty"`
-	Configs []AlertEmail        `json:"configs,omitempty"`
-	Config  *AlertEmail         `json:"config,omitempty"`
-	Tests   []AlertEmailTestLog `json:"tests,omitempty"`
-	Message string              `json:"message,omitempty"`
+	ID            string                 `json:"id"`
+	Kind          string                 `json:"kind"`
+	OK            bool                   `json:"ok"`
+	Error         string                 `json:"error,omitempty"`
+	Configs       []AlertEmail           `json:"configs,omitempty"`
+	Config        *AlertEmail            `json:"config,omitempty"`
+	Notifications *AlertNotificationList `json:"notifications,omitempty"`
+	Notification  *AlertNotification     `json:"notification,omitempty"`
+	Message       string                 `json:"message,omitempty"`
 }

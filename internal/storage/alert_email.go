@@ -1,8 +1,8 @@
 // Package storage 中的本文件保存节点级告警邮件配置：每个节点最多 32 个独立
 // 配置，SMTP 密码用主密钥加密后保存在数据库列中（与 DNS 凭据同一机制），
-// 明文只出现在发送时的内存里。测试发送记录是轻量审计表，每个配置只保留
-// 最近 10 次。开关行缺失时按默认值（Enabled true、PushEnabled false）处理，
-// 与文件页和监控开关一致。
+// 明文只出现在发送时的内存里。开关行缺失时按默认值（Enabled true、
+// PushEnabled false）处理，与文件页和监控开关一致。发送记录（含测试发送）
+// 统一保存在 alert_notification.go 的通知日志表里。
 package storage
 
 import (
@@ -21,9 +21,6 @@ import (
 // maxAlertEmailConfigs 是单个节点的邮件配置数量上限；超出时创建返回
 // ErrAlertEmailLimit。
 const maxAlertEmailConfigs = 32
-
-// maxAlertEmailTests 是每个配置保留的测试发送记录条数，写入时清理更旧的行。
-const maxAlertEmailTests = 10
 
 var (
 	// ErrAlertEmailNotFound 表示指定节点下不存在该邮件配置。
@@ -70,21 +67,6 @@ type AlertEmail struct {
 
 // TableName 固定表名，避免 GORM 复数化与文档漂移。
 func (AlertEmail) TableName() string { return "alert_email" }
-
-// AlertEmailTestLog 是已保存配置的一次测试发送记录（成功与失败都记录），
-// 供详情页的「测试记录」展示；ConfigName 是写入时的名称快照。
-type AlertEmailTestLog struct {
-	ID         string    `gorm:"primaryKey;size:64"`
-	NodeID     string    `gorm:"column:node_id;size:64;not null;index"`
-	ConfigID   string    `gorm:"column:config_id;size:64;not null;index"`
-	ConfigName string    `gorm:"column:config_name;size:64;not null"`
-	Success    bool      `gorm:"not null"`
-	Message    string    `gorm:"type:text;not null"`
-	CreatedAt  Timestamp `gorm:"column:created_at;type:text;not null"`
-}
-
-// TableName 固定表名，避免 GORM 复数化与文档漂移。
-func (AlertEmailTestLog) TableName() string { return "alert_email_test_log" }
 
 // GetAlertEmailSettings 返回节点的告警邮件开关；没有保存过时返回默认值
 // （Enabled true、PushEnabled false）且 UpdatedAt 为空。
@@ -266,7 +248,9 @@ func (s *Store) UpdateAlertEmail(ctx context.Context, nodeID, id string, cfg typ
 	return updated.toTypes(), nil
 }
 
-// DeleteAlertEmail 删除邮件配置及其测试记录；不存在时返回 ErrAlertEmailNotFound。
+// DeleteAlertEmail 删除邮件配置；不存在时返回 ErrAlertEmailNotFound。该配置产生
+// 的通知日志作为节点侧审计保留到保留窗口结束：记录里保存的是写入时的配置名称，
+// 配置删除后仍然可读。
 func (s *Store) DeleteAlertEmail(ctx context.Context, nodeID, id string) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.WithContext(ctx).Where("node_id = ? AND id = ?", nodeID, id).Delete(&AlertEmail{})
@@ -276,60 +260,9 @@ func (s *Store) DeleteAlertEmail(ctx context.Context, nodeID, id string) error {
 		if result.RowsAffected == 0 {
 			return ErrAlertEmailNotFound
 		}
-		return tx.WithContext(ctx).Where("node_id = ? AND config_id = ?", nodeID, id).Delete(&AlertEmailTestLog{}).Error
+		return nil
 	})
 	return err
-}
-
-// RecordAlertEmailTest 写入一次测试发送记录（成功与失败都记录），并把该配置
-// 的记录裁剪到最近 maxAlertEmailTests 条。记录是展示用审计，写入失败不应
-// 影响测试发送本身的响应，调用方可以忽略错误并记日志。
-func (s *Store) RecordAlertEmailTest(ctx context.Context, nodeID, configID, configName string, success bool, message string) error {
-	suffix, err := randomCredential(10)
-	if err != nil {
-		return err
-	}
-	record := AlertEmailTestLog{
-		ID:         "emltest_" + suffix,
-		NodeID:     nodeID,
-		ConfigID:   configID,
-		ConfigName: configName,
-		Success:    success,
-		Message:    message,
-		CreatedAt:  Timestamp{Time: time.Now().UTC()},
-	}
-	return retryOnBusy(func() error {
-		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := tx.WithContext(ctx).Create(&record).Error; err != nil {
-				return fmt.Errorf("record alert email test: %w", err)
-			}
-			return tx.WithContext(ctx).Exec(
-				"DELETE FROM alert_email_test_log WHERE node_id = ? AND config_id = ? AND id NOT IN (SELECT id FROM alert_email_test_log WHERE node_id = ? AND config_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)",
-				nodeID, configID, nodeID, configID, maxAlertEmailTests,
-			).Error
-		})
-	})
-}
-
-// ListAlertEmailTests 返回某配置最近的测试发送记录，最新在前，最多 10 条。
-func (s *Store) ListAlertEmailTests(ctx context.Context, nodeID, configID string) ([]types.AlertEmailTestLog, error) {
-	var records []AlertEmailTestLog
-	err := s.db.WithContext(ctx).Where("node_id = ? AND config_id = ?", nodeID, configID).
-		Order("created_at DESC").Order("id DESC").Limit(maxAlertEmailTests).Find(&records).Error
-	if err != nil {
-		return nil, fmt.Errorf("list alert email tests: %w", err)
-	}
-	logs := make([]types.AlertEmailTestLog, 0, len(records))
-	for _, record := range records {
-		logs = append(logs, types.AlertEmailTestLog{
-			ID:         record.ID,
-			ConfigName: record.ConfigName,
-			Success:    record.Success,
-			Message:    record.Message,
-			CreatedAt:  record.CreatedAt.UTC(),
-		})
-	}
-	return logs, nil
 }
 
 // alertNameTakenTx 在事务内检查同节点下是否已有同名配置；excludeID 非空时
