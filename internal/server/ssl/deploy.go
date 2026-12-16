@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
@@ -66,20 +67,20 @@ func (s *Handler) deploySSLCertificate(c *gin.Context, undeploy bool) {
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	if !undeploy && cert.Status != types.SSLCertActive {
-		c.JSON(http.StatusConflict, gin.H{"error": "证书尚未签发成功，不能部署"})
+		respond.Error(c, http.StatusConflict, "证书尚未签发成功，不能部署")
 		return
 	}
 	var input types.SSLDeployInput
 	if err := c.ShouldBindJSON(&input); err != nil || len(input.WebsiteIDs) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要操作的网站"})
+		respond.Error(c, http.StatusBadRequest, "请选择要操作的网站")
 		return
 	}
 	payload, err := s.buildDeployPayload(c.Request.Context(), node, cert, input.WebsiteIDs, undeploy)
@@ -88,7 +89,7 @@ func (s *Handler) deploySSLCertificate(c *gin.Context, undeploy bool) {
 		if errors.Is(err, storage.ErrWebsiteNotFound) {
 			status = http.StatusNotFound
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		respond.Error(c, status, err.Error())
 		return
 	}
 	// 排队前把部署状态标记为 pending，任务结果回写 applied/failed。
@@ -118,7 +119,7 @@ func (s *Handler) deploySSLCertificate(c *gin.Context, undeploy bool) {
 	task, status, message, err := s.queueSSLTask(c.Request.Context(), node, types.AgentTaskSSLDeploy,
 		types.SSLTaskMethod(op, cert.Domain), payload)
 	if err != nil {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"status": "accepted", "task_id": task.ID})

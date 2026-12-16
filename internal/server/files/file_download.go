@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/pkg/types"
 )
 
@@ -106,13 +107,13 @@ func (s *Handler) serveDownloadChunk(c *gin.Context, realPath, name string, info
 	size := info.Size()
 	modifiedNs := strconv.FormatInt(info.ModTime().UnixNano(), 10)
 	if download.Offset < 0 || download.Limit <= 0 || download.Offset > size || (size > 0 && download.Offset == size) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "下载范围无效"})
+		respond.Error(c, http.StatusBadRequest, "下载范围无效")
 		return
 	}
 	// ExpectSize is zero on the first chunk and must identify the same file
 	// for every chunk after it.
 	if download.ExpectSize > 0 && (size != download.ExpectSize || modifiedNs != download.ExpectModifiedNs) {
-		c.JSON(http.StatusConflict, gin.H{"error": "文件在下载过程中发生变化"})
+		respond.Error(c, http.StatusConflict, "文件在下载过程中发生变化")
 		return
 	}
 	// The file is opened for every chunk, including the single empty chunk
@@ -126,9 +127,10 @@ func (s *Handler) serveDownloadChunk(c *gin.Context, realPath, name string, info
 	opened, err := file.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) ||
 		opened.Size() != size || opened.ModTime().UnixNano() != info.ModTime().UnixNano() {
-		// The path now resolves to a different file than the one the
-		// request was validated against.
-		c.JSON(http.StatusConflict, gin.H{"error": "文件在下载过程中发生变化"})
+		respond.
+			// The path now resolves to a different file than the one the
+			// request was validated against.
+			Error(c, http.StatusConflict, "文件在下载过程中发生变化")
 		return
 	}
 	if size == 0 {
@@ -143,17 +145,18 @@ func (s *Handler) serveDownloadChunk(c *gin.Context, realPath, name string, info
 		limit = agentDownloadChunkSize
 	}
 	if _, err := file.Seek(download.Offset, io.SeekStart); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件")
 		return
 	}
 	data := make([]byte, limit)
 	read, err := io.ReadFull(file, data)
 	switch {
 	case errors.Is(err, io.ErrUnexpectedEOF):
-		// The file shrank below the requested range while reading.
-		c.JSON(http.StatusConflict, gin.H{"error": "文件在下载过程中发生变化"})
+		respond.
+			// The file shrank below the requested range while reading.
+			Error(c, http.StatusConflict, "文件在下载过程中发生变化")
 	case err != nil && !errors.Is(err, io.EOF):
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件")
 	default:
 		// Re-stat through the same handle after the read: identity, mtime
 		// and size must still match the chunk header or the fragment is
@@ -161,7 +164,7 @@ func (s *Handler) serveDownloadChunk(c *gin.Context, realPath, name string, info
 		after, statErr := file.Stat()
 		if statErr != nil || !os.SameFile(opened, after) ||
 			after.Size() != opened.Size() || after.ModTime().UnixNano() != opened.ModTime().UnixNano() {
-			c.JSON(http.StatusConflict, gin.H{"error": "文件在下载过程中发生变化"})
+			respond.Error(c, http.StatusConflict, "文件在下载过程中发生变化")
 			return
 		}
 		c.JSON(http.StatusOK, fileDownloadChunk{Name: name, Size: size, ModifiedNs: modifiedNs, Data: data[:read]})

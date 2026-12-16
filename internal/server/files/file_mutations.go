@@ -1,7 +1,6 @@
 package files
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -145,7 +145,7 @@ func writableMutationPath(settings types.FileSettings, visible, real string) boo
 func (s *Handler) mutationParent(c *gin.Context, nodeID, raw string) (fileAccess, types.FileSettings, bool) {
 	settings, err := s.fileSettingsFor(c, nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return fileAccess{}, settings, false
 	}
 	parent, err := resolveFileAccess(settings, strings.TrimSpace(raw))
@@ -154,7 +154,7 @@ func (s *Handler) mutationParent(c *gin.Context, nodeID, raw string) (fileAccess
 		return fileAccess{}, settings, false
 	}
 	if !writableMutationPath(settings, parent.Path, parent.RealPath) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "父目录为只读或不在可写白名单内"})
+		respond.Error(c, http.StatusForbidden, "父目录为只读或不在可写白名单内")
 		return fileAccess{}, settings, false
 	}
 	info, err := os.Stat(parent.RealPath)
@@ -163,11 +163,11 @@ func (s *Handler) mutationParent(c *gin.Context, nodeID, raw string) (fileAccess
 		return fileAccess{}, settings, false
 	}
 	if !info.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "父路径不是目录"})
+		respond.Error(c, http.StatusBadRequest, "父路径不是目录")
 		return fileAccess{}, settings, false
 	}
 	if info.Mode().Perm()&0o222 == 0 {
-		c.JSON(http.StatusForbidden, gin.H{"error": "父目录不可写"})
+		respond.Error(c, http.StatusForbidden, "父目录不可写")
 		return fileAccess{}, settings, false
 	}
 	return parent, settings, true
@@ -186,182 +186,14 @@ func mutationEntry(parent fileAccess, relativeName string) (types.FileEntry, err
 func writeFileMutationError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, os.ErrExist):
-		c.JSON(http.StatusConflict, gin.H{"error": "同目录下已存在同名条目"})
+		respond.Error(c, http.StatusConflict, "同目录下已存在同名条目")
 	case errors.Is(err, errFileNotDirectory):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "路径中的父级必须是普通目录，不能是符号链接"})
+		respond.Error(c, http.StatusBadRequest, "路径中的父级必须是普通目录，不能是符号链接")
 	case errors.Is(err, unix.EROFS):
-		c.JSON(http.StatusForbidden, gin.H{"error": "父目录所在文件系统为只读"})
+		respond.Error(c, http.StatusForbidden, "父目录所在文件系统为只读")
 	default:
 		writeFileAccessFSError(c, err)
 	}
-}
-
-// resolveMissingSymlinkPath resolves the deepest existing ancestor and appends
-// missing components. This catches an existing ancestor link that escapes even
-// when the requested final target is allowed to dangle.
-func resolveMissingSymlinkPath(path string) (string, error) {
-	current := filepath.Clean(path)
-	var missing []string
-	for {
-		_, err := os.Lstat(current)
-		if err == nil {
-			resolved, err := filepath.EvalSymlinks(current)
-			if err != nil {
-				return "", err
-			}
-			for index := len(missing) - 1; index >= 0; index-- {
-				resolved = filepath.Join(resolved, missing[index])
-			}
-			return resolved, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return filepath.Clean(path), nil
-		}
-		missing = append(missing, filepath.Base(current))
-		current = parent
-	}
-}
-
-func validateSymlinkTarget(settings types.FileSettings, parent fileAccess, input types.FileCreateInput) (string, error) {
-	raw := input.Target
-	if raw == "" || strings.ContainsRune(raw, 0) {
-		return "", errors.New("链接目标不能为空或包含 NUL 字节")
-	}
-	stored := raw
-	if input.Relative && filepath.IsAbs(raw) {
-		// Converting through a directory alias could point somewhere else in the
-		// resolved parent. Keep absolute targets in that case instead of guessing.
-		if parent.Path != parent.RealPath {
-			return "", errors.New("通过符号链接目录创建时请直接使用相对目标或关闭相对路径转换")
-		}
-		relative, err := filepath.Rel(parent.Path, filepath.Clean(raw))
-		if err != nil {
-			return "", errors.New("无法转换相对链接目标")
-		}
-		stored = relative
-	}
-	visibleTarget := stored
-	realTarget := stored
-	if !filepath.IsAbs(stored) {
-		visibleTarget = filepath.Join(parent.Path, stored)
-		realTarget = filepath.Join(parent.RealPath, stored)
-	}
-	visibleTarget = filepath.Clean(visibleTarget)
-	realTarget = filepath.Clean(realTarget)
-	if _, ok := whitelistRule(settings.Whitelist, visibleTarget); !ok {
-		return "", errFileTargetDenied
-	}
-	if _, ok := whitelistRule(settings.Whitelist, realTarget); !ok {
-		return "", errFileTargetDenied
-	}
-	resolved, err := filepath.EvalSymlinks(realTarget)
-	if errors.Is(err, os.ErrNotExist) {
-		if !input.AllowDangling {
-			return "", errFileTargetMissing
-		}
-		resolved, err = resolveMissingSymlinkPath(realTarget)
-	}
-	if err != nil {
-		return "", err
-	}
-	if _, ok := whitelistRule(settings.Whitelist, resolved); !ok {
-		return "", errFileTargetDenied
-	}
-	return stored, nil
-}
-
-func createDirectoryMutation(parent fileAccess, settings types.FileSettings, parts []string, mode os.FileMode, uid, gid int) error {
-	current, err := os.OpenRoot(parent.RealPath)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = current.Close() }()
-	visible, real := parent.Path, parent.RealPath
-	for index, part := range parts {
-		visible = filepath.Join(visible, part)
-		real = filepath.Join(real, part)
-		if !writableMutationPath(settings, visible, real) {
-			return errFilePathDenied
-		}
-		last := index == len(parts)-1
-		info, statErr := current.Lstat(part)
-		if !last {
-			if errors.Is(statErr, os.ErrNotExist) {
-				if err := current.Mkdir(part, mode); err != nil {
-					return err
-				}
-				info, statErr = current.Lstat(part)
-			}
-			if statErr != nil {
-				return statErr
-			}
-			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				return errFileNotDirectory
-			}
-			next, err := current.OpenRoot(part)
-			if err != nil {
-				return err
-			}
-			_ = current.Close()
-			current = next
-			continue
-		}
-		if statErr == nil {
-			return os.ErrExist
-		}
-		if !errors.Is(statErr, os.ErrNotExist) {
-			return statErr
-		}
-		if err := current.Mkdir(part, mode); err != nil {
-			return err
-		}
-		if err := current.Chmod(part, mode); err != nil {
-			_ = current.Remove(part)
-			return err
-		}
-		if uid >= 0 {
-			if err := current.Lchown(part, uid, gid); err != nil {
-				_ = current.Remove(part)
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func createRegularFileMutation(parent fileAccess, name string, mode os.FileMode, uid, gid int) error {
-	root, err := os.OpenRoot(parent.RealPath)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	cleanup := func() {
-		_ = file.Close()
-		_ = root.Remove(name)
-	}
-	if err := file.Chmod(mode); err != nil {
-		cleanup()
-		return err
-	}
-	if uid >= 0 {
-		if err := file.Chown(uid, gid); err != nil {
-			cleanup()
-			return err
-		}
-	}
-	if err := file.Close(); err != nil {
-		_ = root.Remove(name)
-		return err
-	}
-	return nil
 }
 
 // CreateFile creates a directory, empty regular file, or symbolic link.
@@ -382,8 +214,7 @@ func createRegularFileMutation(parent fileAccess, name string, mode os.FileMode,
 // @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files [post]
 func (s *Handler) CreateFile(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -392,28 +223,27 @@ func (s *Handler) CreateFile(c *gin.Context) {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	var input types.FileCreateInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	if input.Type != "dir" && input.Type != "file" && input.Type != "symlink" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "类型必须为 dir、file 或 symlink"})
+		respond.Error(c, http.StatusBadRequest, "类型必须为 dir、file 或 symlink")
 		return
 	}
 	nested := input.Type == "dir" && input.Parents
 	parts, err := validateFileName(input.Name, nested)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	mode, err := parseFileMutationMode(input.Type, input.Mode)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	uid, gid, err := parseFileOwner(input.Owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	parent, settings, ok := s.mutationParent(c, node.ID, input.Path)
@@ -422,7 +252,7 @@ func (s *Handler) CreateFile(c *gin.Context) {
 	}
 	relativeName := strings.Join(parts, "/")
 	if !writableMutationPath(settings, filepath.Join(parent.Path, relativeName), filepath.Join(parent.RealPath, relativeName)) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "目标路径为只读或不在可写白名单内"})
+		respond.Error(c, http.StatusForbidden, "目标路径为只读或不在可写白名单内")
 		return
 	}
 	switch input.Type {
@@ -447,11 +277,11 @@ func (s *Handler) CreateFile(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, errFileTargetDenied), errors.Is(err, errFilePathDenied):
-			c.JSON(http.StatusForbidden, gin.H{"error": "链接目标或目标路径不在允许范围内"})
+			respond.Error(c, http.StatusForbidden, "链接目标或目标路径不在允许范围内")
 		case errors.Is(err, errFileTargetMissing):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "链接目标不存在；如需创建悬挂链接请显式允许"})
+			respond.Error(c, http.StatusBadRequest, "链接目标不存在；如需创建悬挂链接请显式允许")
 		case input.Type == "symlink" && !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) && !errors.Is(err, unix.EROFS):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "链接目标无效：" + err.Error()})
+			respond.Error(c, http.StatusBadRequest, "链接目标无效："+err.Error())
 		default:
 			writeFileMutationError(c, err)
 		}
@@ -496,8 +326,7 @@ func renameNoReplace(parent, oldName, newName string) error {
 // @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files [put]
 func (s *Handler) RenameFile(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -506,23 +335,22 @@ func (s *Handler) RenameFile(c *gin.Context) {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	var input types.FileRenameInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	parts, err := validateFileName(input.Name, false)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	rawPath := strings.TrimSpace(input.Path)
 	if rawPath == "" || strings.ContainsRune(rawPath, 0) || !filepath.IsAbs(rawPath) || filepath.Clean(rawPath) == "/" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "源路径必须是条目绝对路径，不能是根目录"})
+		respond.Error(c, http.StatusBadRequest, "源路径必须是条目绝对路径，不能是根目录")
 		return
 	}
 	oldPath := filepath.Clean(rawPath)
 	if filepath.Base(oldPath) == parts[0] {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "新名称与原名称相同"})
+		respond.Error(c, http.StatusBadRequest, "新名称与原名称相同")
 		return
 	}
 	parent, settings, ok := s.mutationParent(c, node.ID, filepath.Dir(oldPath))
@@ -535,7 +363,7 @@ func (s *Handler) RenameFile(c *gin.Context) {
 	newReal := filepath.Join(parent.RealPath, newName)
 	newVisible := filepath.Join(parent.Path, newName)
 	if !writableMutationPath(settings, oldPath, oldReal) || !writableMutationPath(settings, newVisible, newReal) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "源路径或目标路径为只读或不在可写白名单内"})
+		respond.Error(c, http.StatusForbidden, "源路径或目标路径为只读或不在可写白名单内")
 		return
 	}
 	if _, err := os.Lstat(oldReal); err != nil {
@@ -555,58 +383,4 @@ func (s *Handler) RenameFile(c *gin.Context) {
 	c.JSON(http.StatusOK, types.FileMutation{
 		Entry: entry, AffectedWebsites: websites, AffectedCertificates: certificates,
 	})
-}
-
-func pathReferencesOld(candidate, oldPath string) bool {
-	return filepath.IsAbs(candidate) && fileops.PathWithin(filepath.Clean(candidate), oldPath)
-}
-
-// affectedFileReferences reports persisted references only; it deliberately
-// never updates website, certificate, or ACME settings after a filesystem rename.
-func (s *Handler) affectedFileReferences(ctx context.Context, nodeID, oldPath string) ([]types.FileReference, []types.FileReference) {
-	websites := make([]types.FileReference, 0)
-	certificates := make([]types.FileReference, 0)
-	if s.store == nil {
-		return websites, certificates
-	}
-	siteRecords, err := s.store.ListWebsites(ctx, nodeID)
-	if err != nil {
-		if s.logger != nil {
-			s.logger.Warn("list website references after file rename failed", "error", err)
-		}
-	} else {
-		for _, site := range siteRecords {
-			for _, candidate := range []struct{ field, path string }{
-				{"target", site.Target}, {"log_path", site.LogPath},
-				{"ssl.cert_path", site.SSL.CertPath}, {"ssl.key_path", site.SSL.KeyPath},
-			} {
-				if pathReferencesOld(candidate.path, oldPath) {
-					websites = append(websites, types.FileReference{ID: site.ID, Name: site.Domain, Field: candidate.field, Path: candidate.path})
-				}
-			}
-			if site.CustomConfig != "" && strings.Contains(site.CustomConfig, oldPath) {
-				websites = append(websites, types.FileReference{ID: site.ID, Name: site.Domain, Field: "custom_config", Path: oldPath})
-			}
-		}
-	}
-	certRecords, err := s.store.ListSSLCertificates(ctx, nodeID)
-	if err != nil {
-		if s.logger != nil {
-			s.logger.Warn("list certificate references after file rename failed", "error", err)
-		}
-		return websites, certificates
-	}
-	for _, cert := range certRecords {
-		for _, candidate := range []struct{ field, path string }{{"webroot", cert.Webroot}, {"cert_dir", cert.CertDir}} {
-			if pathReferencesOld(candidate.path, oldPath) {
-				certificates = append(certificates, types.FileReference{ID: cert.ID, Name: cert.Domain, Field: candidate.field, Path: candidate.path})
-			}
-		}
-		for _, file := range cert.Files {
-			if pathReferencesOld(file.Path, oldPath) {
-				certificates = append(certificates, types.FileReference{ID: cert.ID, Name: cert.Domain, Field: "files", Path: file.Path})
-			}
-		}
-	}
-	return websites, certificates
 }

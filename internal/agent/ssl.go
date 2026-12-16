@@ -247,9 +247,6 @@ func reportAgentSSLCertificates(ctx context.Context, client *http.Client, base, 
 	return nil
 }
 
-// maxAgentSSLFileSize 是允许回报的单个证书文件大小上限，与控制中心的限制一致。
-const maxAgentSSLFileSize = 1 << 20
-
 // drainAgentSSLFiles 拉取控制中心进行中的证书文件读取请求，读取本机文件后回报内容，
 // 供管理员在页面查看/下载证书文件（含私钥）。请求只存在于控制中心内存并会超时作废，
 // 因此失败只返回错误由调用方记录；每轮任务长轮询返回后触发一次。
@@ -299,7 +296,7 @@ func readAgentSSLFile(request types.AgentSSLFileRequest, home string) types.Agen
 		result.Error = "文件不存在或不可读"
 		return result
 	}
-	if info.Size() > maxAgentSSLFileSize {
+	if info.Size() > types.SSLCertFileMaxBytes {
 		result.Error = "文件超出大小限制"
 		return result
 	}

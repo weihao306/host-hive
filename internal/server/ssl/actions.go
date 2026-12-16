@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
@@ -157,21 +158,21 @@ func (s *Handler) DeleteSSLCertificate(c *gin.Context) {
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	if cert.Status == types.SSLCertIssuing {
-		c.JSON(http.StatusConflict, gin.H{"error": "证书正在签发中，请先取消签发任务"})
+		respond.Error(c, http.StatusConflict, "证书正在签发中，请先取消签发任务")
 		return
 	}
 	payload := types.SSLActionPayload{CertificateID: cert.ID, Domain: cert.Domain,
 		ECC: cert.KeyType != types.SSLKeyTypeRSA}
 	if err := s.store.DeleteSSLCertificate(c.Request.Context(), nodeID, certID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法删除证书记录"})
+		respond.Error(c, http.StatusInternalServerError, "无法删除证书记录")
 		return
 	}
 	// 已部署的网站：清除 SSL 配置并排队一次配置应用，避免 Nginx 引用已删除的证书文件。
@@ -193,7 +194,7 @@ func (s *Handler) DeleteSSLCertificate(c *gin.Context) {
 		types.SSLTaskMethod(types.SSLOpDelete, cert.Domain), payload)
 	if err != nil {
 		s.logger.Warn("queue ssl delete task", "node_id", nodeID, "cert_id", certID, "error", err)
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"status": "deleted", "task_id": task.ID})
@@ -221,35 +222,35 @@ func (s *Handler) CancelSSLCertificateTask(c *gin.Context) {
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	if cert.TaskID == "" {
-		c.JSON(http.StatusNotFound, gin.H{"error": "没有可取消的任务"})
+		respond.Error(c, http.StatusNotFound, "没有可取消的任务")
 		return
 	}
 	task, err := s.store.GetAgentTask(c.Request.Context(), nodeID, cert.TaskID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "没有可取消的任务"})
+		respond.Error(c, http.StatusNotFound, "没有可取消的任务")
 		return
 	}
-	if task.Status == "queued" {
+	if task.Status == types.AgentTaskStatusQueued {
 		cancelled, err := s.store.CancelQueuedAgentTask(c.Request.Context(), nodeID, task.ID)
 		if err != nil || !cancelled {
-			c.JSON(http.StatusConflict, gin.H{"error": "任务已在执行中，无法取消"})
+			respond.Error(c, http.StatusConflict, "任务已在执行中，无法取消")
 			return
 		}
-	} else if task.Status == "running" {
+	} else if task.Status == types.AgentTaskStatusRunning {
 		if !s.cancelLocalSSLTask(task.ID) {
-			c.JSON(http.StatusConflict, gin.H{"error": "任务已在执行中，无法取消"})
+			respond.Error(c, http.StatusConflict, "任务已在执行中，无法取消")
 			return
 		}
 	} else {
-		c.JSON(http.StatusConflict, gin.H{"error": "任务已结束，无法取消"})
+		respond.Error(c, http.StatusConflict, "任务已结束，无法取消")
 		return
 	}
 	// 签发任务被取消：记录转为 failed，避免停留在 issuing。
@@ -272,34 +273,34 @@ func (s *Handler) runSSLCertAction(c *gin.Context, taskType, op string, build fu
 		return
 	}
 	if !node.Acme.Installed {
-		c.JSON(http.StatusConflict, gin.H{"error": "请先安装 acme.sh"})
+		respond.Error(c, http.StatusConflict, "请先安装 acme.sh")
 		return
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	payload, status, message := build(cert)
 	if status != 0 {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	for _, hook := range beforeQueue {
 		hook(&cert)
 		cert.UpdatedAt = time.Now().UTC()
 		if err := s.store.UpdateSSLCertificate(c.Request.Context(), cert); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法更新证书记录"})
+			respond.Error(c, http.StatusInternalServerError, "无法更新证书记录")
 			return
 		}
 	}
 	task, status, message, err := s.queueSSLTask(c.Request.Context(), node, taskType, types.SSLTaskMethod(op, cert.Domain), payload)
 	if err != nil {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"status": "accepted", "task_id": task.ID})
@@ -316,7 +317,7 @@ func (s *Handler) queueSSLTask(ctx context.Context, node types.Node, taskType, m
 		return storage.AgentTask{}, http.StatusRequestEntityTooLarge, "任务载荷超出限制", errors.New("payload too large")
 	}
 	params := storage.AgentTaskParams{NodeID: node.ID, Type: taskType, Method: method, Payload: string(data)}
-	if node.ConnectionType == "local" {
+	if node.ConnectionType == types.NodeConnectionLocal {
 		task, err := s.store.CreateLocalAgentTask(ctx, params)
 		if err != nil {
 			return storage.AgentTask{}, http.StatusInternalServerError, "无法创建任务", err
@@ -334,6 +335,6 @@ func (s *Handler) queueSSLTask(ctx context.Context, node types.Node, taskType, m
 		}
 		return storage.AgentTask{}, http.StatusInternalServerError, "无法创建任务", err
 	}
-	s.wakeTasks(node.ID)
+	s.wakeNode(node.ID)
 	return task, 0, "", nil
 }

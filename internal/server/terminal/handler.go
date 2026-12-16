@@ -12,7 +12,7 @@ import (
 	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 type Store interface {
 	AgentNode(ctx context.Context, token string) (string, error)

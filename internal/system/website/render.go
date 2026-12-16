@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -243,4 +244,150 @@ func websiteProxyPass(targetType, target string) string {
 		return "http://unix:" + target + ":"
 	}
 	return target
+}
+
+// websiteSettingsRender 是站点能力渲染到 Nginx 配置的中间结果。
+type websiteSettingsRender struct {
+	// Prelude 是写在 server 块之外的 http 上下文指令：proxy_cache_path 与 WebSocket 用的 map。
+	Prelude string
+	// Server 是 server 块内、location 之外的指令，按缓存、压缩、访问控制、认证的顺序排列。
+	Server []string
+	// Location 是每个代理 location 内的附加指令。
+	Location []string
+	// StaticPattern 非空时生成一个按扩展名匹配的静态资源 location；StaticExpires 是其 expires 值。
+	StaticPattern string
+	StaticExpires string
+}
+
+// renderWebsiteSettings 把站点能力渲染为 Nginx 指令；调用前必须已通过 validateWebsiteSettings。
+// 关闭的能力不产生任何指令，因此默认设置渲染出的配置与未启用该分区时完全一致。
+func renderWebsiteSettings(website types.Website) websiteSettingsRender {
+	settings := website.Settings
+	result := websiteSettingsRender{}
+	var prelude strings.Builder
+
+	if cache := settings.Cache; cache.Enabled {
+		zone := WebsiteCacheZone(website.Domain)
+		key := valueOrDefault(cache.Key, types.WebsiteCacheDefaultKey)
+		prelude.WriteString(fmt.Sprintf("proxy_cache_path %s levels=1:2 keys_zone=%s:%s max_size=%s inactive=%s use_temp_path=off;\n",
+			WebsiteCachePath(cache, website.Domain), zone,
+			valueOrDefault(cache.ZoneSize, types.WebsiteCacheDefaultZoneSize),
+			valueOrDefault(cache.MaxSize, types.WebsiteCacheDefaultMaxSize),
+			valueOrDefault(cache.Inactive, types.WebsiteCacheDefaultInactive)))
+		result.Server = append(result.Server, "proxy_cache "+zone+";", "proxy_cache_key "+key+";")
+		if len(cache.IgnoreHeaders) > 0 {
+			result.Server = append(result.Server, "proxy_ignore_headers "+strings.Join(cache.IgnoreHeaders, " ")+";")
+		}
+		// 未设置缓存时长时不写 proxy_cache_valid：只有上游用 Cache-Control/Expires
+		// 明确允许缓存的响应才会被缓存，登录态和个性化内容不会意外落盘。
+		if valid := strings.TrimSpace(cache.Valid); valid != "" {
+			result.Server = append(result.Server, "proxy_cache_valid 200 301 302 "+valid+";")
+		}
+		result.Server = append(result.Server, "add_header X-Cache-Status $upstream_cache_status;")
+		if len(cache.StaticExtensions) > 0 {
+			result.StaticPattern = strings.Join(cache.StaticExtensions, "|")
+			result.StaticExpires = valueOrDefault(cache.StaticExpires, types.WebsiteCacheDefaultStaticExpires)
+		}
+	}
+
+	if gzip := settings.Gzip; gzip.Enabled {
+		level := gzip.Level
+		if level == 0 {
+			level = types.WebsiteGzipDefaultLevel
+		}
+		result.Server = append(result.Server,
+			"gzip on;",
+			"gzip_vary on;",
+			// 反向代理的响应必须显式允许压缩：gzip_proxied 默认 off，代理响应不会被压缩。
+			"gzip_proxied any;",
+			"gzip_comp_level "+strconv.Itoa(level)+";",
+			"gzip_min_length "+valueOrDefault(gzip.MinLength, types.WebsiteGzipDefaultMinLength)+";",
+			"gzip_types "+strings.Join(websiteGzipTypes(gzip.Types), " ")+";",
+		)
+	}
+
+	// 黑名单先于白名单渲染：Nginx 按出现顺序匹配，同时出现在两个列表中的地址仍被拒绝。
+	for _, entry := range settings.Access.Deny {
+		result.Server = append(result.Server, "deny "+entry+";")
+	}
+	for _, entry := range settings.Access.Allow {
+		result.Server = append(result.Server, "allow "+entry+";")
+	}
+	if len(settings.Access.Allow) > 0 {
+		result.Server = append(result.Server, "deny all;")
+	}
+
+	if auth := settings.Auth; auth.Enabled {
+		file := strings.TrimSpace(auth.FilePath)
+		if file == "" {
+			// 目录未知时（Agent 节点的配置预览）退回文件名，Nginx 按 prefix 解析相对路径。
+			file = WebsiteAuthFileName(website.Domain)
+		}
+		result.Server = append(result.Server,
+			`auth_basic "`+valueOrDefault(auth.Realm, types.WebsiteAuthDefaultRealm)+`";`,
+			"auth_basic_user_file "+file+";",
+		)
+	}
+
+	if webSocket := settings.WebSocket; webSocket.Enabled {
+		// map 的目标变量在定义处和引用处都必须带 $ 前缀：缺了 $ 时 nginx -t
+		// 以 invalid variable name 失败。变量名本身只含字母、数字和下划线，
+		// 见 websiteDirectiveName。
+		variable := "$" + WebsiteWebSocketVar(website.Domain)
+		// map 在 http 上下文定义：普通请求的 Upgrade 头为空时 Connection 取 close，
+		// 不会破坏上游的 keepalive；只有带升级头的请求才切换为 upgrade。
+		if prelude.Len() > 0 {
+			prelude.WriteString("\n")
+		}
+		prelude.WriteString("map $http_upgrade " + variable + " {\n    default upgrade;\n    ''      close;\n}\n")
+		readTimeout := webSocket.ReadTimeout
+		if readTimeout == 0 {
+			readTimeout = types.WebsiteWebSocketDefaultTimeout
+		}
+		sendTimeout := webSocket.SendTimeout
+		if sendTimeout == 0 {
+			sendTimeout = types.WebsiteWebSocketDefaultTimeout
+		}
+		result.Location = append(result.Location,
+			"proxy_http_version 1.1;",
+			"proxy_set_header Upgrade $http_upgrade;",
+			"proxy_set_header Connection "+variable+";",
+			"proxy_read_timeout "+strconv.Itoa(readTimeout)+"s;",
+			"proxy_send_timeout "+strconv.Itoa(sendTimeout)+"s;",
+		)
+	}
+
+	if prelude.Len() > 0 {
+		// server 块与 http 上下文指令之间空一行，与文件内其余分块保持一致。
+		prelude.WriteString("\n")
+		result.Prelude = prelude.String()
+	}
+	return result
+}
+
+// websiteGzipTypes 返回参与压缩的 MIME 类型：去掉 text/html（Nginx 始终压缩该类型，
+// 重复声明会触发 nginx -t 告警）与重复项；列表为空时使用默认类型。
+func websiteGzipTypes(values []string) []string {
+	result := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		value = strings.TrimSpace(strings.ToLower(value))
+		if value == "" || value == "text/html" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		result = append(result, value)
+	}
+	if len(result) == 0 {
+		return types.WebsiteGzipDefaultTypes()
+	}
+	return result
+}
+
+// valueOrDefault 返回去掉首尾空白后的取值；为空时使用默认值。
+func valueOrDefault(value, fallback string) string {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		return trimmed
+	}
+	return fallback
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -39,7 +40,7 @@ func (s *Handler) ListFiles(c *gin.Context) {
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	access, err := resolveFileAccess(settings, c.Query("path"))
@@ -51,11 +52,11 @@ func (s *Handler) ListFiles(c *gin.Context) {
 	infos, hiddenCount, err := fileops.ListDirectory(access.RealPath, showHidden)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "目录不存在"})
+			respond.Error(c, http.StatusNotFound, "目录不存在")
 			return
 		}
 		if errors.Is(err, os.ErrInvalid) || isNotDirectory(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "目标路径不是目录"})
+			respond.Error(c, http.StatusBadRequest, "目标路径不是目录")
 			return
 		}
 		writeFileAccessFSError(c, err)
@@ -135,7 +136,7 @@ func (s *Handler) GetFileStat(c *gin.Context) {
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	access, err := resolveFileAccess(settings, c.Query("path"))
@@ -197,7 +198,7 @@ func (s *Handler) DownloadFile(c *gin.Context) {
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	access, err := resolveFileAccess(settings, c.Query("path"))
@@ -211,11 +212,11 @@ func (s *Handler) DownloadFile(c *gin.Context) {
 		return
 	}
 	if info.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "目录不能直接下载"})
+		respond.Error(c, http.StatusBadRequest, "目录不能直接下载")
 		return
 	}
 	if !info.Mode().IsRegular() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "只能下载普通文件"})
+		respond.Error(c, http.StatusBadRequest, "只能下载普通文件")
 		return
 	}
 	// 内部分块元数据只在 Agent 文件通道有效；本机控制台路由不接收浏览器携带的
@@ -223,7 +224,7 @@ func (s *Handler) DownloadFile(c *gin.Context) {
 	if _, viaAgent := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); viaAgent {
 		download := downloadChunkRequest(c)
 		if download == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "下载范围无效"})
+			respond.Error(c, http.StatusBadRequest, "下载范围无效")
 			return
 		}
 		s.serveDownloadChunk(c, access.RealPath, info.Name(), info, download)
@@ -244,7 +245,7 @@ func (s *Handler) DownloadFile(c *gin.Context) {
 			return
 		}
 		if !opened.Mode().IsRegular() {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "只能下载普通文件"})
+			respond.Error(c, http.StatusBadRequest, "只能下载普通文件")
 			return
 		}
 		c.JSON(http.StatusOK, fileDownloadCheck{Name: downloadAttachmentName(access.Path), Size: opened.Size()})

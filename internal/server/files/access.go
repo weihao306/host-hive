@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"host-hive/internal/storage"
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -36,22 +36,18 @@ func (s *Handler) fileSettingsFor(c *gin.Context, nodeID string) (types.FileSett
 	return setting, nil
 }
 
-// fileNode 读取目标节点；不存在时写入 404，Agent 节点暂不支持文件功能时写入 501。
+// fileNode 读取目标节点（共用守卫见 internal/server/respond）；Agent 节点只有
+// 文件设置接口可用，其余文件功能返回 501。
 func (s *Handler) fileNode(c *gin.Context, id string) (types.Node, bool) {
 	if _, ok := c.Request.Context().Value(agentFileSettingsKey{}).(types.FileSettings); ok && id == localNodeID {
-		return types.Node{ID: localNodeID, ConnectionType: "local"}, true
+		return types.Node{ID: localNodeID, ConnectionType: types.NodeConnectionLocal}, true
 	}
-	node, err := s.store.GetNode(c.Request.Context(), id)
-	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+	node, ok := respond.Node(c, s.store, s.logger, id)
+	if !ok {
 		return types.Node{}, false
 	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
-		return types.Node{}, false
-	}
-	if node.ConnectionType != "local" && !(node.ConnectionType == "agent" && strings.HasSuffix(c.FullPath(), "/settings")) {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "Agent 节点的文件功能尚未实现"})
+	if node.ConnectionType != types.NodeConnectionLocal && !(node.ConnectionType == types.NodeConnectionAgent && strings.HasSuffix(c.FullPath(), "/settings")) {
+		respond.Error(c, http.StatusNotImplemented, "Agent 节点的文件功能尚未实现")
 		return types.Node{}, false
 	}
 	return node, true
@@ -121,13 +117,13 @@ func whitelistRule(paths []types.FilePath, target string) (types.FilePath, bool)
 func writeFileAccessError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errFileDisabled):
-		c.JSON(http.StatusForbidden, gin.H{"error": "文件功能已在节点设置中停用"})
+		respond.Error(c, http.StatusForbidden, "文件功能已在节点设置中停用")
 	case errors.Is(err, errFilePathInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "路径必须是合法的绝对路径"})
+		respond.Error(c, http.StatusBadRequest, "路径必须是合法的绝对路径")
 	case errors.Is(err, errFilePathDenied):
-		c.JSON(http.StatusForbidden, gin.H{"error": "路径不在该节点的文件白名单内"})
+		respond.Error(c, http.StatusForbidden, "路径不在该节点的文件白名单内")
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法解析路径"})
+		respond.Error(c, http.StatusInternalServerError, "无法解析路径")
 	}
 }
 
@@ -135,11 +131,11 @@ func writeFileAccessError(c *gin.Context, err error) {
 func writeFileAccessFSError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		c.JSON(http.StatusNotFound, gin.H{"error": "路径不存在"})
+		respond.Error(c, http.StatusNotFound, "路径不存在")
 	case errors.Is(err, os.ErrPermission):
-		c.JSON(http.StatusForbidden, gin.H{"error": "没有权限访问该路径"})
+		respond.Error(c, http.StatusForbidden, "没有权限访问该路径")
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法访问路径"})
+		respond.Error(c, http.StatusInternalServerError, "无法访问路径")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/pkg/types"
 )
 
@@ -30,18 +31,17 @@ import (
 // @Failure 504 {object} apiError "Agent 节点未响应（数据不可可用）"
 // @Router /api/nodes/{id}/monitoring/cleanup [post]
 func (s *Handler) CleanupMonitoringHistory(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.monitorNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		reported, err := s.fetchAgentMonitoring(c, node, types.AgentMonitoringCleanup, "", "")
 		if err != nil {
-			c.JSON(http.StatusGatewayTimeout, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusGatewayTimeout, err.Error())
 			return
 		}
 		c.JSON(http.StatusOK, types.MonitoringCleanupResult{
@@ -54,7 +54,7 @@ func (s *Handler) CleanupMonitoringHistory(c *gin.Context) {
 	}
 	result, err := s.store.PruneMetricHistory(c.Request.Context(), node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "历史清理失败"})
+		respond.Error(c, http.StatusInternalServerError, "历史清理失败")
 		return
 	}
 	c.JSON(http.StatusOK, types.MonitoringCleanupResult{

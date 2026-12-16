@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -31,7 +32,7 @@ import (
 // @Failure 504 {object} apiError "Agent 节点未响应（数据不可可用）"
 // @Router /api/nodes/{id}/monitoring/status [get]
 func (s *Handler) GetMonitoringStatus(c *gin.Context) {
-	node, ok := s.monitorNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -66,34 +67,33 @@ func (s *Handler) GetMonitoringStatus(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应（数据不可可用）"
 // @Router /api/nodes/{id}/monitoring [put]
 func (s *Handler) UpdateMonitoringSettings(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.monitorNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	var input types.MonitoringInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "request format invalid"})
+		respond.Error(c, http.StatusBadRequest, "request format invalid")
 		return
 	}
 	if input.Enabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "enabled field required"})
+		respond.Error(c, http.StatusBadRequest, "enabled field required")
 		return
 	}
 	if err := s.store.SetMonitorEnabled(c.Request.Context(), node.ID, *input.Enabled); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存监控开关"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存监控开关")
 		return
 	}
 	// Enabling on local nodes samples right away so the page immediately sees
 	// a first history row; consistent with SSL refresh behavior failures only logged.
-	if *input.Enabled && node.ConnectionType == "local" && s.refreshNode != nil {
+	if *input.Enabled && node.ConnectionType == types.NodeConnectionLocal && s.refreshNode != nil {
 		if err := s.refreshNode(c.Request.Context()); err != nil {
 			s.logger.Warn("monitoring enable sample failed", "node_id", node.ID, "error", err)
 		}
-	} else if node.ConnectionType != "local" {
+	} else if node.ConnectionType != types.NodeConnectionLocal {
 		// 开关是 control-plane：new state pushed to agent（fire-and-forget），其中obey 时promptly after wake。
 		s.wakeNode(node.ID)
 	}
@@ -116,7 +116,7 @@ func (s *Handler) statusPayload(c *gin.Context, node types.Node) (types.Monitori
 	}
 	var coverage types.MonitoringCoverage
 	var storageBytes uint64
-	if node.ConnectionType == "local" {
+	if node.ConnectionType == types.NodeConnectionLocal {
 		raw, err := s.store.GetMetricCoverage(c.Request.Context(), node.ID)
 		if err != nil {
 			return types.MonitoringStatus{}, fmt.Errorf("get metric coverage: %w", err)
@@ -134,7 +134,7 @@ func (s *Handler) statusPayload(c *gin.Context, node types.Node) (types.Monitori
 			storageBytes = *reported.StorageBytes
 		}
 	}
-	if node.ConnectionType == "local" {
+	if node.ConnectionType == types.NodeConnectionLocal {
 		storageBytes = s.store.DatabaseFileSize()
 	}
 	return types.MonitoringStatus{
@@ -151,10 +151,10 @@ func (s *Handler) statusPayload(c *gin.Context, node types.Node) (types.Monitori
 // with 500 (shared by the two routes returning the status document).
 func statusFailure(s *Handler, c *gin.Context, err error) {
 	if errors.Is(err, errMonitorUnavailable) {
-		c.JSON(http.StatusGatewayTimeout, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusGatewayTimeout, err.Error())
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取监控状态"})
+	respond.Error(c, http.StatusInternalServerError, "无法读取监控状态")
 }
 
 // retentionPayload exposes the fixed retention policy as display data.

@@ -273,10 +273,10 @@ func TestAgentCleanupFoldsNodeLocalHistory(t *testing.T) {
 	monitoring.SetEnabled(true)
 
 	oldAt := time.Now().UTC().Add(-25 * time.Hour)
-	oldHour := oldAt.Truncate(1*time.Hour)
+	oldHour := oldAt.Truncate(1 * time.Hour)
 	for row := 0; row < 6; row++ {
 		node := sampleNode(uint64(1000*(row+1)), uint64(700*(row+1)))
-		if err := monitoring.record(ctx, node, oldHour.Add(time.Duration(row*30) * time.Second)); err != nil {
+		if err := monitoring.record(ctx, node, oldHour.Add(time.Duration(row*30)*time.Second)); err != nil {
 			t.Fatalf("backdate record %d: %v", row, err)
 		}
 	}
@@ -308,8 +308,8 @@ func TestTrendSamplesTruncationMarker(t *testing.T) {
 	monitoring.SetEnabled(true)
 
 	now := time.Now().UTC()
-	for index := 0; index < maxAgentMonitoringSamples+5; index++ {
-		if err := monitoring.record(ctx, sampleNode(1000, 900), now.Add(-time.Duration(maxAgentMonitoringSamples+5-index) * (21*time.Second))); err != nil {
+	for index := 0; index < types.AgentMonitoringMaxSamples+5; index++ {
+		if err := monitoring.record(ctx, sampleNode(1000, 900), now.Add(-time.Duration(types.AgentMonitoringMaxSamples+5-index)*(21*time.Second))); err != nil {
 		}
 	}
 
@@ -321,8 +321,8 @@ func TestTrendSamplesTruncationMarker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("trend samples: %v", err)
 	}
-	if !truncated || len(samples) != maxAgentMonitoringSamples {
-		t.Fatalf("rows = %d truncated = %v, want cap %d with the marker", len(samples), truncated, maxAgentMonitoringSamples)
+	if !truncated || len(samples) != types.AgentMonitoringMaxSamples {
+		t.Fatalf("rows = %d truncated = %v, want cap %d with the marker", len(samples), truncated, types.AgentMonitoringMaxSamples)
 	}
 	// Newest end kept: the last row is the most recent stamp.
 	if samples[len(samples)-1].Time == "" || samples[0].Time >= samples[len(samples)-1].Time {

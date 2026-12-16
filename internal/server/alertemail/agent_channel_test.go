@@ -29,6 +29,13 @@ type stubStore struct {
 	listErr      error
 	recordResult types.AlertNotification
 	recordErr    error
+	// emailConfig/emailPassword/emailErr 只在测试发送测试里使用；recorded 记录
+	// 写进来的通知日志条目。
+	emailConfig types.AlertEmail
+	emailPass   string
+	emailErr    error
+	recordWrite error
+	recorded    []recordedNotification
 }
 
 func (s *stubStore) GetNode(_ context.Context, id string) (types.Node, error) {
@@ -59,7 +66,13 @@ func (s *stubStore) ListAlertEmails(context.Context, string) ([]types.AlertEmail
 	return nil, storage.ErrAlertEmailNotFound
 }
 
-func (s *stubStore) GetAlertEmail(context.Context, string, string) (types.AlertEmail, string, error) {
+func (s *stubStore) GetAlertEmail(_ context.Context, _ string, id string) (types.AlertEmail, string, error) {
+	if s.emailErr != nil {
+		return types.AlertEmail{}, "", s.emailErr
+	}
+	if s.emailConfig.ID != "" && s.emailConfig.ID == id {
+		return s.emailConfig, s.emailPass, nil
+	}
 	return types.AlertEmail{}, "", storage.ErrAlertEmailNotFound
 }
 
@@ -75,8 +88,12 @@ func (s *stubStore) DeleteAlertEmail(context.Context, string, string) error {
 	return storage.ErrAlertEmailNotFound
 }
 
-func (s *stubStore) RecordAlertNotification(context.Context, string, types.AlertNotificationInput) error {
-	return storage.ErrAlertEmailNotFound
+func (s *stubStore) RecordAlertNotification(_ context.Context, nodeID string, entry types.AlertNotificationInput) error {
+	s.recorded = append(s.recorded, recordedNotification{nodeID: nodeID, entry: entry})
+	if s.recordWrite != nil {
+		return s.recordWrite
+	}
+	return nil
 }
 
 func (s *stubStore) ListAlertEmailTests(context.Context, string, string) ([]types.AlertEmailTestLog, error) {
@@ -88,6 +105,13 @@ func (s *stubStore) ListAlertEmailTests(context.Context, string, string) ([]type
 type notificationCall struct {
 	nodeID string
 	filter storage.AlertNotificationFilter
+}
+
+// recordedNotification 是一次写进存储的通知日志条目，测试发送的测试用它确认
+// 成功与失败都留下记录、临时配置不留下记录。
+type recordedNotification struct {
+	nodeID string
+	entry  types.AlertNotificationInput
 }
 
 func (s *stubStore) ListAlertNotifications(_ context.Context, nodeID string, filter storage.AlertNotificationFilter) (types.AlertNotificationList, error) {

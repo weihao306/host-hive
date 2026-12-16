@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/pkg/types"
 )
 
@@ -23,13 +24,13 @@ import (
 func (s *Handler) ListAgentCertificates(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	refs, err := s.store.ListAgentSSLCertRefs(c.Request.Context(), nodeID)
 	if err != nil {
 		s.logger.Error("list agent ssl certificates", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list certificates"})
+		respond.Error(c, http.StatusInternalServerError, "could not list certificates")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"certificates": refs})
@@ -58,23 +59,23 @@ type agentSSLCertListResponse struct {
 func (s *Handler) ReportAgentCertificates(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var request struct {
 		Results []types.AgentSSLCertStatus `json:"results"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid certificate report"})
+		respond.Error(c, http.StatusBadRequest, "invalid certificate report")
 		return
 	}
 	if len(request.Results) > 500 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "too many certificate results"})
+		respond.Error(c, http.StatusBadRequest, "too many certificate results")
 		return
 	}
 	if err := s.store.SaveSSLCertStatuses(c.Request.Context(), nodeID, request.Results); err != nil {
 		s.logger.Error("save agent ssl certificate statuses", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save certificate statuses"})
+		respond.Error(c, http.StatusInternalServerError, "could not save certificate statuses")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})

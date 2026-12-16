@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -233,7 +234,7 @@ func (s *Handler) enrichRemoteFileDeleteResponse(ctx context.Context, nodeID str
 func (s *Handler) prepareFileDelete(c *gin.Context, nodeID string, paths []string) ([]fileDeleteTarget, types.FileDeletePreview, bool) {
 	normalized, err := normalizeFileDeletePaths(paths)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return nil, types.FileDeletePreview{}, false
 	}
 	preview := types.FileDeletePreview{
@@ -250,7 +251,7 @@ func (s *Handler) prepareFileDelete(c *gin.Context, nodeID string, paths []strin
 		name := filepath.Base(path)
 		realPath := filepath.Join(parent.RealPath, name)
 		if !writableMutationPath(settings, path, realPath) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "删除路径为只读或不在可写白名单内"})
+			respond.Error(c, http.StatusForbidden, "删除路径为只读或不在可写白名单内")
 			return nil, types.FileDeletePreview{}, false
 		}
 		info, err := fileops.ReadFileEntry(realPath)
@@ -259,7 +260,7 @@ func (s *Handler) prepareFileDelete(c *gin.Context, nodeID string, paths []strin
 			return nil, types.FileDeletePreview{}, false
 		}
 		if info.Type == "dir" && fileDeleteContainsReadOnlyRule(settings, path, realPath) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "目录包含更具体的只读白名单路径，不能递归删除"})
+			respond.Error(c, http.StatusForbidden, "目录包含更具体的只读白名单路径，不能递归删除")
 			return nil, types.FileDeletePreview{}, false
 		}
 		entry := fileEntryFromInfo(info, false)
@@ -278,7 +279,7 @@ func bindFileDeleteInput(c *gin.Context) (types.FileDeleteInput, bool) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 	var input types.FileDeleteInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效或超过 64 KiB 上限"})
+		respond.Error(c, http.StatusBadRequest, "请求格式无效或超过 64 KiB 上限")
 		return types.FileDeleteInput{}, false
 	}
 	return input, true
@@ -301,8 +302,7 @@ func bindFileDeleteInput(c *gin.Context) (types.FileDeleteInput, bool) {
 // @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files/delete/preflight [post]
 func (s *Handler) PreviewFileDelete(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -390,8 +390,7 @@ func executeFileDelete(ctx context.Context, targets []fileDeleteTarget, preview 
 // @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files [delete]
 func (s *Handler) DeleteFiles(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -407,7 +406,7 @@ func (s *Handler) DeleteFiles(c *gin.Context) {
 		return
 	}
 	if preview.RequiresConfirmation && input.Confirm != fileDeleteConfirmation {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "包含敏感路径，请输入 DELETE 完成二次确认"})
+		respond.Error(c, http.StatusBadRequest, "包含敏感路径，请输入 DELETE 完成二次确认")
 		return
 	}
 	c.JSON(http.StatusOK, executeFileDelete(c.Request.Context(), targets, preview))

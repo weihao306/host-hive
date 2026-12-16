@@ -1,19 +1,18 @@
 package ssl
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/pending"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -22,30 +21,10 @@ import (
 // 内容（含私钥）只在内存中转，不写数据库、不写任务日志。
 // 本机节点同步读盘；Agent 节点通过「下发读取请求 + 唤醒长轮询 + Agent 拉取回报」
 // 的通道完成，与网站连通性探测同为只读探测，不产生任务记录。
+// 等待与登记流程见 internal/server/pending，登记簿接线见 pending_store.go。
 
-// defaultSSLCertFileWait 是等待 Agent 回报文件内容的上限，超时返回 504。
-const defaultSSLCertFileWait = 20 * time.Second
-
-// maxSSLCertFileSize 是允许读取/回报的单个证书文件大小上限（证书与私钥都是 KB 级）。
-const maxSSLCertFileSize = 1 << 20
-
-// sslFileRequest 是一次进行中的证书文件读取；result 通道在 Agent 回报或超时后关闭。
-type sslFileRequest struct {
-	types.AgentSSLFileRequest
-	nodeID   string
-	deadline time.Time
-	result   chan types.AgentSSLFileResult
-}
-
-// sslFileRequests 返回内存中的读取请求登记簿（惰性创建，测试中直接构造 Server 也可用）。
-func (s *Handler) sslFileRequests() map[string]*sslFileRequest {
-	s.sslFileMu.Lock()
-	defer s.sslFileMu.Unlock()
-	if s.sslFiles == nil {
-		s.sslFiles = map[string]*sslFileRequest{}
-	}
-	return s.sslFiles
-}
+// errSSLCertFileGone 表示 Agent 回报文件在节点上不存在或不可读。
+var errSSLCertFileGone = errors.New("无法读取节点上的文件")
 
 // GetSSLCertificateFile 查看或下载证书目录中的一个文件。
 //
@@ -76,28 +55,28 @@ func (s *Handler) GetSSLCertificateFile(c *gin.Context) {
 	}
 	name := strings.TrimSpace(c.Query("name"))
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少文件名称"})
+		respond.Error(c, http.StatusBadRequest, "缺少文件名称")
 		return
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	entry := findSSLCertFile(cert, name)
 	if entry == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书文件不存在或尚未上报，请稍后刷新重试"})
+		respond.Error(c, http.StatusNotFound, "证书文件不存在或尚未上报，请稍后刷新重试")
 		return
 	}
 	var content []byte
-	if node.ConnectionType == "local" {
+	if node.ConnectionType == types.NodeConnectionLocal {
 		content, err = readLocalSSLCertFile(cert, *entry)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "无法读取证书文件：" + err.Error()})
+			respond.Error(c, http.StatusNotFound, "无法读取证书文件："+err.Error())
 			return
 		}
 	} else {
@@ -107,15 +86,12 @@ func (s *Handler) GetSSLCertificateFile(c *gin.Context) {
 			if errors.Is(err, errSSLCertFileGone) {
 				status = http.StatusNotFound
 			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			respond.Error(c, status, err.Error())
 			return
 		}
 	}
 	s.serveSSLCertFile(c, name, content)
 }
-
-// errSSLCertFileGone 表示 Agent 回报文件在节点上不存在或不可读。
-var errSSLCertFileGone = errors.New("无法读取节点上的文件")
 
 // findSSLCertFile 在证书已上报的文件列表中按名称精确查找。
 func findSSLCertFile(cert types.SSLCertificate, name string) *types.SSLCertFile {
@@ -140,7 +116,7 @@ func readLocalSSLCertFile(cert types.SSLCertificate, entry types.SSLCertFile) ([
 	if err != nil {
 		return nil, errors.New("文件不存在或不可读")
 	}
-	if info.Size() > maxSSLCertFileSize {
+	if info.Size() > types.SSLCertFileMaxBytes {
 		return nil, errors.New("文件超出大小限制")
 	}
 	return os.ReadFile(path)
@@ -148,62 +124,33 @@ func readLocalSSLCertFile(cert types.SSLCertificate, entry types.SSLCertFile) ([
 
 // fetchAgentSSLCertFile 向 Agent 节点下发一次文件读取请求并等待回报：
 // 请求登记在内存中，通过任务长轮询的唤醒信号让 Agent 立即拉取，不写任务日志。
+// Agent 回报文件不存在时以 errSSLCertFileGone 包装，调用方据此返回 404；
+// 超时与请求取消的文案由 pending 提供，调用方原样返回 504。
 func (s *Handler) fetchAgentSSLCertFile(c *gin.Context, node types.Node, cert types.SSLCertificate, entry types.SSLCertFile) ([]byte, error) {
-	wait := s.FileWait
-	if wait <= 0 {
-		wait = defaultSSLCertFileWait
+	id, err := pending.NewID()
+	if err != nil {
+		return nil, err
 	}
-	var raw [8]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return nil, errors.New("无法生成读取请求")
+	result, err := s.sslFileRequests().Do(c.Request.Context(), node.ID, id, types.AgentSSLFileRequest{
+		ID:      id,
+		CertID:  cert.ID,
+		Domain:  cert.Domain,
+		ECC:     cert.KeyType != types.SSLKeyTypeRSA,
+		CertDir: cert.CertDir,
+		File:    entry.Name,
+		Path:    entry.Path,
+	}, s.FileWait)
+	if err != nil {
+		return nil, err
 	}
-	request := &sslFileRequest{
-		AgentSSLFileRequest: types.AgentSSLFileRequest{
-			ID:     "req_" + hex.EncodeToString(raw[:]),
-			CertID: cert.ID, Domain: cert.Domain,
-			ECC: cert.KeyType != types.SSLKeyTypeRSA, CertDir: cert.CertDir,
-			File: entry.Name, Path: entry.Path,
-		},
-		nodeID:   node.ID,
-		deadline: time.Now().Add(wait),
-		result:   make(chan types.AgentSSLFileResult, 1),
-	}
-	requests := s.sslFileRequests()
-	s.sslFileMu.Lock()
-	// 顺带清理已过期的请求，避免 Agent 长时间离线时登记簿膨胀。
-	now := time.Now()
-	for id, pending := range requests {
-		if pending.deadline.Before(now) {
-			delete(requests, id)
+	if !result.Found {
+		message := strings.TrimSpace(result.Error)
+		if message == "" {
+			message = "文件不存在或不可读"
 		}
+		return nil, fmt.Errorf("%w：%s", errSSLCertFileGone, message)
 	}
-	requests[request.ID] = request
-	s.sslFileMu.Unlock()
-	// 唤醒长轮询中的 Agent：领取请求没有任务时也会顺带拉取文件读取请求。
-	s.wakeTasks(node.ID)
-	defer func() {
-		s.sslFileMu.Lock()
-		delete(requests, request.ID)
-		s.sslFileMu.Unlock()
-	}()
-
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case result := <-request.result:
-		if !result.Found {
-			message := strings.TrimSpace(result.Error)
-			if message == "" {
-				message = "文件不存在或不可读"
-			}
-			return nil, fmt.Errorf("%w：%s", errSSLCertFileGone, message)
-		}
-		return []byte(result.Content), nil
-	case <-timer.C:
-		return nil, errors.New("节点未响应，请确认 Agent 在线后重试")
-	case <-c.Request.Context().Done():
-		return nil, errors.New("请求已取消")
-	}
+	return []byte(result.Content), nil
 }
 
 // serveSSLCertFile 按查看/下载返回文件内容。
@@ -231,24 +178,15 @@ func (s *Handler) serveSSLCertFile(c *gin.Context, name string, content []byte) 
 func (s *Handler) ListAgentFiles(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
-	requests := s.sslFileRequests()
-	now := time.Now()
-	pending := make([]types.AgentSSLFileRequest, 0)
-	s.sslFileMu.Lock()
-	for id, request := range requests {
-		if request.deadline.Before(now) {
-			delete(requests, id)
-			continue
-		}
-		if request.nodeID == nodeID {
-			pending = append(pending, request.AgentSSLFileRequest)
-		}
+	items := s.sslFileRequests().Pending(nodeID)
+	requests := make([]types.AgentSSLFileRequest, 0, len(items))
+	for _, item := range items {
+		requests = append(requests, item.Request)
 	}
-	s.sslFileMu.Unlock()
-	c.JSON(http.StatusOK, gin.H{"requests": pending})
+	c.JSON(http.StatusOK, agentSSLFileListResponse{Requests: requests})
 }
 
 type agentSSLFileListResponse struct {
@@ -273,40 +211,27 @@ type agentSSLFileListResponse struct {
 func (s *Handler) ReportAgentFiles(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var request struct {
 		Results []types.AgentSSLFileResult `json:"results"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid file report"})
+		respond.Error(c, http.StatusBadRequest, "invalid file report")
 		return
 	}
-	if len(request.Results) > 50 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "too many file results"})
+	if len(request.Results) > maxAgentSSLFileBatch {
+		respond.Error(c, http.StatusBadRequest, "too many file results")
 		return
 	}
 	for _, result := range request.Results {
-		if len(result.Content) > maxSSLCertFileSize {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "file content too large"})
+		if len(result.Content) > types.SSLCertFileMaxBytes {
+			respond.Error(c, http.StatusBadRequest, "file content too large")
 			return
 		}
 	}
-	requests := s.sslFileRequests()
-	s.sslFileMu.Lock()
-	for _, result := range request.Results {
-		pending, ok := requests[result.ID]
-		if !ok || pending.nodeID != nodeID {
-			continue
-		}
-		delete(requests, result.ID)
-		select {
-		case pending.result <- result:
-		default:
-		}
-	}
-	s.sslFileMu.Unlock()
+	s.sslFileRequests().Deliver(nodeID, request.Results)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 

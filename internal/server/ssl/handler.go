@@ -7,12 +7,13 @@ import (
 	"sync"
 	"time"
 
+	"host-hive/internal/server/pending"
 	"host-hive/internal/storage"
 	acmeops "host-hive/internal/system/acme"
 	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 type Store interface {
 	AgentNode(ctx context.Context, token string) (string, error)
@@ -55,15 +56,15 @@ type Handler struct {
 	sslCancelMu   sync.Mutex
 	sslCancels    map[string]context.CancelFunc
 	sslFileMu     sync.Mutex
-	sslFiles      map[string]*sslFileRequest
+	sslFiles      *pending.Store[types.AgentSSLFileRequest, types.AgentSSLFileResult]
 	applyWebsites func(context.Context, []types.Website) error
 	refreshNode   func(context.Context) error
-	wakeTasks     func(string)
+	wakeNode      func(nodeID string)
 }
 
 func New(store Store, logger *slog.Logger, apply func(context.Context, []types.Website) error, refresh func(context.Context) error, wake func(string)) *Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Handler{store: store, logger: logger, applyWebsites: apply, refreshNode: refresh, wakeTasks: wake}
+	return &Handler{store: store, logger: logger, applyWebsites: apply, refreshNode: refresh, wakeNode: wake}
 }

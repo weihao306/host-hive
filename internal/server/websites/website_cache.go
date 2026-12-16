@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -33,29 +34,29 @@ import (
 // @Router /api/nodes/{id}/websites/{websiteID}/cache/purge [post]
 func (s *Handler) PurgeWebsiteCache(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	if !node.Nginx.Installed {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 		return
 	}
 	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
 	if !website.Settings.Cache.Enabled {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "该站点未启用代理缓存"})
+		respond.Error(c, http.StatusUnprocessableEntity, "该站点未启用代理缓存")
 		return
 	}
 	method := types.WebsiteTaskMethod(types.WebsiteOpCachePurge, website.Domain)
-	if node.ConnectionType == "agent" {
+	if node.ConnectionType == types.NodeConnectionAgent {
 		task, taskErr := s.store.QueueWebsiteCachePurge(c.Request.Context(), nodeID, website.Domain, website.Settings.Cache.Path)
 		if !s.writeWebsiteTaskError(c, taskErr) {
 			return
@@ -68,7 +69,7 @@ func (s *Handler) PurgeWebsiteCache(c *gin.Context) {
 	s.RecordLocalAgentTask(c, nodeID, types.AgentTaskWebsiteCachePurge, method, err)
 	if err != nil {
 		s.logger.Error("purge website cache", "node_id", nodeID, "website_id", id, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("清除缓存失败：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("清除缓存失败：%v", err))
 		return
 	}
 	c.JSON(http.StatusOK, types.WebsiteCachePurgeResult{Removed: removed})

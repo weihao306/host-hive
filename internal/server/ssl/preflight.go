@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
 )
@@ -36,8 +37,7 @@ func (s *Handler) SSLPreflight(c *gin.Context) {
 		return
 	}
 	var input types.SSLPreflightInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	domain := strings.ToLower(strings.TrimSpace(input.Domain))

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -45,7 +46,7 @@ func (s *Handler) GetSSLOverview(c *gin.Context) {
 	}
 	certs, err := s.store.ListSSLCertificates(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书数据")
 		return
 	}
 	c.JSON(http.StatusOK, types.SSLOverview{
@@ -103,26 +104,17 @@ func (s *Handler) GetSSLCertificate(c *gin.Context) {
 	}
 	cert, err := s.store.GetSSLCertificate(c.Request.Context(), nodeID, certID)
 	if errors.Is(err, storage.ErrSSLCertNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "证书不存在"})
+		respond.Error(c, http.StatusNotFound, "证书不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取证书"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取证书")
 		return
 	}
 	c.JSON(http.StatusOK, cert)
 }
 
-// sslNode 读取目标节点；不存在时写入 404 响应。
+// sslNode 读取目标节点（共用守卫，见 internal/server/respond）。
 func (s *Handler) sslNode(c *gin.Context, id string) (types.Node, bool) {
-	node, err := s.store.GetNode(c.Request.Context(), id)
-	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
-		return types.Node{}, false
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
-		return types.Node{}, false
-	}
-	return node, true
+	return respond.Node(c, s.store, s.logger, id)
 }

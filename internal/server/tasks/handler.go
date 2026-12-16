@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"host-hive/internal/storage"
+	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 type Store interface {
 	FailStaleAgentTask(context.Context, string, string, time.Duration) error

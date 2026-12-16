@@ -53,9 +53,9 @@ func (s *Handler) StartLocalTask(task storage.AgentTask) {
 		if err != nil && ctx.Err() != nil {
 			err = errors.New("已取消")
 		}
-		status, message := "succeeded", ""
+		status, message := types.AgentTaskStatusSucceeded, ""
 		if err != nil {
-			status, message = "failed", err.Error()
+			status, message = types.AgentTaskStatusFailed, err.Error()
 		}
 		if err := s.store.UpdateAgentTask(context.Background(), task.NodeID, task.ID, status, message); err != nil {
 			s.logger.Error("finish local ssl task", "task_id", task.ID, "error", err)

@@ -10,7 +10,7 @@ import (
 	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 type Store interface {
 	GetNode(context.Context, string) (types.Node, error)

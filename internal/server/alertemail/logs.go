@@ -17,16 +17,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
 
-// 列表接口的分页与关键词长度约束。
-const (
-	alertNotificationDefaultPageSize = 25
-	alertNotificationMaxPageSize     = 100
-	maxNotificationSearchLength      = 200
-)
+// 列表接口的关键词长度约束；分页取值来自 storage（AlertNotificationDefaultPageSize
+// 与 AlertNotificationMaxPageSize），控制中心与 Agent 用同一份取值。
+const maxNotificationSearchLength = 200
 
 // parseNotificationQuery 读取并归一化列表的筛选参数。range 为空取默认窗口；
 // event、status、search、config_id、page、page_size 非法时返回错误，处理器
@@ -78,10 +76,10 @@ func parseNotificationQuery(c *gin.Context) (types.AlertNotificationQuery, error
 	}
 	query.Page = page
 
-	pageSize := alertNotificationDefaultPageSize
+	pageSize := storage.AlertNotificationDefaultPageSize
 	if raw := strings.TrimSpace(c.Query("page_size")); raw != "" {
 		value, err := strconv.Atoi(raw)
-		if err != nil || value < 1 || value > alertNotificationMaxPageSize {
+		if err != nil || value < 1 || value > storage.AlertNotificationMaxPageSize {
 			return query, errors.New("page_size 必须是 1 到 100 的整数")
 		}
 		pageSize = value
@@ -103,7 +101,7 @@ func notificationFilter(query types.AlertNotificationQuery) (storage.AlertNotifi
 	}
 	pageSize := query.PageSize
 	if pageSize <= 0 {
-		pageSize = alertNotificationDefaultPageSize
+		pageSize = storage.AlertNotificationDefaultPageSize
 	}
 	return storage.AlertNotificationFilter{
 		Since:    time.Now().UTC().Add(-window),
@@ -160,16 +158,16 @@ func notificationList(list *types.AlertNotificationList) types.AlertNotification
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails/notifications [get]
 func (s *Handler) ListNotifications(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	query, err := parseNotificationQuery(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind: types.AgentAlertEmailNotifications,
 			List: &query,
@@ -185,13 +183,13 @@ func (s *Handler) ListNotifications(c *gin.Context) {
 	}
 	filter, err := notificationFilter(query)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	list, err := s.store.ListAlertNotifications(c.Request.Context(), node.ID, filter)
 	if err != nil {
 		s.logger.Error("list alert notifications failed", "node_id", node.ID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取通知日志"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取通知日志")
 		return
 	}
 	list.Page = query.Page
@@ -216,16 +214,16 @@ func (s *Handler) ListNotifications(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails/notifications/{logID} [get]
 func (s *Handler) GetNotification(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	logID := strings.TrimSpace(c.Param("logID"))
 	if logID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少记录编号"})
+		respond.Error(c, http.StatusBadRequest, "缺少记录编号")
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind:           types.AgentAlertEmailNotification,
 			NotificationID: logID,
@@ -235,7 +233,7 @@ func (s *Handler) GetNotification(c *gin.Context) {
 			return
 		}
 		if result.Notification == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "通知日志不存在"})
+			respond.Error(c, http.StatusNotFound, "通知日志不存在")
 			return
 		}
 		c.JSON(http.StatusOK, result.Notification)
@@ -243,12 +241,12 @@ func (s *Handler) GetNotification(c *gin.Context) {
 	}
 	record, err := s.store.GetAlertNotification(c.Request.Context(), node.ID, logID)
 	if errors.Is(err, storage.ErrAlertNotificationNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "通知日志不存在"})
+		respond.Error(c, http.StatusNotFound, "通知日志不存在")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get alert notification failed", "node_id", node.ID, "log_id", logID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取通知日志"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取通知日志")
 		return
 	}
 	c.JSON(http.StatusOK, record)
@@ -270,12 +268,12 @@ func (s *Handler) GetNotification(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails/{configID}/tests [get]
 func (s *Handler) ListTests(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	configID := c.Param("configID")
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind: types.AgentAlertEmailLogs, ConfigID: configID,
 		})
@@ -289,7 +287,7 @@ func (s *Handler) ListTests(c *gin.Context) {
 	logs, err := s.store.ListAlertEmailTests(c.Request.Context(), node.ID, configID)
 	if err != nil {
 		s.logger.Error("list alert email tests failed", "node_id", node.ID, "config_id", configID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取测试记录"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取测试记录")
 		return
 	}
 	c.JSON(http.StatusOK, nonNil(logs))

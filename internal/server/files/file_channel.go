@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -55,13 +56,13 @@ func (s *Handler) CloseNode(nodeID string) {
 // @Router /api/agent/files [get]
 func (s *Handler) AgentFiles(c *gin.Context) {
 	if !httpguard.Secure(c) && !s.allowInsecure() {
-		c.JSON(403, gin.H{"error": "insecure agent WebSocket connections are disabled"})
+		respond.Error(c, 403, "insecure agent WebSocket connections are disabled")
 		return
 	}
 	credential := httpguard.Bearer(c)
 	nodeID, err := s.store.AgentNode(c.Request.Context(), credential)
 	if err != nil {
-		c.JSON(401, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, 401, "invalid agent credential")
 		return
 	}
 	conn, err := fileUpgrader.Upgrade(c.Writer, c.Request, nil)
@@ -85,7 +86,7 @@ func (s *Handler) AgentFiles(c *gin.Context) {
 		}
 		s.fileAgents.Unlock()
 	}()
-	conn.SetReadLimit(8 << 20)
+	conn.SetReadLimit(types.AgentFileChannelReadLimit)
 	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(60 * time.Second)) })
 	go func() {
@@ -136,10 +137,10 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		c.AbortWithStatusJSON(500, gin.H{"error": "无法读取节点数据"})
 		return
 	}
-	if node.ConnectionType != "agent" {
+	if node.ConnectionType != types.NodeConnectionAgent {
 		return
 	}
-	if node.Disabled || node.Status == "pending" {
+	if node.Disabled || node.Status == types.NodeStatusPending {
 		c.AbortWithStatusJSON(403, gin.H{"error": "节点已停用或尚未接纳"})
 		return
 	}
@@ -153,8 +154,7 @@ func (s *Handler) ForwardAgentFiles(c *gin.Context) {
 		return
 	}
 	deleteRoute := route == "/api/nodes/:id/files" && c.Request.Method == http.MethodDelete
-	if c.Request.Method != http.MethodGet && !httpguard.SameOrigin(c) {
-		c.AbortWithStatusJSON(403, gin.H{"error": "request origin rejected"})
+	if c.Request.Method != http.MethodGet && !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	s.fileAgents.Lock()

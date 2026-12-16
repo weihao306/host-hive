@@ -67,7 +67,7 @@ func TestReadAgentSSLFile(t *testing.T) {
 
 	// 超出大小上限。
 	big := filepath.Join(dir, "big.cer")
-	if err := os.WriteFile(big, make([]byte, maxAgentSSLFileSize+1), 0o644); err != nil {
+	if err := os.WriteFile(big, make([]byte, types.SSLCertFileMaxBytes+1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if result := readAgentSSLFile(types.AgentSSLFileRequest{

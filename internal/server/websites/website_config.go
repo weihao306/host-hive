@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
@@ -39,27 +40,27 @@ const maxWebsiteCustomConfigKB = 64
 // @Router /api/nodes/{id}/websites/{websiteID}/config [get]
 func (s *Handler) GetWebsiteConfig(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	if !node.Nginx.Installed {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 		return
 	}
 	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
 	view, err := s.websiteConfigView(c, node, website)
 	if err != nil {
 		s.logger.Error("read website config", "node_id", nodeID, "website_id", id, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("无法读取配置文件：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("无法读取配置文件：%v", err))
 		return
 	}
 	c.JSON(http.StatusOK, view)
@@ -93,40 +94,39 @@ func (s *Handler) GetWebsiteConfig(c *gin.Context) {
 // @Router /api/nodes/{id}/websites/{websiteID}/config [put]
 func (s *Handler) SaveWebsiteConfig(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	if !node.Nginx.Installed {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 		return
 	}
 	current, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
 	var input types.WebsiteConfigInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	content, err := websiteops.NormalizeWebsiteConfig(input.Content)
 	if errors.Is(err, websiteops.ErrWebsiteConfigTooLarge) {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("配置文件内容超出 %d KiB 限制", maxWebsiteCustomConfigKB)})
+		respond.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("配置文件内容超出 %d KiB 限制", maxWebsiteCustomConfigKB))
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	website := current
 	website.CustomConfig = content
-	if node.ConnectionType == "agent" {
+	if node.ConnectionType == types.NodeConnectionAgent {
 		// 远程节点：事务内保存并排队 website.apply，由 Agent 在自己的主机上校验并应用。
 		stored, task, err := s.store.QueueWebsiteUpdate(c.Request.Context(), nodeID, website, types.WebsiteOpConfig)
 		if !s.writeWebsiteTaskError(c, err) {
@@ -153,7 +153,7 @@ func (s *Handler) applyWebsiteConfig(c *gin.Context, node types.Node, website ty
 	ctx := c.Request.Context()
 	websites, err := s.store.ListWebsites(ctx, website.NodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站数据")
 		return err
 	}
 	found := false
@@ -163,7 +163,7 @@ func (s *Handler) applyWebsiteConfig(c *gin.Context, node types.Node, website ty
 		}
 	}
 	if !found {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return storage.ErrWebsiteNotFound
 	}
 	method := types.WebsiteTaskMethod(types.WebsiteOpConfig, website.Domain)
@@ -175,12 +175,12 @@ func (s *Handler) applyWebsiteConfig(c *gin.Context, node types.Node, website ty
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": applyErr.Error(), "line": s.configErrorLine(ctx, website.Domain, testErr.Output)})
 			return applyErr
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", applyErr)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("应用 Nginx 配置失败：%v", applyErr))
 		return applyErr
 	}
 	website.State, website.Error, website.UpdatedAt = types.WebsiteStateApplied, "", time.Now().UTC()
 	if err := s.store.UpdateWebsite(ctx, website); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存网站失败"})
+		respond.Error(c, http.StatusInternalServerError, "保存网站失败")
 		return err
 	}
 	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)
@@ -192,7 +192,7 @@ func (s *Handler) applyWebsiteConfig(c *gin.Context, node types.Node, website ty
 	}
 	view, err := s.websiteConfigView(c, node, stored)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("无法读取配置文件：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("无法读取配置文件：%v", err))
 		return err
 	}
 	c.JSON(http.StatusOK, view)
@@ -219,7 +219,7 @@ func (s *Handler) websiteConfigView(c *gin.Context, node types.Node, website typ
 	// 自定义配置可能改写了转发地址，一并返回实际生效的目标供页面同步展示。
 	view.EffectiveTargetType, view.EffectiveTarget = websiteops.EffectiveWebsiteTarget(website)
 	ctx := c.Request.Context()
-	if node.ConnectionType != "agent" {
+	if node.ConnectionType != types.NodeConnectionAgent {
 		path, content, err := s.Manager.ReadWebsiteConfig(ctx, website.Domain)
 		if err == nil {
 			view.Path, view.Content, view.Source = path, content, types.WebsiteConfigSourceFile
@@ -245,7 +245,7 @@ func (s *Handler) websiteConfigView(c *gin.Context, node types.Node, website typ
 // Agent 节点不解析（预览中显示文件名，密码文件由 Agent 应用配置时写入自己的配置目录）。
 func (s *Handler) websitePreview(ctx context.Context, node types.Node, website types.Website) (string, error) {
 	logDir := node.Nginx.LogDir
-	if logDir == "" && node.ConnectionType != "agent" {
+	if logDir == "" && node.ConnectionType != types.NodeConnectionAgent {
 		resolved, err := s.Manager.WebsiteLogDir(ctx)
 		if err != nil {
 			return "", err
@@ -253,7 +253,7 @@ func (s *Handler) websitePreview(ctx context.Context, node types.Node, website t
 		logDir = resolved
 	}
 	configDir := ""
-	if website.Settings.Auth.Enabled && node.ConnectionType != "agent" {
+	if website.Settings.Auth.Enabled && node.ConnectionType != types.NodeConnectionAgent {
 		resolved, err := s.Manager.WebsiteConfigDir(ctx)
 		if err != nil {
 			return "", err

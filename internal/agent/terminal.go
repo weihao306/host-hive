@@ -16,6 +16,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/gorilla/websocket"
+
+	"host-hive/pkg/types"
 )
 
 type agentTerminalUser struct {
@@ -136,7 +138,7 @@ func runAgentTerminalConnection(ctx context.Context, conn *websocket.Conn, logge
 		}
 	}()
 	go func() { <-ctx.Done(); _ = conn.Close() }()
-	conn.SetReadLimit(64 * 1024)
+	conn.SetReadLimit(types.AgentTerminalMaxMessageBytes)
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		var m terminalWireMessage

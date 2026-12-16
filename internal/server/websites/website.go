@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
 	"host-hive/pkg/types"
@@ -33,12 +34,12 @@ import (
 // @Router /api/nodes/{id}/websites [get]
 func (s *Handler) ListWebsites(c *gin.Context) {
 	nodeID := c.Param("id")
-	if _, ok := s.websiteNode(c, nodeID); !ok {
+	if _, ok := respond.Node(c, s.store, s.logger, nodeID); !ok {
 		return
 	}
 	websites, err := s.store.ListWebsites(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站数据")
 		return
 	}
 	// 列表展示实际生效的转发地址：使用自定义配置的站点取自配置中的 proxy_pass，
@@ -67,16 +68,16 @@ func (s *Handler) ListWebsites(c *gin.Context) {
 // @Router /api/nodes/{id}/websites/{websiteID} [get]
 func (s *Handler) GetWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	if _, ok := s.websiteNode(c, nodeID); !ok {
+	if _, ok := respond.Node(c, s.store, s.logger, nodeID); !ok {
 		return
 	}
 	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
 	c.JSON(http.StatusOK, websiteResponse(website))
@@ -109,30 +110,29 @@ func (s *Handler) GetWebsite(c *gin.Context) {
 // @Router /api/nodes/{id}/websites [post]
 func (s *Handler) CreateWebsite(c *gin.Context) {
 	nodeID := c.Param("id")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	if !node.Nginx.Installed {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 		return
 	}
 	var input types.WebsiteInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	website, err := websiteFromInput(nodeID, input, nil)
 	if err != nil {
 		s.logger.Error("normalize website input", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法处理认证账号密码"})
+		respond.Error(c, http.StatusInternalServerError, "无法处理认证账号密码")
 		return
 	}
 	if err := validateWebsiteInput(website); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if node.ConnectionType == "agent" {
+	if node.ConnectionType == types.NodeConnectionAgent {
 		// 远程节点：事务内保存并排队 website.apply 任务，由 Agent 应用配置。
 		stored, task, err := s.store.QueueWebsiteCreate(c.Request.Context(), nodeID, website)
 		if !s.writeWebsiteTaskError(c, err) {
@@ -180,32 +180,31 @@ func (s *Handler) CreateWebsite(c *gin.Context) {
 // @Router /api/nodes/{id}/websites/{websiteID} [put]
 func (s *Handler) UpdateWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	if !node.Nginx.Installed {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 		return
 	}
 	current, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
 	var input types.WebsiteInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	website, err := websiteFromInput(nodeID, input, &current.Settings)
 	if err != nil {
 		s.logger.Error("normalize website input", "node_id", nodeID, "website_id", id, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法处理认证账号密码"})
+		respond.Error(c, http.StatusInternalServerError, "无法处理认证账号密码")
 		return
 	}
 	website.ID = id
@@ -229,10 +228,10 @@ func (s *Handler) UpdateWebsite(c *gin.Context) {
 		website.Settings = current.Settings
 	}
 	if err := validateWebsiteInput(website); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if node.ConnectionType == "agent" {
+	if node.ConnectionType == types.NodeConnectionAgent {
 		stored, task, err := s.store.QueueWebsiteUpdate(c.Request.Context(), nodeID, website, types.WebsiteOpUpdate)
 		if !s.writeWebsiteTaskError(c, err) {
 			return
@@ -266,20 +265,20 @@ func (s *Handler) UpdateWebsite(c *gin.Context) {
 // @Router /api/nodes/{id}/websites/{websiteID} [delete]
 func (s *Handler) DeleteWebsite(c *gin.Context) {
 	nodeID, id := c.Param("id"), c.Param("websiteID")
-	node, ok := s.websiteNode(c, nodeID)
+	node, ok := respond.Node(c, s.store, s.logger, nodeID)
 	if !ok {
 		return
 	}
 	website, err := s.store.GetWebsite(c.Request.Context(), nodeID, id)
 	if errors.Is(err, storage.ErrWebsiteNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站")
 		return
 	}
-	if node.ConnectionType == "agent" {
+	if node.ConnectionType == types.NodeConnectionAgent {
 		task, taskErr := s.store.QueueWebsiteDelete(c.Request.Context(), nodeID, website.ID)
 		if !s.writeWebsiteTaskError(c, taskErr) {
 			return
@@ -300,34 +299,20 @@ func (s *Handler) writeWebsiteTaskError(c *gin.Context, err error) bool {
 	case err == nil:
 		return true
 	case errors.Is(err, storage.ErrNodeNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+		respond.Error(c, http.StatusNotFound, "Agent 节点不存在或不可用")
 	case errors.Is(err, storage.ErrNginxNotInstalled):
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+		respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 	case errors.Is(err, storage.ErrWebsiteExists):
-		c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
+		respond.Error(c, http.StatusConflict, "域名已存在")
 	case errors.Is(err, storage.ErrWebsiteNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "网站不存在"})
+		respond.Error(c, http.StatusNotFound, "网站不存在")
 	case errors.Is(err, storage.ErrWebsitePayloadTooLarge):
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "网站数量或内容超出限制"})
+		respond.Error(c, http.StatusRequestEntityTooLarge, "网站数量或内容超出限制")
 	default:
 		s.logger.Error("queue website apply task", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建网站配置任务"})
+		respond.Error(c, http.StatusInternalServerError, "无法创建网站配置任务")
 	}
 	return false
-}
-
-// websiteNode 读取目标节点；本机节点直接应用配置，Agent 节点通过 website.apply 任务下发。
-func (s *Handler) websiteNode(c *gin.Context, id string) (types.Node, bool) {
-	node, err := s.store.GetNode(c.Request.Context(), id)
-	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
-		return types.Node{}, false
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
-		return types.Node{}, false
-	}
-	return node, true
 }
 
 // websiteFromInput 把请求体转换为待保存的网站记录：字段去空白、列表规范化，
@@ -475,13 +460,13 @@ func (s *Handler) applyWebsiteChange(c *gin.Context, website types.Website, upda
 	}
 	websites, err := s.store.ListWebsites(c.Request.Context(), website.NodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站数据")
 		return types.Website{}, err
 	}
 	if !update {
 		for _, item := range websites {
 			if item.Domain == website.Domain {
-				c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
+				respond.Error(c, http.StatusConflict, "域名已存在")
 				return types.Website{}, errors.New("duplicate domain")
 			}
 		}
@@ -489,7 +474,7 @@ func (s *Handler) applyWebsiteChange(c *gin.Context, website types.Website, upda
 	if update {
 		for _, item := range websites {
 			if item.ID != website.ID && item.Domain == website.Domain {
-				c.JSON(http.StatusConflict, gin.H{"error": "域名已存在"})
+				respond.Error(c, http.StatusConflict, "域名已存在")
 				return types.Website{}, errors.New("duplicate domain")
 			}
 		}
@@ -505,7 +490,7 @@ func (s *Handler) applyWebsiteChange(c *gin.Context, website types.Website, upda
 	}
 	if err := s.Manager.Apply(c.Request.Context(), websites); err != nil {
 		s.recordLocalWebsiteTask(c, website.NodeID, method, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("应用 Nginx 配置失败：%v", err))
 		return types.Website{}, err
 	}
 	website.State, website.Error = types.WebsiteStateApplied, ""
@@ -515,7 +500,7 @@ func (s *Handler) applyWebsiteChange(c *gin.Context, website types.Website, upda
 		err = s.store.CreateWebsite(c.Request.Context(), website)
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存网站失败"})
+		respond.Error(c, http.StatusInternalServerError, "保存网站失败")
 		return types.Website{}, err
 	}
 	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)
@@ -532,7 +517,7 @@ func (s *Handler) applyWebsiteChange(c *gin.Context, website types.Website, upda
 func (s *Handler) applyWebsiteRemoval(c *gin.Context, website types.Website) error {
 	websites, err := s.store.ListWebsites(c.Request.Context(), website.NodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站数据")
 		return err
 	}
 	remaining := make([]types.Website, 0, len(websites)-1)
@@ -544,11 +529,11 @@ func (s *Handler) applyWebsiteRemoval(c *gin.Context, website types.Website) err
 	method := types.WebsiteTaskMethod(types.WebsiteOpDelete, website.Domain)
 	if err := s.Manager.Apply(c.Request.Context(), remaining); err != nil {
 		s.recordLocalWebsiteTask(c, website.NodeID, method, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用 Nginx 配置失败：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("应用 Nginx 配置失败：%v", err))
 		return err
 	}
 	if err := s.store.DeleteWebsite(c.Request.Context(), website.NodeID, website.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网站失败"})
+		respond.Error(c, http.StatusInternalServerError, "删除网站失败")
 		return err
 	}
 	s.recordLocalWebsiteTask(c, website.NodeID, method, nil)

@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/pkg/types"
 )
 
@@ -111,8 +112,7 @@ func applyEntryPermissions(root *os.Root, name string, mode os.FileMode, hasMode
 // @Failure 504 {object} apiError "Agent 文件操作超时"
 // @Router /api/nodes/{id}/files/permissions [put]
 func (s *Handler) UpdateFilePermissions(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -121,27 +121,26 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 	var input types.FilePermissionsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	rawPath := strings.TrimSpace(input.Path)
 	if rawPath == "" || strings.ContainsRune(rawPath, 0) || !filepath.IsAbs(rawPath) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "路径必须是合法的绝对路径"})
+		respond.Error(c, http.StatusBadRequest, "路径必须是合法的绝对路径")
 		return
 	}
 	targetVisible := filepath.Clean(rawPath)
 	if targetVisible == "/" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不能修改根目录的权限"})
+		respond.Error(c, http.StatusBadRequest, "不能修改根目录的权限")
 		return
 	}
 	if input.Mode == "" && strings.TrimSpace(input.Owner) == "" && strings.TrimSpace(input.Group) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "没有需要修改的项"})
+		respond.Error(c, http.StatusBadRequest, "没有需要修改的项")
 		return
 	}
 	mode, hasMode, err := parseFilePermissionsMode(input.Mode)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	uid, gid := -1, -1
@@ -149,7 +148,7 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 	if owner := strings.TrimSpace(input.Owner); owner != "" {
 		uid, err = resolveFileAccountID(owner, false)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusBadRequest, err.Error())
 			return
 		}
 		accountProvided = true
@@ -157,14 +156,14 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 	if group := strings.TrimSpace(input.Group); group != "" {
 		gid, err = resolveFileAccountID(group, true)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusBadRequest, err.Error())
 			return
 		}
 		accountProvided = true
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	// chmod and chown do not require write access to the parent directory,
@@ -177,7 +176,7 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 	name := filepath.Base(targetVisible)
 	targetReal := filepath.Join(parent.RealPath, name)
 	if !writableMutationPath(settings, targetVisible, targetReal) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "目标路径为只读或不在可写白名单内"})
+		respond.Error(c, http.StatusForbidden, "目标路径为只读或不在可写白名单内")
 		return
 	}
 	root, err := os.OpenRoot(parent.RealPath)
@@ -192,15 +191,15 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 		return
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "软链接不支持修改权限与属主"})
+		respond.Error(c, http.StatusBadRequest, "软链接不支持修改权限与属主")
 		return
 	}
 	if !info.IsDir() && !info.Mode().IsRegular() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持普通文件和目录"})
+		respond.Error(c, http.StatusBadRequest, "仅支持普通文件和目录")
 		return
 	}
 	if input.Recursive && !info.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅目录支持递归应用到子目录"})
+		respond.Error(c, http.StatusBadRequest, "仅目录支持递归应用到子目录")
 		return
 	}
 	var subDirs []string
@@ -227,7 +226,7 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 		})
 		var denial permissionsWalkDenial
 		if errors.As(walkErr, &denial) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "递归子目录 " + denial.visible + " 为只读或不在可写白名单内"})
+			respond.Error(c, http.StatusForbidden, "递归子目录 "+denial.visible+" 为只读或不在可写白名单内")
 			return
 		}
 		if walkErr != nil {
@@ -245,7 +244,7 @@ func (s *Handler) UpdateFilePermissions(c *gin.Context) {
 			status = http.StatusNotFound
 		}
 		c.JSON(status, gin.H{
-			"error": fmt.Sprintf("无法修改 %s 的权限或属主：%v；已应用的 %d 项不会回滚", visible, err, applied),
+			"error":       fmt.Sprintf("无法修改 %s 的权限或属主：%v；已应用的 %d 项不会回滚", visible, err, applied),
 			"failed_path": visible,
 			"applied":     applied,
 		})

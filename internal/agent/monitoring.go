@@ -8,7 +8,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -17,24 +16,14 @@ import (
 	"host-hive/pkg/types"
 )
 
-// maxAgentMonitoringSamples bounds one trend report payload; beyond the cap the
-// rows are cut and the truncated marker travels so the page shows a gap
-// instead of pretending the series is complete. Kept equal to
-// maxAgentReportedSamples (internal/server/monitoring/agent_channel.go), which
-// answers 400 for an inbound payload above it. Must stay above one complete raw
-// window — 24 h detail retention at the 30 s sample interval holds exactly 2880
-// rows — so a default 24 h trend never truncates; the cap bounds one report
-// body near 1.5 MiB of JSON (a rendered sample costs roughly 300 bytes).
-const maxAgentMonitoringSamples = 4000
-
 // AgentMonitoring uses the node-local store and owns the in-memory mirror of
 // the control-plane switch. MonitorSetting stays in the control-center database
 // as its single source of truth; this file may physically contain the table (the
 // shared Store schema migrates it) but nothing here reads or writes it — the
 // sampler obeys the mirrored flag pushed over the pull channel only.
 type AgentMonitoring struct {
-	nodeID string
-	store  *storage.Store
+	nodeID  string
+	store   *storage.Store
 	mu      sync.Mutex
 	enabled bool
 }
@@ -60,7 +49,7 @@ func (m *AgentMonitoring) record(ctx context.Context, node types.Node, sampledAt
 	if !m.IsEnabled() {
 		return nil
 	}
-	node.ConnectionType = "agent"
+	node.ConnectionType = types.NodeConnectionAgent
 	return m.store.AppendMetricHistoryAt(ctx, node, storage.Timestamp{Time: sampledAt.UTC()})
 }
 
@@ -137,7 +126,7 @@ func (m *AgentMonitoring) handleAgentMonitoringRequest(ctx context.Context, requ
 }
 
 // trendSamples reads the requested window from the node-local store with the shared
-// converters; beyond maxAgentMonitoringSamples rows are kept from the newest end and
+// converters; beyond types.AgentMonitoringMaxSamples rows are kept from the newest end and
 // the truncated flag is returned so the report carries the marker (the page then
 // shows a gap instead of a pretended-complete series).
 func (m *AgentMonitoring) trendSamples(ctx context.Context, window time.Duration, interval string) ([]types.MonitoringSample, bool, error) {
@@ -168,34 +157,20 @@ func (m *AgentMonitoring) trendSamples(ctx context.Context, window time.Duration
 			samples = append(samples, sample)
 		}
 	}
-	truncated := len(samples) > maxAgentMonitoringSamples
+	truncated := len(samples) > types.AgentMonitoringMaxSamples
 	if truncated {
-		samples = samples[len(samples)-maxAgentMonitoringSamples:]
+		samples = samples[len(samples)-types.AgentMonitoringMaxSamples:]
 	}
 	return samples, truncated, nil
 }
 
-// Only this worker drains monitoring requests; a stalled request cannot delay
-// heartbeats or task execution. Wake signals coalesce while the worker is busy.
-func runAgentMonitoringLoop(ctx context.Context, client *http.Client, base, credential string, monitoring *AgentMonitoring, wake <-chan struct{}, logger *slog.Logger) {
-	for ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return
-		case <-wake:
-			if err := drainAgentMonitoring(ctx, client, base, credential, monitoring); err != nil && ctx.Err() == nil {
-				logger.Warn("monitoring request drain failed", "error", err)
-			}
-		}
-	}
-}
-
 // drainAgentMonitoring pulls pending requests, reads the node-local store, and
-// reports the results in a batch.
+// reports the results in a batch. Driven by runAgentPullLoop in runtime.go
+// (shared wake/drain loop, see newAgentWake).
 func drainAgentMonitoring(ctx context.Context, client *http.Client, base, credential string, monitoring *AgentMonitoring) error {
 	var response struct {
 		Requests []types.AgentMonitoringRequest `json:"requests"`
-		Enabled *bool `json:"enabled"`
+		Enabled  *bool                          `json:"enabled"`
 	}
 	if err := getAgentJSON(ctx, client, base+"/api/agent/monitoring", credential, &response); err != nil {
 		return fmt.Errorf("fetch monitoring requests: %w", err)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/pkg/types"
 )
@@ -35,24 +36,23 @@ func (s *Handler) InstallAcme(c *gin.Context) {
 		return
 	}
 	if node.Acme.Installed {
-		c.JSON(http.StatusConflict, gin.H{"error": "acme.sh 已安装"})
+		respond.Error(c, http.StatusConflict, "acme.sh 已安装")
 		return
 	}
 	var input types.SSLAcmeInstallInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	if input.InstallPath == "" {
 		input.InstallPath = types.AcmeInstallOnline
 	}
 	if input.InstallPath != types.AcmeInstallOnline {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "离线安装即将支持，目前仅支持在线安装"})
+		respond.Error(c, http.StatusBadRequest, "离线安装即将支持，目前仅支持在线安装")
 		return
 	}
 	email := strings.TrimSpace(input.Email)
 	if !sslEmailPattern.MatchString(email) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "账户邮箱无效"})
+		respond.Error(c, http.StatusBadRequest, "账户邮箱无效")
 		return
 	}
 	ca := input.CA
@@ -60,16 +60,16 @@ func (s *Handler) InstallAcme(c *gin.Context) {
 		ca = types.AcmeCALetsEncrypt
 	}
 	if ca != types.AcmeCALetsEncrypt && ca != types.AcmeCAZeroSSL {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "证书机构只支持 letsencrypt 或 zerossl"})
+		respond.Error(c, http.StatusBadRequest, "证书机构只支持 letsencrypt 或 zerossl")
 		return
 	}
 	setting, err := s.store.GetSSLSetting(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 ACME 设置")
 		return
 	}
 	if ca == types.AcmeCAZeroSSL && setting.EABHmac == "" && strings.TrimSpace(input.EABHmac) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ZeroSSL 需要先在「ACME 设置」中配置 EAB"})
+		respond.Error(c, http.StatusBadRequest, "ZeroSSL 需要先在「ACME 设置」中配置 EAB")
 		return
 	}
 	// 安装请求中提供的 EAB 只用于本次注册，不落任务载荷；持久化载荷在领取/执行时注入。
@@ -77,7 +77,7 @@ func (s *Handler) InstallAcme(c *gin.Context) {
 	task, status, message, err := s.queueSSLTask(c.Request.Context(), node, types.AgentTaskAcmeInstall,
 		types.SSLTaskMethod(types.SSLOpInstall, ""), payload)
 	if err != nil {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	// 请求中直接提供的 EAB 立即保存到节点设置，供任务执行时注入。
@@ -134,7 +134,7 @@ func (s *Handler) runAcmeTask(c *gin.Context, taskType, op string, payload any) 
 		return
 	}
 	if !node.Acme.Installed {
-		c.JSON(http.StatusConflict, gin.H{"error": "请先安装 acme.sh"})
+		respond.Error(c, http.StatusConflict, "请先安装 acme.sh")
 		return
 	}
 	if payload == nil {
@@ -142,7 +142,7 @@ func (s *Handler) runAcmeTask(c *gin.Context, taskType, op string, payload any) 
 	}
 	task, status, message, err := s.queueSSLTask(c.Request.Context(), node, taskType, types.SSLTaskMethod(op, ""), payload)
 	if err != nil {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"status": "accepted", "task_id": task.ID})
@@ -168,7 +168,7 @@ func (s *Handler) GetSSLSettings(c *gin.Context) {
 	}
 	setting, err := s.store.GetSSLSetting(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 ACME 设置")
 		return
 	}
 	c.JSON(http.StatusOK, redactSSLSetting(setting))
@@ -197,18 +197,17 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 		return
 	}
 	var input types.SSLSettingInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	current, err := s.store.GetSSLSetting(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 ACME 设置")
 		return
 	}
 	email := strings.TrimSpace(input.Email)
 	if email != "" && !sslEmailPattern.MatchString(email) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "账户邮箱无效"})
+		respond.Error(c, http.StatusBadRequest, "账户邮箱无效")
 		return
 	}
 	ca := input.DefaultCA
@@ -216,7 +215,7 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 		ca = types.AcmeCALetsEncrypt
 	}
 	if ca != types.AcmeCALetsEncrypt && ca != types.AcmeCAZeroSSL {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "证书机构只支持 letsencrypt 或 zerossl"})
+		respond.Error(c, http.StatusBadRequest, "证书机构只支持 letsencrypt 或 zerossl")
 		return
 	}
 	keyType := input.DefaultKeyType
@@ -224,7 +223,7 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 		keyType = types.SSLKeyTypeECC
 	}
 	if keyType != types.SSLKeyTypeECC && keyType != types.SSLKeyTypeRSA {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "密钥类型只支持 ecc 或 rsa"})
+		respond.Error(c, http.StatusBadRequest, "密钥类型只支持 ecc 或 rsa")
 		return
 	}
 	validation := input.DefaultValidation
@@ -234,7 +233,7 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 	switch validation {
 	case types.SSLValidationHTTPAuto, types.SSLValidationWebroot, types.SSLValidationStandalone, types.SSLValidationDNS:
 	default:
-		c.JSON(http.StatusBadRequest, gin.H{"error": "默认验证方式无效"})
+		respond.Error(c, http.StatusBadRequest, "默认验证方式无效")
 		return
 	}
 	renewDays := input.RenewDays
@@ -242,12 +241,12 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 		renewDays = current.RenewDays
 	}
 	if renewDays < 1 || renewDays > 89 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "续期阈值必须在 1-89 天之间"})
+		respond.Error(c, http.StatusBadRequest, "续期阈值必须在 1-89 天之间")
 		return
 	}
 	if input.DNSCredentialID != "" {
 		if _, err := s.store.GetDNSCredentialSecret(c.Request.Context(), nodeID, input.DNSCredentialID); err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "DNS API 凭据不存在"})
+			respond.Error(c, http.StatusNotFound, "DNS API 凭据不存在")
 			return
 		}
 	}
@@ -263,17 +262,17 @@ func (s *Handler) SaveSSLSettings(c *gin.Context) {
 		AutoRenew: autoRenew, RenewDays: renewDays,
 	}
 	if ca == types.AcmeCAZeroSSL && setting.EABHmac == "" && current.EABHmac == "" && strings.TrimSpace(input.EABHmac) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ZeroSSL 需要填写 EAB Key ID 与 HMAC Key"})
+		respond.Error(c, http.StatusBadRequest, "ZeroSSL 需要填写 EAB Key ID 与 HMAC Key")
 		return
 	}
 	if err := s.store.SaveSSLSetting(c.Request.Context(), setting); err != nil {
 		s.logger.Error("save ssl setting", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存 ACME 设置")
 		return
 	}
 	saved, err := s.store.GetSSLSetting(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 ACME 设置")
 		return
 	}
 	response := sslSettingsResponse{Setting: redactSSLSetting(saved)}

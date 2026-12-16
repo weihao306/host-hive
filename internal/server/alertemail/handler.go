@@ -10,16 +10,16 @@ package alertemail
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/pending"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
 	"host-hive/pkg/email"
@@ -48,9 +48,8 @@ type Store interface {
 	ListAlertEmailTests(ctx context.Context, nodeID, configID string) ([]types.AlertEmailTestLog, error)
 }
 
-// sendTestFunc 抽象一次带主题与正文的 SMTP 提交，便于处理器测试注入；
-// 默认实现直接使用 pkg/email。
-type sendTestFunc func(ctx context.Context, target email.Target, subject, body string) error
+// sendTest 抽象一次带主题与正文的 SMTP 提交（email.SendFunc），便于处理器测试
+// 注入；默认实现直接使用 pkg/email。
 
 // Handler 提供告警邮件的页面 API 与 Agent pull channel。alerts 只存在于进程
 // 内存：等待 Agent 回报的请求与证书文件、监控通道同形，超时作废。
@@ -58,10 +57,10 @@ type Handler struct {
 	store    Store
 	logger   *slog.Logger
 	wakeNode func(nodeID string)
-	sendTest sendTestFunc
+	sendTest email.SendFunc
 
 	alertMu sync.Mutex
-	alerts  map[string]*agentAlertEmailRequest
+	alerts  *pending.Store[types.AgentAlertEmailRequest, types.AgentAlertEmailResult]
 	// Wait 限制一次 pull channel 往返（测试发送在目标节点上最长 15 秒）；
 	// 测试与部署可调短。
 	Wait time.Duration
@@ -77,9 +76,7 @@ func New(store Store, logger *slog.Logger, wake func(nodeID string)) *Handler {
 		store:    store,
 		logger:   logger,
 		wakeNode: wake,
-		sendTest: func(ctx context.Context, target email.Target, subject, body string) error {
-			return email.Send(ctx, target, subject, body)
-		},
+		sendTest: email.Send,
 	}
 }
 
@@ -97,20 +94,6 @@ func (s *Handler) Register(r gin.IRoutes) {
 	r.DELETE("/nodes/:id/alert-emails/:configID", s.DeleteEmail)
 }
 
-// alertNode 读取目标节点，未知 id 返回 404。
-func (s *Handler) alertNode(c *gin.Context, id string) (types.Node, bool) {
-	node, err := s.store.GetNode(c.Request.Context(), id)
-	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
-		return types.Node{}, false
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
-		return types.Node{}, false
-	}
-	return node, true
-}
-
 // GetSettings 返回节点告警邮件开关。
 //
 // @Summary 告警邮件节点开关
@@ -124,13 +107,13 @@ func (s *Handler) alertNode(c *gin.Context, id string) (types.Node, bool) {
 // @Failure 500 {object} apiError "无法读取开关"
 // @Router /api/nodes/{id}/alert-emails/settings [get]
 func (s *Handler) GetSettings(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	settings, err := s.store.GetAlertEmailSettings(c.Request.Context(), node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取告警邮件开关"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取告警邮件开关")
 		return
 	}
 	c.JSON(http.StatusOK, settings)
@@ -153,47 +136,25 @@ func (s *Handler) GetSettings(c *gin.Context) {
 // @Failure 500 {object} apiError "无法保存开关"
 // @Router /api/nodes/{id}/alert-emails/settings [put]
 func (s *Handler) UpdateSettings(c *gin.Context) {
-	if !requireSameOrigin(c) {
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	var input types.AlertEmailSettingsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	if input.Enabled == nil || input.PushEnabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "enabled 与 push_enabled 都必须提供"})
+		respond.Error(c, http.StatusBadRequest, "enabled 与 push_enabled 都必须提供")
 		return
 	}
 	settings, err := s.store.SetAlertEmailSettings(c.Request.Context(), node.ID, *input.Enabled, *input.PushEnabled)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存告警邮件开关"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存告警邮件开关")
 		return
 	}
 	c.JSON(http.StatusOK, settings)
-}
-
-// requireSameOrigin 是写请求的同源检查，失败时直接给出 403。
-func requireSameOrigin(c *gin.Context) bool {
-	if httpguard.SameOrigin(c) {
-		return true
-	}
-	c.JSON(http.StatusForbidden, gin.H{"error": "请求来源不一致"})
-	return false
-}
-
-// splitRecipients 拆分逗号分隔的收件人列表，去除空白项。
-func splitRecipients(raw string) []string {
-	parts := strings.Split(raw, ",")
-	recipients := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if value := strings.TrimSpace(part); value != "" {
-			recipients = append(recipients, value)
-		}
-	}
-	return recipients
 }

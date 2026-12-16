@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -51,7 +52,7 @@ func (s *Handler) GetFileContent(c *gin.Context) {
 func (s *Handler) readFileContent(c *gin.Context, nodeID, rawPath string) (types.FileContent, bool) {
 	settings, err := s.fileSettingsFor(c, nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return types.FileContent{}, false
 	}
 	access, err := resolveFileAccess(settings, rawPath)
@@ -72,7 +73,7 @@ func (s *Handler) readFileContent(c *gin.Context, nodeID, rawPath string) (types
 		ModifiedNs: strconv.FormatInt(info.ModifiedAt.UnixNano(), 10),
 	}
 	if info.Type != "file" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "只能编辑普通文件"})
+		respond.Error(c, http.StatusBadRequest, "只能编辑普通文件")
 		return types.FileContent{}, false
 	}
 	loaded, err := fileops.ReadFileContent(access.RealPath)
@@ -140,8 +141,7 @@ func countLines(content string) int {
 // @Failure 501 {object} apiError "Agent 节点暂不支持文件功能"
 // @Router /api/nodes/{id}/files/content [put]
 func (s *Handler) SaveFileContent(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -150,24 +150,23 @@ func (s *Handler) SaveFileContent(c *gin.Context) {
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	var input types.FileContentInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	if strings.ContainsRune(input.Content, 0) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "内容不能包含 NUL 字节"})
+		respond.Error(c, http.StatusBadRequest, "内容不能包含 NUL 字节")
 		return
 	}
 	if len(input.Content) > fileops.MaxFileContentSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "内容超过 5 MiB 上限"})
+		respond.Error(c, http.StatusBadRequest, "内容超过 5 MiB 上限")
 		return
 	}
 	if !utf8.ValidString(input.Content) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "内容必须是有效的 UTF-8 文本"})
+		respond.Error(c, http.StatusBadRequest, "内容必须是有效的 UTF-8 文本")
 		return
 	}
 	// 路径校验走 PUT body 而不是 query，因此这里手工调用同一套校验。
@@ -177,7 +176,7 @@ func (s *Handler) SaveFileContent(c *gin.Context) {
 		return
 	}
 	if access.ReadOnly {
-		c.JSON(http.StatusForbidden, gin.H{"error": "该路径在白名单中为只读，不能保存"})
+		respond.Error(c, http.StatusForbidden, "该路径在白名单中为只读，不能保存")
 		return
 	}
 	info, err := os.Stat(access.RealPath)
@@ -186,13 +185,13 @@ func (s *Handler) SaveFileContent(c *gin.Context) {
 		return
 	}
 	if !info.Mode().IsRegular() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "只能编辑普通文件"})
+		respond.Error(c, http.StatusBadRequest, "只能编辑普通文件")
 		return
 	}
 	currentNs := info.ModTime().UnixNano()
 	modifiedNs, parseErr := strconv.ParseInt(input.ModifiedNs, 10, 64)
 	if parseErr != nil || modifiedNs == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少修改时间基准，请重新加载文件"})
+		respond.Error(c, http.StatusBadRequest, "缺少修改时间基准，请重新加载文件")
 		return
 	}
 	if modifiedNs != currentNs {
@@ -240,8 +239,7 @@ func (s *Handler) SaveFileContent(c *gin.Context) {
 // @Failure 501 {object} apiError "Agent 节点暂不支持"
 // @Router /api/nodes/{id}/files/content [post]
 func (s *Handler) CreateFileContent(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -249,22 +247,21 @@ func (s *Handler) CreateFileContent(c *gin.Context) {
 		return
 	}
 	var input types.FileContentInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	input.Path = strings.TrimSpace(input.Path)
 	if !filepath.IsAbs(input.Path) || strings.ContainsRune(input.Path, 0) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "路径或请求格式无效"})
+		respond.Error(c, http.StatusBadRequest, "路径或请求格式无效")
 		return
 	}
 	if len(input.Content) > fileops.MaxFileContentSize || strings.ContainsRune(input.Content, 0) || !utf8.ValidString(input.Content) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "内容必须为不含 NUL 的 UTF-8 文本，且不超过 5 MiB"})
+		respond.Error(c, http.StatusBadRequest, "内容必须为不含 NUL 的 UTF-8 文本，且不超过 5 MiB")
 		return
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	path := filepath.Clean(input.Path)
@@ -284,7 +281,7 @@ func (s *Handler) CreateFileContent(c *gin.Context) {
 		return
 	}
 	if !parentInfo.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "父路径不是目录"})
+		respond.Error(c, http.StatusBadRequest, "父路径不是目录")
 		return
 	}
 	realPath := filepath.Join(parent.RealPath, filepath.Base(path))
@@ -295,7 +292,7 @@ func (s *Handler) CreateFileContent(c *gin.Context) {
 	}
 	if err := fileops.CreateFileContentAtomic(realPath, []byte(input.Content)); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			c.JSON(http.StatusConflict, gin.H{"error": "目标已存在，请选择新文件名"})
+			respond.Error(c, http.StatusConflict, "目标已存在，请选择新文件名")
 			return
 		}
 		writeFileAccessFSError(c, err)

@@ -1,10 +1,10 @@
+// 本文件拥有终端功能的共用部分：连接与会话模型、节点注册表、消息与限额常量、
+// 节点守卫和会话结束/清理流程。Agent 端与浏览器端的 WebSocket 处理器分别在
+// terminal_agent.go 与 terminal_browser.go。
 package terminal
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
 	"net/url"
 	"regexp"
 	"strings"
@@ -14,15 +14,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 
-	"host-hive/internal/server/auth"
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
+	"host-hive/pkg/types"
 )
 
 const (
 	terminalMaxSessions = 10
-	terminalMaxMessage  = 64 * 1024
+	terminalMaxMessage  = types.AgentTerminalMaxMessageBytes
 	terminalMaxDuration = 30 * time.Minute
 	terminalIdleTimeout = 10 * time.Minute
 	terminalHeartbeat   = 20 * time.Second
@@ -104,14 +105,14 @@ func terminalOrigin(c *gin.Context) bool {
 func (s *Handler) terminalNode(c *gin.Context) bool {
 	node, err := s.store.GetNode(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		c.JSON(404, gin.H{"error": "node not found"})
+		respond.Error(c, 404, "node not found")
 		return false
 	}
-	if (node.ID != localNodeID || node.ConnectionType != "local") && (node.ConnectionType != "agent" || node.Disabled || node.Status == "pending") {
-		c.JSON(403, gin.H{"error": "terminal requires the local node or an active Agent node"})
+	if (node.ID != localNodeID || node.ConnectionType != types.NodeConnectionLocal) && (node.ConnectionType != types.NodeConnectionAgent || node.Disabled || node.Status == types.NodeStatusPending) {
+		respond.Error(c, 403, "terminal requires the local node or an active Agent node")
 		return false
 	}
-	if node.ID == localNodeID && node.ConnectionType == "local" {
+	if node.ID == localNodeID && node.ConnectionType == types.NodeConnectionLocal {
 		s.terminal.Lock()
 		if s.terminal.nodes[node.ID] == nil {
 			s.terminal.nodes[node.ID] = &terminalConnection{sessions: make(map[string]*liveTerminal)}
@@ -145,7 +146,7 @@ func (s *Handler) ListUsers(c *gin.Context) {
 	defer s.terminal.Unlock()
 	connection := s.terminal.nodes[c.Param("id")]
 	if connection == nil {
-		c.JSON(503, gin.H{"error": "agent terminal is not connected"})
+		respond.Error(c, 503, "agent terminal is not connected")
 		return
 	}
 	c.JSON(200, gin.H{"users": connection.users})
@@ -200,303 +201,7 @@ func (s *Handler) CloseNode(node, reason string) {
 	}
 }
 
-// agentTerminal 接受 Agent 主动建立的终端 WebSocket 连接。
-//
-// @Summary Agent 终端连接（WebSocket）
-// @Description Agent 使用节点凭据主动建立 WebSocket，用于转发浏览器终端的输入输出。
-// @Description 消息为 JSON，字段包括 type（open/close/data/resize/ping/pong/users/exit 等）、
-// @Description session_id、user_id、data、columns、rows、users 和 reason。
-// @Description 每节点只保留一条 Agent 连接，新连接建立时旧连接及其会话被关闭；每节点最多 10 个并行会话，
-// @Description 单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB，输出超过每秒 1 MiB 时结束会话。
-// @Description 默认只允许 WSS；仅在显式设置 allow_insecure_agent_connections 时允许开发环境 WS。
-// @Description 终端内容只在内存中转发，不写入日志或数据库。
-// @Tags 终端
-// @Produce json
-// @Success 101 "连接已升级为 WebSocket"
-// @Failure 401 {object} apiError "Agent 凭据无效"
-// @Failure 403 {object} apiError "未启用不安全连接且当前不是 WSS"
-// @Security AgentBearer
-// @Router /api/agent/terminal [get]
-func (s *Handler) agentTerminal(c *gin.Context) {
-	if !httpguard.Secure(c) && !s.allowInsecure() {
-		c.JSON(403, gin.H{"error": "insecure agent WebSocket connections are disabled"})
-		return
-	}
-	credential := httpguard.Bearer(c)
-	node, err := s.store.AgentNode(c.Request.Context(), credential)
-	if err != nil {
-		c.JSON(401, gin.H{"error": "invalid agent credential"})
-		return
-	}
-	conn, err := terminalUpgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		return
-	}
-	connection := &terminalConnection{agent: &terminalPeer{conn: conn}, sessions: make(map[string]*liveTerminal)}
-	s.terminal.Lock()
-	old := s.terminal.nodes[node]
-	s.terminal.nodes[node] = connection
-	s.terminal.Unlock()
-	if old != nil {
-		s.disconnectTerminalAgent(node, old, "agent_replaced")
-	}
-	defer s.disconnectTerminalAgent(node, connection, "agent_disconnected")
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		ticker := time.NewTicker(terminalHeartbeat)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				if _, err := s.store.AgentNode(context.Background(), credential); err != nil {
-					s.disconnectTerminalAgent(node, connection, "credential_revoked")
-					return
-				}
-				if writeTerminal(connection.agent, terminalMessage{Type: "ping"}) != nil {
-					_ = conn.Close()
-					return
-				}
-			}
-		}
-	}()
-	conn.SetReadLimit(terminalMaxMessage)
-	for {
-		_ = conn.SetReadDeadline(time.Now().Add(terminalDisconnect))
-		var m terminalMessage
-		if conn.ReadJSON(&m) != nil {
-			return
-		}
-		s.terminal.Lock()
-		if s.terminal.nodes[node] != connection {
-			s.terminal.Unlock()
-			return
-		}
-		if m.Type == "hello" {
-			connection.users = []terminalUser{}
-			seen := make(map[string]bool)
-			for _, u := range m.Users {
-				if terminalUsernamePattern.MatchString(u.ID) && !seen[u.ID] {
-					seen[u.ID] = true
-					connection.users = append(connection.users, terminalUser{ID: u.ID, Name: u.ID})
-				}
-			}
-			s.terminal.Unlock()
-			continue
-		}
-		t := connection.sessions[m.SessionID]
-		if t == nil {
-			s.terminal.Unlock()
-			continue
-		}
-		if m.Type == "output" {
-			data, err := base64.StdEncoding.DecodeString(m.Data)
-			if err != nil {
-				s.terminal.Unlock()
-				s.endTerminal(t, "invalid_output")
-				continue
-			}
-			now := time.Now()
-			if now.Sub(t.window) >= time.Second {
-				t.window = now
-				t.output = 0
-			}
-			t.output += len(data)
-			t.metadata.OutputBytes += uint64(len(data))
-			exceeded := t.output > terminalOutputLimit
-			s.terminal.Unlock()
-			if exceeded {
-				s.endTerminal(t, "output_limit")
-				continue
-			}
-			if writeTerminal(t.browser, m) != nil {
-				s.endTerminal(t, "browser_disconnected")
-			}
-		} else {
-			s.terminal.Unlock()
-			if m.Type == "exit" || m.Type == "error" {
-				s.endTerminal(t, "pty_exit")
-			}
-		}
-	}
-}
-
-// browserTerminal 接受管理员浏览器建立的终端 WebSocket 连接。
-//
-// @Summary 浏览器终端连接（WebSocket）
-// @Description 管理员会话建立浏览器终端 WebSocket。浏览器只持有会话 Cookie，不会收到 Agent 地址或凭据；
-// @Description 连接要求 Origin 与 Host 一致，默认要求 HTTPS/WSS，仅在显式设置
-// @Description allow_insecure_agent_connections 时允许开发环境 HTTP/WS。
-// @Description 消息为 JSON：浏览器发送 open（附 user_id、columns、rows）、data、resize、ping 和 close，
-// @Description 服务端返回 data、users、pong、exit 和 close（附 reason）。
-// @Description 每管理员最多 10 个活动会话，单会话最长 30 分钟、10 分钟无输入结束，单消息上限 64 KiB。
-// @Description 终端内容只在内存中转发，数据库只记录会话元数据。
-// @Description 本机节点由控制中心直接启动 PTY，无需 Agent 或 SSH 服务；权限受控制中心运行账号限制。
-// @Tags 终端
-// @Produce json
-// @Param id path string true "节点 ID，本机或活跃的 Agent 节点"
-// @Success 101 "连接已升级为 WebSocket"
-// @Failure 401 {object} apiError "未登录或会话已过期"
-// @Failure 403 {object} apiError "Origin 被拒绝、要求 HTTPS，或节点不支持终端"
-// @Failure 404 {object} apiError "节点不存在"
-// @Router /api/nodes/{id}/terminal/ws [get]
-func (s *Handler) browserTerminal(c *gin.Context) {
-	if !s.auth.ValidSession(c) {
-		c.JSON(401, gin.H{"error": "authentication required"})
-		return
-	}
-	if !terminalOrigin(c) {
-		c.JSON(403, gin.H{"error": "request origin rejected"})
-		return
-	}
-	if !httpguard.Secure(c) && !s.allowInsecure() {
-		c.JSON(403, gin.H{"error": "HTTPS is required"})
-		return
-	}
-	if !s.terminalNode(c) {
-		return
-	}
-	conn, err := terminalUpgrader.Upgrade(c.Writer, c.Request, nil)
-	if err != nil {
-		return
-	}
-	browser := &terminalPeer{conn: conn}
-	defer conn.Close()
-	var active *liveTerminal
-	defer func() {
-		if active != nil {
-			s.endTerminal(active, "browser_disconnected")
-		}
-	}()
-	conn.SetReadLimit(terminalMaxMessage)
-	_ = conn.SetReadDeadline(time.Now().Add(terminalDisconnect))
-	for {
-		var m terminalMessage
-		if conn.ReadJSON(&m) != nil {
-			return
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(terminalDisconnect))
-		if m.Type == "ping" {
-			if writeTerminal(browser, terminalMessage{Type: "pong"}) != nil {
-				return
-			}
-			continue
-		}
-		if m.Type == "open" && active == nil {
-			s.terminal.Lock()
-			agent := s.terminal.nodes[c.Param("id")]
-			reason := ""
-			if agent == nil {
-				reason = "agent terminal is not connected"
-			} else if len(agent.sessions) >= terminalMaxSessions {
-				reason = "node session limit reached"
-			} else {
-				valid := false
-				for _, u := range agent.users {
-					if u.ID == m.UserID {
-						valid = true
-					}
-				}
-				if !valid {
-					reason = "invalid user"
-				}
-			}
-			count := 0
-			for _, a := range s.terminal.nodes {
-				for _, t := range a.sessions {
-					if t.metadata.Owner == c.GetString("username") {
-						count++
-					}
-				}
-			}
-			if count >= terminalMaxSessions {
-				reason = "administrator session limit reached"
-			}
-			if reason != "" {
-				s.terminal.Unlock()
-				_ = writeTerminal(browser, terminalMessage{Type: "error", Reason: reason})
-				return
-			}
-			raw := make([]byte, 16)
-			if _, err := rand.Read(raw); err != nil {
-				s.terminal.Unlock()
-				return
-			}
-			if m.Columns == 0 {
-				m.Columns = 80
-			}
-			if m.Rows == 0 {
-				m.Rows = 24
-			}
-			active = &liveTerminal{metadata: storage.TerminalSession{ID: hex.EncodeToString(raw), NodeID: c.Param("id"), Owner: c.GetString("username"), UserID: m.UserID, Status: "running", StartedAt: time.Now().UTC(), Columns: m.Columns, Rows: m.Rows}, browser: browser, agent: agent, lastInput: time.Now()}
-			if agent.agent == nil {
-				active.local, err = startLocalTerminal(m.UserID, m.Columns, m.Rows)
-				if err != nil {
-					active = nil
-					s.terminal.Unlock()
-					_ = writeTerminal(browser, terminalMessage{Type: "error", Reason: "local PTY could not start"})
-					return
-				}
-			}
-			err := s.store.CreateTerminalSession(c.Request.Context(), active.metadata)
-			if err != nil {
-				if active.local != nil {
-					active.local.stop()
-					_ = active.local.command.Wait()
-				}
-				active = nil
-				s.terminal.Unlock()
-				return
-			}
-			agent.sessions[active.metadata.ID] = active
-			s.terminal.Unlock()
-			m.SessionID = active.metadata.ID
-			if active.local == nil && writeTerminal(agent.agent, m) != nil {
-				return
-			}
-			_ = writeTerminal(browser, terminalMessage{Type: "opened", SessionID: active.metadata.ID})
-			if active.local != nil {
-				go s.readLocalTerminal(active)
-			}
-			cookie, _ := c.Cookie(auth.CookieName)
-			go s.watchTerminal(active, cookie)
-			continue
-		}
-		if active == nil {
-			continue
-		}
-		s.terminal.Lock()
-		closed := active.reason != ""
-		if m.Type == "input" {
-			active.metadata.InputBytes += uint64(len(m.Data))
-			active.lastInput = time.Now()
-		}
-		if m.Type == "resize" && m.Columns > 0 && m.Rows > 0 {
-			active.metadata.Columns = m.Columns
-			active.metadata.Rows = m.Rows
-		}
-		s.terminal.Unlock()
-		if closed {
-			return
-		}
-		switch m.Type {
-		case "input", "resize":
-			m.SessionID = active.metadata.ID
-			if active.local != nil {
-				if active.local.send(m) != nil {
-					return
-				}
-			} else if writeTerminal(active.agent.agent, m) != nil {
-				return
-			}
-		case "close":
-			s.endTerminal(active, "user_closed")
-			return
-		}
-	}
-}
+// watchTerminal 每秒检查一次会话时限：超过最长时长或空闲超时、管理员会话已失效时结束会话。
 func (s *Handler) watchTerminal(t *liveTerminal, cookie string) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()

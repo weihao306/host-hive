@@ -295,17 +295,17 @@ func TestAgentStatusRoundTrip(t *testing.T) {
 	}
 	var statusRes *httptest.ResponseRecorder
 	select {
-		case statusRes = <-statusDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("console status request did not complete after the report")
+	case statusRes = <-statusDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("console status request did not complete after the report")
 	}
 	if statusRes.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", statusRes.Code, statusRes.Body.String())
 	}
 	var doc struct {
-		NodeID    string                    `json:"node_id"`
-		Enabled   bool                      `json:"enabled"`
-		Coverage  types.MonitoringCoverage  `json:"coverage"`
+		NodeID   string                   `json:"node_id"`
+		Enabled  bool                     `json:"enabled"`
+		Coverage types.MonitoringCoverage `json:"coverage"`
 	}
 	if err := json.Unmarshal(statusRes.Body.Bytes(), &doc); err != nil {
 		t.Fatalf("decode status: %v", err)
@@ -348,7 +348,7 @@ func TestAgentTrendsRoundTripAndCaps(t *testing.T) {
 	}
 	// An inbound payload above the cap is rejected with 400 (not silently cut).
 	var hugeSamples string
-	for index := 0; index <= maxAgentReportedSamples; index++ {
+	for index := 0; index <= types.AgentMonitoringMaxSamples; index++ {
 		if hugeSamples != "" {
 			hugeSamples = hugeSamples + ","
 		}
@@ -364,9 +364,9 @@ func TestAgentTrendsRoundTripAndCaps(t *testing.T) {
 	}
 	var trendsRes *httptest.ResponseRecorder
 	select {
-		case trendsRes = <-trendsDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("console trends request did not complete after the report")
+	case trendsRes = <-trendsDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("console trends request did not complete after the report")
 	}
 	if trendsRes.Code != http.StatusOK {
 		t.Fatalf("trends = %d body = %s", trendsRes.Code, trendsRes.Body.String())
@@ -397,9 +397,9 @@ func TestAgentCleanupRoundTrip(t *testing.T) {
 	}
 	var cleanupRes *httptest.ResponseRecorder
 	select {
-		case cleanupRes = <-cleanupDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("console cleanup request did not complete after the report")
+	case cleanupRes = <-cleanupDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("console cleanup request did not complete after the report")
 	}
 	if cleanupRes.Code != http.StatusOK || !strings.Contains(cleanupRes.Body.String(), "\"detail_removed\":4") || !strings.Contains(cleanupRes.Body.String(), "aggregate_buckets_folded\":2") {
 		t.Fatalf("cleanup = %d body = %s", cleanupRes.Code, cleanupRes.Body.String())
@@ -446,9 +446,9 @@ func TestAgentRequestCancellationHonored(t *testing.T) {
 	awaitAgentPull(t, s, credential)
 	cancelRequested()
 	select {
-		case <-serveDone:
-		case <-time.After(5 * time.Second):
-			t.Fatal("canceled request did not stop waiting")
+	case <-serveDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled request did not stop waiting")
 	}
 	if cancelRes.Code != http.StatusGatewayTimeout || !strings.Contains(cancelRes.Body.String(), "请求已取消") {
 		t.Fatalf("canceled response = %d body = %s", cancelRes.Code, cancelRes.Body.String())

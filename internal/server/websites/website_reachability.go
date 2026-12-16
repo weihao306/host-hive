@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
 	websiteops "host-hive/internal/system/website"
@@ -60,13 +61,13 @@ type agentWebsiteTarget = schema.AgentWebsiteTarget // @name server.agentWebsite
 func (s *Handler) ListAgentWebsites(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	websites, err := s.store.ListWebsites(c.Request.Context(), nodeID)
 	if err != nil {
 		s.logger.Error("list agent websites", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list websites"})
+		respond.Error(c, http.StatusInternalServerError, "could not list websites")
 		return
 	}
 	targets := make([]agentWebsiteTarget, 0, len(websites))
@@ -100,23 +101,23 @@ func (s *Handler) ListAgentWebsites(c *gin.Context) {
 func (s *Handler) ReportAgentWebsiteReachability(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var request struct {
 		Results []types.WebsiteReachabilityReport `json:"results"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid reachability report"})
+		respond.Error(c, http.StatusBadRequest, "invalid reachability report")
 		return
 	}
 	if err := s.store.SaveWebsiteReachability(c.Request.Context(), nodeID, request.Results); err != nil {
 		if errors.Is(err, storage.ErrWebsiteReachabilityTooLarge) {
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "reachability report too large"})
+			respond.Error(c, http.StatusRequestEntityTooLarge, "reachability report too large")
 			return
 		}
 		s.logger.Error("save agent website reachability", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save reachability"})
+		respond.Error(c, http.StatusInternalServerError, "could not save reachability")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})

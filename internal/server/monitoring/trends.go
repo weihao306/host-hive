@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -75,26 +76,26 @@ func trendsWindow(window time.Duration) (storage.Timestamp, storage.Timestamp) {
 // @Failure 504 {object} apiError "Agent 节点未响应（数据不可可用）"
 // @Router /api/nodes/{id}/monitoring/trends [get]
 func (s *Handler) GetMonitoringTrends(c *gin.Context) {
-	node, ok := s.monitorNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	rangeValue := c.Query("range")
 	window, err := parseMonitoringRange(rangeValue)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	interval, err := resolveInterval(window, c.Query("interval"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		// Agent 节点：same query semantics answered from the node's own metrics database over the pull channel.
 		reported, err := s.fetchAgentMonitoring(c, node, types.AgentMonitoringTrends, rangeValue, interval)
 		if err != nil {
-			c.JSON(http.StatusGatewayTimeout, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusGatewayTimeout, err.Error())
 			return
 		}
 		samples := reported.Samples
@@ -112,7 +113,7 @@ func (s *Handler) GetMonitoringTrends(c *gin.Context) {
 	}
 	samples, err := s.trendSamples(c.Request.Context(), node.ID, window, interval)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取历史数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取历史数据")
 		return
 	}
 	if samples == nil {
@@ -148,31 +149,31 @@ func (s *Handler) GetMonitoringTrends(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应（数据不可可用）"
 // @Router /api/nodes/{id}/monitoring/export [get]
 func (s *Handler) ExportMonitoringCSV(c *gin.Context) {
-	node, ok := s.monitorNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	if c.Query("format") != "csv" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "format must be csv"})
+		respond.Error(c, http.StatusBadRequest, "format must be csv")
 		return
 	}
 	rangeValue := c.Query("range")
 	window, err := parseMonitoringRange(rangeValue)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	interval, err := resolveInterval(window, c.Query("interval"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	var samples []types.MonitoringSample
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		// CSV built control-side from the reported rows: no duplicated writer, same cells and gap semantics.
 		reported, err := s.fetchAgentMonitoring(c, node, types.AgentMonitoringTrends, rangeValue, interval)
 		if err != nil {
-			c.JSON(http.StatusGatewayTimeout, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusGatewayTimeout, err.Error())
 			return
 		}
 		samples = reported.Samples
@@ -180,7 +181,7 @@ func (s *Handler) ExportMonitoringCSV(c *gin.Context) {
 		var err error
 		samples, err = s.trendSamples(c.Request.Context(), node.ID, window, interval)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取历史数据"})
+			respond.Error(c, http.StatusInternalServerError, "无法读取历史数据")
 			return
 		}
 	}

@@ -3,39 +3,21 @@
 // 查询都通过「登记请求 + 唤醒任务长轮询 + Agent 拉取执行后回报」的方式在
 // 目标节点上完成，与监控历史、证书文件的读取通道完全同形：请求只存在于
 // 控制中心内存、超时自动作废、不产生任务记录，中心主数据库不留任何副本。
+// 等待与登记流程见 internal/server/pending，登记簿接线见 pending_store.go。
 package alertemail
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net/http"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/pending"
+	"host-hive/internal/server/respond"
 	"host-hive/pkg/types"
 )
-
-// defaultAgentAlertEmailWait 是等待 Agent 回报告警邮件请求结果的上限，超时
-// 返回 504。必须大于 email.SendTimeout（15 秒），测试发送才能在节点上完成。
-const defaultAgentAlertEmailWait = 20 * time.Second
-
-// maxAgentAlertEmailBatch 是单次拉取/回报的请求列表长度上限（与监控、证书
-// 文件通道同形；超出的请求等待下一轮拉取）。
-const maxAgentAlertEmailBatch = 5
-
-// agentAlertEmailRequest 是一条等待 Agent 回报的内存请求。
-type agentAlertEmailRequest struct {
-	request  types.AgentAlertEmailRequest
-	nodeID   string
-	deadline time.Time
-	claimed  bool
-	result   chan types.AgentAlertEmailResult
-}
 
 // apiFailure 是一条可直接写给客户端的错误（状态码与文案），由 pull channel
 // 的失败路径产生。
@@ -45,83 +27,42 @@ type apiFailure struct {
 }
 
 func (f *apiFailure) write(c *gin.Context) {
-	c.JSON(f.status, gin.H{"error": f.text})
-}
-
-// agentAlertEmailRequests 返回内存中的请求登记簿（惰性创建，直接构造 Handler
-// 的测试也可用）。
-func (s *Handler) agentAlertEmailRequests() map[string]*agentAlertEmailRequest {
-	s.alertMu.Lock()
-	defer s.alertMu.Unlock()
-	if s.alerts == nil {
-		s.alerts = map[string]*agentAlertEmailRequest{}
-	}
-	return s.alerts
-}
-
-// newAgentAlertEmailID 生成一次 req_<8 random bytes hex> 请求 ID，与监控、
-// 证书文件通道同格式。
-func newAgentAlertEmailID() (string, error) {
-	var raw [8]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", errors.New("无法生成告警邮件请求")
-	}
-	return "req_" + hex.EncodeToString(raw[:]), nil
+	respond.Error(c, f.status, f.text)
 }
 
 // requestAgentAlertEmail 向 Agent 节点下发一次告警邮件请求并等待回报：
 // 超时未回报返回 504「节点未响应」；节点回报 ok=false 时以 502 携带该节点
 // 给出的原因返回。
 func (s *Handler) requestAgentAlertEmail(c *gin.Context, node types.Node, request types.AgentAlertEmailRequest) (*types.AgentAlertEmailResult, *apiFailure) {
-	id, err := newAgentAlertEmailID()
+	id, err := pending.NewID()
 	if err != nil {
 		return nil, &apiFailure{http.StatusInternalServerError, err.Error()}
 	}
-	wait := s.Wait
-	if wait <= 0 {
-		wait = defaultAgentAlertEmailWait
-	}
 	request.ID = id
-	entry := &agentAlertEmailRequest{
-		request:  request,
-		nodeID:   node.ID,
-		deadline: time.Now().Add(wait),
-		result:   make(chan types.AgentAlertEmailResult, 1),
+	result, err := s.agentAlertEmailRequests().Do(c.Request.Context(), node.ID, id, request, s.Wait)
+	if err != nil {
+		return nil, agentAlertEmailFailure(err)
 	}
-	registry := s.agentAlertEmailRequests()
-	s.alertMu.Lock()
-	// 顺带清理已过期的请求，避免 Agent 离线时 registration 膨胀（同监控通道）。
-	now := time.Now()
-	for key, pending := range registry {
-		if pending.deadline.Before(now) {
-			delete(registry, key)
+	if !result.OK {
+		message := strings.TrimSpace(result.Error)
+		if message == "" {
+			message = "该节点未能完成此操作"
 		}
+		return nil, &apiFailure{http.StatusBadGateway, message}
 	}
-	registry[id] = entry
-	s.alertMu.Unlock()
-	s.wakeNode(node.ID)
-	defer func() {
-		s.alertMu.Lock()
-		delete(registry, id)
-		s.alertMu.Unlock()
-	}()
+	return &result, nil
+}
 
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case result := <-entry.result:
-		if !result.OK {
-			message := strings.TrimSpace(result.Error)
-			if message == "" {
-				message = "该节点未能完成此操作"
-			}
-			return nil, &apiFailure{http.StatusBadGateway, message}
-		}
-		return &result, nil
-	case <-timer.C:
-		return nil, &apiFailure{http.StatusGatewayTimeout, "节点未响应，请确认 Agent 在线后重试"}
-	case <-c.Request.Context().Done():
-		return nil, &apiFailure{http.StatusGatewayTimeout, "请求已取消"}
+// agentAlertEmailFailure 把登记表返回的等待错误映射为客户端响应：超时与请求
+// 取消按既有约定返回 504，登记表已关闭返回 503。
+func agentAlertEmailFailure(err error) *apiFailure {
+	switch {
+	case errors.Is(err, pending.ErrTimeout), errors.Is(err, pending.ErrCanceled):
+		return &apiFailure{http.StatusGatewayTimeout, err.Error()}
+	case errors.Is(err, pending.ErrClosed):
+		return &apiFailure{http.StatusServiceUnavailable, err.Error()}
+	default:
+		return &apiFailure{http.StatusInternalServerError, err.Error()}
 	}
 }
 
@@ -138,45 +79,25 @@ func (s *Handler) requestAgentAlertEmail(c *gin.Context, node types.Node, reques
 func (s *Handler) ListAgentEmails(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	settings, err := s.store.GetAlertEmailSettings(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取告警邮件开关"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取告警邮件开关")
 		return
 	}
-	registry := s.agentAlertEmailRequests()
-	matched := make([]*agentAlertEmailRequest, 0)
-	s.alertMu.Lock()
-	now := time.Now()
-	for id, request := range registry {
-		if !request.deadline.After(now) {
-			delete(registry, id)
-			continue
-		}
-		if request.nodeID == nodeID && !request.claimed {
-			matched = append(matched, request)
-		}
-	}
-	sort.Slice(matched, func(i, j int) bool {
-		return matched[i].deadline.Before(matched[j].deadline)
-	})
-	pending := make([]types.AgentAlertEmailRequest, 0, min(len(matched), maxAgentAlertEmailBatch))
-	for _, entry := range matched {
-		if len(pending) == maxAgentAlertEmailBatch {
-			break
-		}
-		remaining := time.Until(entry.deadline).Milliseconds()
+	items := s.agentAlertEmailRequests().Pending(nodeID)
+	pending := make([]types.AgentAlertEmailRequest, 0, len(items))
+	for _, item := range items {
+		remaining := item.Remaining.Milliseconds()
 		if remaining <= 0 {
 			continue
 		}
-		entry.claimed = true
-		request := entry.request
+		request := item.Request
 		request.RemainingMillis = &remaining
 		pending = append(pending, request)
 	}
-	s.alertMu.Unlock()
 	c.JSON(http.StatusOK, agentAlertEmailsListResponse{Requests: pending, Settings: settings})
 }
 
@@ -201,33 +122,21 @@ type agentAlertEmailsListResponse struct {
 func (s *Handler) ReportAgentEmails(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var body struct {
 		Results []types.AgentAlertEmailResult `json:"results"`
 	}
 	if c.ShouldBindJSON(&body) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid alert email report"})
+		respond.Error(c, http.StatusBadRequest, "invalid alert email report")
 		return
 	}
 	if len(body.Results) > maxAgentAlertEmailBatch {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "too many alert email results"})
+		respond.Error(c, http.StatusBadRequest, "too many alert email results")
 		return
 	}
-	registry := s.agentAlertEmailRequests()
-	s.alertMu.Lock()
-	now := time.Now()
-	for _, result := range body.Results {
-		pending, ok := registry[result.ID]
-		if !ok || pending.nodeID != nodeID || !pending.claimed || !pending.deadline.After(now) {
-			continue
-		}
-		delete(registry, result.ID)
-		// result channel 有界一条，发送不会阻塞（同证书文件交付）。
-		pending.result <- result
-	}
-	s.alertMu.Unlock()
+	s.agentAlertEmailRequests().Deliver(nodeID, body.Results)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 

@@ -23,7 +23,8 @@ type AgentFileHandler struct {
 }
 
 func NewAgentFileHandler() *AgentFileHandler {
-	s := &Handler{}
+	// Agent 端自己持有打包与复制移动作业，登记表与控制中心一样在构造时创建。
+	s := &Handler{archives: newArchiveRegistry(), transfers: newTransferRegistry()}
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.GET("/api/nodes/:id/files", s.ListFiles)

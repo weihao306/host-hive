@@ -12,6 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/email"
 	"host-hive/pkg/types"
@@ -45,11 +47,11 @@ func nonNil[T any](values []T) []T {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails [get]
 func (s *Handler) ListEmails(c *gin.Context) {
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{Kind: types.AgentAlertEmailConfigs})
 		if failure != nil {
 			failure.write(c)
@@ -61,7 +63,7 @@ func (s *Handler) ListEmails(c *gin.Context) {
 	configs, err := s.store.ListAlertEmails(c.Request.Context(), node.ID)
 	if err != nil {
 		s.logger.Error("list alert email configs failed", "node_id", node.ID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取邮件配置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取邮件配置")
 		return
 	}
 	c.JSON(http.StatusOK, types.AlertEmailList{Configs: configs})
@@ -86,10 +88,10 @@ func (s *Handler) ListEmails(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails [post]
 func (s *Handler) CreateEmail(c *gin.Context) {
-	if !requireSameOrigin(c) {
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -97,7 +99,7 @@ func (s *Handler) CreateEmail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind:  types.AgentAlertEmailConfigCreate,
 			Input: &input,
@@ -137,10 +139,10 @@ func (s *Handler) CreateEmail(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails/{configID} [put]
 func (s *Handler) UpdateEmail(c *gin.Context) {
-	if !requireSameOrigin(c) {
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -149,7 +151,7 @@ func (s *Handler) UpdateEmail(c *gin.Context) {
 		return
 	}
 	configID := c.Param("configID")
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		result, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind:     types.AgentAlertEmailConfigUpdate,
 			ConfigID: configID,
@@ -187,15 +189,15 @@ func (s *Handler) UpdateEmail(c *gin.Context) {
 // @Failure 504 {object} apiError "Agent 节点未响应"
 // @Router /api/nodes/{id}/alert-emails/{configID} [delete]
 func (s *Handler) DeleteEmail(c *gin.Context) {
-	if !requireSameOrigin(c) {
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
-	node, ok := s.alertNode(c, c.Param("id"))
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
 	if !ok {
 		return
 	}
 	configID := c.Param("configID")
-	if node.ConnectionType != "local" {
+	if node.ConnectionType != types.NodeConnectionLocal {
 		_, failure := s.requestAgentAlertEmail(c, node, types.AgentAlertEmailRequest{
 			Kind:     types.AgentAlertEmailConfigDelete,
 			ConfigID: configID,
@@ -209,11 +211,11 @@ func (s *Handler) DeleteEmail(c *gin.Context) {
 	}
 	if err := s.store.DeleteAlertEmail(c.Request.Context(), node.ID, configID); err != nil {
 		if errors.Is(err, storage.ErrAlertEmailNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "邮件配置不存在"})
+			respond.Error(c, http.StatusNotFound, "邮件配置不存在")
 			return
 		}
 		s.logger.Error("delete alert email config failed", "node_id", node.ID, "config_id", configID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法删除邮件配置"})
+		respond.Error(c, http.StatusInternalServerError, "无法删除邮件配置")
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -224,12 +226,12 @@ func (s *Handler) DeleteEmail(c *gin.Context) {
 func parseEmailInput(c *gin.Context) (types.AlertEmailInput, bool) {
 	var input types.AlertEmailInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+		respond.Error(c, http.StatusBadRequest, "请求格式无效")
 		return types.AlertEmailInput{}, false
 	}
 	normalized, err := normalizeEmailInput(input)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return types.AlertEmailInput{}, false
 	}
 	return normalized, true
@@ -249,7 +251,7 @@ func normalizeEmailInput(in types.AlertEmailInput) (types.AlertEmailInput, error
 	if len(in.Password) > maxPasswordLength {
 		return types.AlertEmailInput{}, fmt.Errorf("密码长度超出限制")
 	}
-	target, err := targetFromInput(in)
+	target, err := email.TargetFromInput(in)
 	if err != nil {
 		return types.AlertEmailInput{}, err
 	}
@@ -262,41 +264,16 @@ func normalizeEmailInput(in types.AlertEmailInput) (types.AlertEmailInput, error
 	return in, nil
 }
 
-// targetFromInput 归一化发送参数：端口与加密为空时取默认值，收件人拆分。
-func targetFromInput(in types.AlertEmailInput) (email.Target, error) {
-	security := strings.ToLower(strings.TrimSpace(in.Security))
-	if security == "" {
-		security = email.SecurityTLS
-	}
-	port := in.SMTPPort
-	if port == 0 {
-		port = email.DefaultPort(security)
-	}
-	target := email.Target{
-		Host:     strings.TrimSpace(in.SMTPHost),
-		Port:     port,
-		Security: security,
-		Username: strings.TrimSpace(in.Username),
-		Password: in.Password,
-		From:     strings.TrimSpace(in.From),
-		To:       splitRecipients(in.To),
-	}
-	if err := target.Validate(); err != nil {
-		return email.Target{}, err
-	}
-	return target, nil
-}
-
 // writeEmailSaveFailure maps storage errors to the response: limit and missing
 // config are input errors, anything else is a server failure with a log line.
 func writeEmailSaveFailure(s *Handler, c *gin.Context, err error, fallback string) {
 	switch {
 	case errors.Is(err, storage.ErrAlertEmailLimit):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "邮件配置最多 32 个"})
+		respond.Error(c, http.StatusBadRequest, "邮件配置最多 32 个")
 	case errors.Is(err, storage.ErrAlertEmailNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "邮件配置不存在"})
+		respond.Error(c, http.StatusNotFound, "邮件配置不存在")
 	default:
 		s.logger.Error(fallback, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
+		respond.Error(c, http.StatusInternalServerError, fallback)
 	}
 }

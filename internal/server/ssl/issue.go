@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
 	acmeops "host-hive/internal/system/acme"
@@ -48,32 +49,31 @@ func (s *Handler) IssueSSLCertificate(c *gin.Context) {
 		return
 	}
 	if !node.Acme.Installed {
-		c.JSON(http.StatusConflict, gin.H{"error": "请先安装 acme.sh"})
+		respond.Error(c, http.StatusConflict, "请先安装 acme.sh")
 		return
 	}
 	var input types.SSLIssueInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	setting, err := s.store.GetSSLSetting(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 ACME 设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 ACME 设置")
 		return
 	}
 	// acme.sh 需要 ACME 账户邮箱；未配置时先在「ACME 设置」中填写。
 	if strings.TrimSpace(setting.Email) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请先在「ACME 设置」中填写账户邮箱"})
+		respond.Error(c, http.StatusBadRequest, "请先在「ACME 设置」中填写账户邮箱")
 		return
 	}
 	websites, err := s.store.ListWebsites(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取网站数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取网站数据")
 		return
 	}
 	cert, payload, status, message := s.buildSSLIssue(c.Request.Context(), node, input, setting, websites)
 	if cert.ID == "" {
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	// 签发时直接输入的 DNS 凭据转换为加密保存的凭据记录：任务载荷只保存凭据 ID，
@@ -83,7 +83,7 @@ func (s *Handler) IssueSSLCertificate(c *gin.Context) {
 			"签发 "+cert.Domain, payload.DNSEnv)
 		if err != nil {
 			s.logger.Error("create ephemeral dns credential", "node_id", nodeID, "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存 DNS 凭据"})
+			respond.Error(c, http.StatusInternalServerError, "无法保存 DNS 凭据")
 			return
 		}
 		payload.CredentialID = credential.ID
@@ -92,16 +92,16 @@ func (s *Handler) IssueSSLCertificate(c *gin.Context) {
 	}
 	var count int64
 	if err := s.store.CountSSLCertificates(c.Request.Context(), nodeID, &count); err == nil && count >= maxSSLCertificates {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("证书数量超出限制（最多 %d 张）", maxSSLCertificates)})
+		respond.Error(c, http.StatusBadRequest, fmt.Sprintf("证书数量超出限制（最多 %d 张）", maxSSLCertificates))
 		return
 	}
 	if err := s.store.CreateSSLCertificate(c.Request.Context(), cert); err != nil {
 		if errors.Is(err, storage.ErrSSLCertExists) {
-			c.JSON(http.StatusConflict, gin.H{"error": "该节点已存在同名证书记录"})
+			respond.Error(c, http.StatusConflict, "该节点已存在同名证书记录")
 			return
 		}
 		s.logger.Error("create ssl certificate", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存证书记录"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存证书记录")
 		return
 	}
 	task, status, message, err := s.queueSSLTask(c.Request.Context(), node, types.AgentTaskSSLIssue,
@@ -109,7 +109,7 @@ func (s *Handler) IssueSSLCertificate(c *gin.Context) {
 	if err != nil {
 		// 任务排队失败时回收证书记录，避免留下永远不会执行的 issuing 记录。
 		_ = s.store.DeleteSSLCertificate(context.Background(), nodeID, cert.ID)
-		c.JSON(status, gin.H{"error": message})
+		respond.Error(c, status, message)
 		return
 	}
 	cert.TaskID = task.ID

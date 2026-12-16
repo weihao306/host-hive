@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	fileops "host-hive/internal/system/files"
 	"host-hive/pkg/types"
 )
@@ -48,7 +49,7 @@ func (s *Handler) GetFileSettings(c *gin.Context) {
 	}
 	settings, err := s.fileSettingsFor(c, node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	c.JSON(http.StatusOK, settings)
@@ -72,8 +73,7 @@ func (s *Handler) GetFileSettings(c *gin.Context) {
 // @Failure 404 {object} apiError "节点不存在"
 // @Router /api/nodes/{id}/files/settings [put]
 func (s *Handler) SaveFileSettings(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	node, ok := s.fileNode(c, c.Param("id"))
@@ -81,22 +81,21 @@ func (s *Handler) SaveFileSettings(c *gin.Context) {
 		return
 	}
 	var input types.FileSettingsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	settings, err := normalizeFileSettings(node, input)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.store.SaveFileSetting(c.Request.Context(), settings); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存文件设置")
 		return
 	}
 	saved, err := s.store.GetFileSetting(c.Request.Context(), node.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取文件设置"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取文件设置")
 		return
 	}
 	c.JSON(http.StatusOK, saved)
@@ -141,7 +140,7 @@ func normalizeFileSettings(node types.Node, input types.FileSettingsInput) (type
 	}
 	if root != "" {
 		allowed := false
-		if node.ConnectionType == "agent" {
+		if node.ConnectionType == types.NodeConnectionAgent {
 			// Remote paths must never be resolved against the control center's filesystem.
 			for _, rule := range whitelist {
 				allowed = allowed || fileops.PathWithin(root, rule.Path)

@@ -9,8 +9,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/server/schema"
 	"host-hive/internal/storage"
+	"host-hive/pkg/types"
 )
 
 type taskSummary = schema.TaskSummary // @name server.taskSummary
@@ -34,19 +36,19 @@ func (s *Handler) FailStale(c *gin.Context) {
 	const staleTaskAfter = 10 * time.Minute
 	err := s.store.FailStaleAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"), staleTaskAfter)
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		respond.Error(c, http.StatusNotFound, "任务不存在")
 		return
 	}
 	if errors.Is(err, storage.ErrTaskConflict) {
-		c.JSON(http.StatusConflict, gin.H{"error": "任务未运行或运行时间不足 10 分钟"})
+		respond.Error(c, http.StatusConflict, "任务未运行或运行时间不足 10 分钟")
 		return
 	}
 	if err != nil {
 		s.logger.Error("mark stale task failed", "task_id", c.Param("taskID"), "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法结束卡住的任务"})
+		respond.Error(c, http.StatusInternalServerError, "无法结束卡住的任务")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "failed"})
+	c.JSON(http.StatusOK, gin.H{"status": types.AgentTaskStatusFailed})
 }
 
 func summarizeTask(task storage.AgentTask) taskSummary {
@@ -54,7 +56,7 @@ func summarizeTask(task storage.AgentTask) taskSummary {
 }
 
 // taskListStatuses 是任务列表接口接受的筛选状态，未知状态按不筛选处理。
-var taskListStatuses = map[string]bool{"queued": true, "running": true, "succeeded": true, "failed": true, "expired": true}
+var taskListStatuses = map[string]bool{types.AgentTaskStatusQueued: true, types.AgentTaskStatusRunning: true, types.AgentTaskStatusSucceeded: true, types.AgentTaskStatusFailed: true, types.AgentTaskStatusExpired: true}
 
 // ListTasks 分页返回节点的固定任务记录。
 //
@@ -104,12 +106,12 @@ func (s *Handler) ListTasks(c *gin.Context) {
 		Limit:  pageSize,
 	})
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		respond.Error(c, http.StatusNotFound, "节点不存在")
 		return
 	}
 	if err != nil {
 		s.logger.Error("list agent tasks", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取任务记录"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取任务记录")
 		return
 	}
 	tasks := make([]taskSummary, 0, len(result.Tasks))
@@ -148,12 +150,12 @@ func (s *Handler) ListTasks(c *gin.Context) {
 func (s *Handler) GetTask(c *gin.Context) {
 	task, err := s.store.GetAgentTask(c.Request.Context(), c.Param("id"), c.Param("taskID"))
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		respond.Error(c, http.StatusNotFound, "任务不存在")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get agent task", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取任务记录"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取任务记录")
 		return
 	}
 	// 管理页面以 offset 轮询日志，只返回尚未读取的字节，避免任务日志增长时重复传输全文。

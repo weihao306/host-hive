@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	nginxops "host-hive/internal/system/nginx"
 	"host-hive/pkg/types"
@@ -49,21 +50,20 @@ func (s *Handler) InstallNginx(c *gin.Context) {
 		return
 	}
 	if !httpguard.Loopback(c.Request.RemoteAddr) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 安装仅允许通过本机回环地址访问控制台"})
+		respond.Error(c, http.StatusForbidden, "Nginx 安装仅允许通过本机回环地址访问控制台")
 		return
 	}
 
 	var request nginxInstallRequest
-	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &request) {
 		return
 	}
 	if !request.Confirmed {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请先确认安装操作"})
+		respond.Error(c, http.StatusBadRequest, "请先确认安装操作")
 		return
 	}
 	if request.Method != types.NginxInstallMethodPackageManager {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "此安装方式暂未开放"})
+		respond.Error(c, http.StatusUnprocessableEntity, "此安装方式暂未开放")
 		return
 	}
 
@@ -73,21 +73,21 @@ func (s *Handler) InstallNginx(c *gin.Context) {
 	// Refresh before checking capability and installation state to avoid acting on a stale snapshot.
 	if err := s.refreshNode(c.Request.Context()); err != nil {
 		s.logger.Error("refresh local node before Nginx install", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取本机状态")
 		return
 	}
 	node, err := s.store.GetNode(c.Request.Context(), localNodeID)
 	if err != nil {
 		s.logger.Error("read local node before Nginx install", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取本机状态")
 		return
 	}
 	if node.Nginx.Installed {
-		c.JSON(http.StatusConflict, gin.H{"error": "Nginx 已安装"})
+		respond.Error(c, http.StatusConflict, "Nginx 已安装")
 		return
 	}
 	if !slices.Contains(node.Nginx.InstallMethods, request.Method) {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "当前系统不支持包管理器安装"})
+		respond.Error(c, http.StatusUnprocessableEntity, "当前系统不支持包管理器安装")
 		return
 	}
 
@@ -97,7 +97,7 @@ func (s *Handler) InstallNginx(c *gin.Context) {
 	}
 	if err := install(c.Request.Context(), request.Method); err != nil {
 		s.logger.Warn("Nginx package installation failed", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("安装失败：%v", err)})
+		respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("安装失败：%v", err))
 		return
 	}
 
@@ -126,21 +126,21 @@ func (s *Handler) InstallNginx(c *gin.Context) {
 func (s *Handler) QueueAgentNginxInstall(c *gin.Context) {
 	var request nginxInstallRequest
 	if c.ShouldBindJSON(&request) != nil || !request.Confirmed || request.Method != types.NginxInstallMethodPackageManager {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "确认安装并选择 package_manager 是必需的"})
+		respond.Error(c, http.StatusBadRequest, "确认安装并选择 package_manager 是必需的")
 		return
 	}
 	task, err := s.store.CreateNginxInstallTask(c.Request.Context(), c.Param("id"))
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+		respond.Error(c, http.StatusNotFound, "Agent 节点不存在或不可用")
 		return
 	}
 	if errors.Is(err, storage.ErrTaskConflict) {
-		c.JSON(http.StatusConflict, gin.H{"error": "节点已安装 Nginx、不支持该方式或已有未完成任务"})
+		respond.Error(c, http.StatusConflict, "节点已安装 Nginx、不支持该方式或已有未完成任务")
 		return
 	}
 	if err != nil {
 		s.logger.Error("queue agent Nginx install", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建安装任务"})
+		respond.Error(c, http.StatusInternalServerError, "无法创建安装任务")
 		return
 	}
 	s.notifyTask(task)
@@ -163,11 +163,11 @@ func (s *Handler) QueueAgentNginxInstall(c *gin.Context) {
 func (s *Handler) GetAgentNginxInstall(c *gin.Context) {
 	task, err := s.store.LatestAgentTask(c.Request.Context(), c.Param("id"))
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "没有安装任务"})
+		respond.Error(c, http.StatusNotFound, "没有安装任务")
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取安装任务"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取安装任务")
 		return
 	}
 	c.JSON(http.StatusOK, task)
@@ -355,28 +355,28 @@ func (s *Handler) operateNginxService(c *gin.Context, op nginxServiceOp) {
 		Confirmed bool `json:"confirmed"`
 	}
 	if c.ShouldBindJSON(&request) != nil || !request.Confirmed {
-		c.JSON(http.StatusBadRequest, gin.H{"error": op.confirmError})
+		respond.Error(c, http.StatusBadRequest, op.confirmError)
 		return
 	}
 	if c.Param("id") == localNodeID {
 		if !httpguard.Loopback(c.Request.RemoteAddr) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Nginx 服务操作仅允许通过本机回环地址访问控制台"})
+			respond.Error(c, http.StatusForbidden, "Nginx 服务操作仅允许通过本机回环地址访问控制台")
 			return
 		}
 		s.nginxService.Lock()
 		defer s.nginxService.Unlock()
 		if err := s.refreshNode(c.Request.Context()); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取本机状态"})
+			respond.Error(c, http.StatusInternalServerError, "无法读取本机状态")
 			return
 		}
 		node, err := s.store.GetNode(c.Request.Context(), localNodeID)
 		if err != nil || !node.Nginx.Installed {
-			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "请先安装 Nginx"})
+			respond.Error(c, http.StatusUnprocessableEntity, "请先安装 Nginx")
 			return
 		}
 		// 卸载通过包管理器执行，只在支持包管理器的系统上提供。
 		if op.taskType == "nginx.uninstall" && !slices.Contains(node.Nginx.InstallMethods, types.NginxInstallMethodPackageManager) {
-			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "当前系统不支持包管理器卸载"})
+			respond.Error(c, http.StatusUnprocessableEntity, "当前系统不支持包管理器卸载")
 			return
 		}
 		run := s.Service
@@ -384,7 +384,7 @@ func (s *Handler) operateNginxService(c *gin.Context, op nginxServiceOp) {
 			run = runLocalNginxService
 		}
 		if err := run(c.Request.Context(), op.taskType); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("%s：%v", op.failurePrefix, err)})
+			respond.Error(c, http.StatusInternalServerError, fmt.Sprintf("%s：%v", op.failurePrefix, err))
 			return
 		}
 		if err := s.refreshNode(c.Request.Context()); err != nil {
@@ -400,20 +400,20 @@ func (s *Handler) operateNginxService(c *gin.Context, op nginxServiceOp) {
 		return
 	}
 	if c.Param("id") == "" {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		respond.Error(c, http.StatusNotFound, "节点不存在")
 		return
 	}
 	task, err := s.createNginxServiceTask(c.Request.Context(), c.Param("id"), op.taskType)
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Agent 节点不存在或不可用"})
+		respond.Error(c, http.StatusNotFound, "Agent 节点不存在或不可用")
 		return
 	}
 	if errors.Is(err, storage.ErrTaskConflict) {
-		c.JSON(http.StatusConflict, gin.H{"error": op.conflictError})
+		respond.Error(c, http.StatusConflict, op.conflictError)
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建服务操作任务"})
+		respond.Error(c, http.StatusInternalServerError, "无法创建服务操作任务")
 		return
 	}
 	s.notifyTask(task)

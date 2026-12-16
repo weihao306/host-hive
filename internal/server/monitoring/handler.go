@@ -4,14 +4,11 @@ package monitoring
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
+	"host-hive/internal/server/pending"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -47,7 +44,7 @@ type Handler struct {
 	refreshNode func(context.Context) error
 	wakeNode    func(nodeID string)
 	monitorMu   sync.Mutex
-	monitors    map[string]*agentMonitoringRequest
+	monitors    *pending.Store[types.AgentMonitoringRequest, types.AgentMonitoringResult]
 	// Wait bounds one pull-channel exchange; tests and deployments may shorten it.
 	Wait time.Duration
 }
@@ -64,19 +61,5 @@ func New(store Store, logger *slog.Logger, refresh func(context.Context) error, 
 	return &Handler{store: store, logger: logger, refreshNode: refresh, wakeNode: wake}
 }
 
-// monitorNode reads the target node; unknown ids get 404. Local nodes serve from
-// the main-database history tables; Agent nodes are answered through the pull
-// channel GET/PUT /api/agent/monitoring: the node reports rows from its own
-// metrics database, no task records and no control-side copies (see agent_channel.go).
-func (s *Handler) monitorNode(c *gin.Context, id string) (types.Node, bool) {
-	node, err := s.store.GetNode(c.Request.Context(), id)
-	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
-		return types.Node{}, false
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
-		return types.Node{}, false
-	}
-	return node, true
-}
+// monitorNode reads the target node; unknown ids get 404 (shared guard, see
+// internal/server/respond). Local nodes serve from the main-database history

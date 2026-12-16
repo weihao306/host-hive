@@ -12,7 +12,7 @@ import (
 	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 // Store lists only the persistence operations required by file management.
 type Store interface {
@@ -32,18 +32,12 @@ type Handler struct {
 	uploads       map[string]*fileUpload
 	fileAgents    *fileAgentRegistry
 
-	archiveMu        sync.Mutex
-	archives         map[string]*fileArchive
-	archiveRoot      string
-	archiveSweepStop chan struct{}
-	archiveWG        sync.WaitGroup
-	archiveClosed    bool
-
-	transferMu        sync.Mutex
-	transfers         map[string]*fileTransferJob
-	transferSweepStop chan struct{}
-	transferWG        sync.WaitGroup
-	transferClosed    bool
+	// 打包与复制移动是目标节点内存里的后台作业，各用一份登记表；压缩包的临时根目录
+	// 只属于打包，单独保存。登记表与清理循环在首次使用时创建。
+	archives      *jobRegistry[fileArchive]
+	archiveRootMu sync.Mutex
+	archiveRoot   string
+	transfers     *jobRegistry[fileTransferJob]
 }
 
 func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
@@ -53,12 +47,11 @@ func New(store Store, logger *slog.Logger, allowInsecure func() bool) *Handler {
 	if allowInsecure == nil {
 		allowInsecure = func() bool { return false }
 	}
-	h := &Handler{
+	return &Handler{
 		store: store, logger: logger, allowInsecure: allowInsecure,
 		fileAgents: &fileAgentRegistry{nodes: make(map[string]*fileAgentConnection)},
+		archives:   newArchiveRegistry(), transfers: newTransferRegistry(),
 	}
-	// 打包临时目录与清理循环在首次打包时按需创建。
-	return h
 }
 
 // Close releases uploads, archives and connected Agent sockets.
@@ -71,20 +64,11 @@ func (s *Handler) Close() {
 		s.removeUpload(id)
 	}
 	s.uploadMu.Unlock()
-	s.archiveMu.Lock()
-	s.archiveClosed = true
-	records := make([]*fileArchive, 0, len(s.archives))
-	for _, record := range s.archives {
-		records = append(records, record)
-	}
-	s.archives = nil
-	if s.archiveSweepStop != nil {
-		close(s.archiveSweepStop)
-		s.archiveSweepStop = nil
-	}
+	records := s.archives.close()
+	s.archiveRootMu.Lock()
 	root := s.archiveRoot
 	s.archiveRoot = ""
-	s.archiveMu.Unlock()
+	s.archiveRootMu.Unlock()
 	for _, record := range records {
 		record.mu.Lock()
 		cancel := record.cancel
@@ -93,19 +77,12 @@ func (s *Handler) Close() {
 			cancel()
 		}
 	}
-	s.archiveWG.Wait()
-	s.transferMu.Lock()
-	s.transferClosed = true
-	for _, job := range s.transfers {
+	s.archives.wait()
+	jobs := s.transfers.close()
+	for _, job := range jobs {
 		job.cancel()
 	}
-	if s.transferSweepStop != nil {
-		close(s.transferSweepStop)
-		s.transferSweepStop = nil
-	}
-	s.transfers = nil
-	s.transferMu.Unlock()
-	s.transferWG.Wait()
+	s.transfers.wait()
 	for _, record := range records {
 		record.mu.Lock()
 		dir := record.dir

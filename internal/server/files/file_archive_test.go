@@ -247,9 +247,7 @@ func TestExpiredKeptArchiveIsSwept(t *testing.T) {
 	if !ready.Keep {
 		t.Fatalf("keep=%v want true", ready.Keep)
 	}
-	handler.archiveMu.Lock()
-	record := handler.archives[ready.ID]
-	handler.archiveMu.Unlock()
+	record := handler.archives.get(ready.ID)
 	if record == nil {
 		t.Fatalf("archive %s not registered", ready.ID)
 	}
@@ -288,9 +286,9 @@ func TestArchiveRootRebuiltAfterRemoval(t *testing.T) {
 	if ready := waitArchiveReady(t, router, localNodeID, created.ID); ready.Size == 0 {
 		t.Fatalf("archive size=%d", ready.Size)
 	}
-	handler.archiveMu.Lock()
+	handler.archiveRootMu.Lock()
 	stale := handler.archiveRoot
-	handler.archiveMu.Unlock()
+	handler.archiveRootMu.Unlock()
 	if err := os.RemoveAll(stale); err != nil {
 		t.Fatal(err)
 	}
@@ -303,9 +301,9 @@ func TestArchiveRootRebuiltAfterRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitArchiveReady(t, router, localNodeID, created.ID)
-	handler.archiveMu.Lock()
+	handler.archiveRootMu.Lock()
 	rebuilt := handler.archiveRoot
-	handler.archiveMu.Unlock()
+	handler.archiveRootMu.Unlock()
 	if rebuilt == stale {
 		t.Fatalf("archive root not rebuilt: %s", rebuilt)
 	}
@@ -347,9 +345,9 @@ func TestDeleteArchiveCancelsPacking(t *testing.T) {
 		source: root, format: "tgz", status: archiveStatusPacking,
 		cancel: func() { once.Do(func() { close(canceled) }) },
 	}
-	s.archiveMu.Lock()
-	s.archives[record.id] = record
-	s.archiveMu.Unlock()
+	if err := s.archives.start(record.id, record, func() {}); err != nil {
+		t.Fatalf("register archive: %v", err)
+	}
 
 	response := fileConsoleRequest(t, router, http.MethodDelete, "/api/nodes/"+localNodeID+"/files/archives/"+record.id, nil)
 	if response.Code != http.StatusAccepted {

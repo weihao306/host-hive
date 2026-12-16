@@ -47,7 +47,7 @@ func runAgentFileConnection(ctx context.Context, conn *websocket.Conn) {
 		case <-done:
 		}
 	}()
-	conn.SetReadLimit(8 << 20)
+	conn.SetReadLimit(types.AgentFileChannelReadLimit)
 	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	conn.SetPingHandler(func(data string) error {
 		conn.SetReadDeadline(time.Now().Add(60 * time.Second))

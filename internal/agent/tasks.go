@@ -94,13 +94,13 @@ func runAgentTask(ctx context.Context, client *http.Client, base, credential, no
 	env := &agentTaskEnv{client: client, base: base, credential: credential, nodeID: nodeID, collect: collect}
 	handler, ok := agentTaskHandlers[task.Type]
 	if task.ID == "" || !ok {
-		return env.reportTaskResult(ctx, task.ID, "failed", "unsupported task")
+		return env.reportTaskResult(ctx, task.ID, types.AgentTaskStatusFailed, "unsupported task")
 	}
-	status, message := "succeeded", ""
+	status, message := types.AgentTaskStatusSucceeded, ""
 	if err := handler(ctx, env, task); err != nil {
-		status, message = "failed", err.Error()
+		status, message = types.AgentTaskStatusFailed, err.Error()
 	} else if local, err := env.collect(); err != nil {
-		status, message = "failed", err.Error()
+		status, message = types.AgentTaskStatusFailed, err.Error()
 	} else {
 		local.ID = env.nodeID
 		if reportErr := postAgentJSON(ctx, env.client, env.base+"/api/agent/heartbeat", env.credential, local, nil); reportErr != nil {

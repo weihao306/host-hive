@@ -1,6 +1,7 @@
 // 本文件是告警邮件测试发送的共享部分：发送参数校验（控制台与 Agent 在
 // 各自的入口调用同一实现）、测试邮件的主题与正文、以及可直接展示的成功
-// 结果说明，保证两个执行位置产出完全一致的邮件和文案。
+// 结果说明，保证两个执行位置产出完全一致的邮件和文案。测试发送的完整流程
+// （解析发送参数、提交、生成通知日志条目）在 alerttest.go。
 package email
 
 import (
@@ -94,8 +95,9 @@ func TestSubject(configName string) string {
 	return fmt.Sprintf("Host Hive 测试邮件 - %s", configName)
 }
 
-// TestBody 生成测试邮件正文。nodeDescription 描述发出邮件的节点（本机为
-// 「主机名（节点 ID）」，Agent 同形）；sentAt 为发送时间，按 UTC 展示。
+// TestBody 生成测试邮件正文。nodeDescription 描述发出邮件的节点，由调用方按
+// NodeDescription 生成（控制中心有主机名，Agent 只有节点 ID）；sentAt 为发送时间，
+// 按 UTC 展示。
 func TestBody(nodeDescription, configName string, t Target, sentAt time.Time) string {
 	var b strings.Builder
 	b.WriteString("这是一封来自 Host Hive 的告警邮件测试。\n")

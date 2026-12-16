@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"host-hive/internal/storage"
@@ -17,26 +15,9 @@ import (
 // Leave time to report the result before the control center stops waiting.
 const agentAlertEmailReportReserve = time.Second
 
-// 通知日志查询的分页边界；控制中心已经归一化，这里只防御旧版控制中心或
-// 缺省字段，取值与 storage 的默认值一致。
-const (
-	agentNotificationDefaultPageSize = 25
-	agentNotificationMaxPageSize     = 100
-)
-
-// Wake on task-poll returns, but keep SMTP work out of the task loop.
-func runAgentAlertEmailLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, store *storage.Store, wake <-chan struct{}, logger *slog.Logger) {
-	for ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return
-		case <-wake:
-			if err := drainAgentAlertEmails(ctx, client, base, credential, nodeID, store); err != nil && ctx.Err() == nil {
-				logger.Warn("alert email request drain failed", "error", err)
-			}
-		}
-	}
-}
+// drainAgentAlertEmails keeps pulling and reporting until the center has no
+// pending request. Driven by runAgentPullLoop in runtime.go (shared wake/drain
+// loop, see newAgentWake); SMTP work stays out of the task loop.
 
 func drainAgentAlertEmails(ctx context.Context, client *http.Client, base, credential, nodeID string, store *storage.Store) error {
 	endpoint := base + "/api/agent/alert-emails"
@@ -154,9 +135,10 @@ func agentNotificationFilter(query *types.AlertNotificationQuery) (storage.Alert
 	if page < 1 {
 		page = 1
 	}
+	// 分页取值来自 storage（控制中心已归一化），这里只防御旧版控制中心或缺省字段。
 	pageSize := query.PageSize
-	if pageSize <= 0 || pageSize > agentNotificationMaxPageSize {
-		pageSize = agentNotificationDefaultPageSize
+	if pageSize <= 0 || pageSize > storage.AlertNotificationMaxPageSize {
+		pageSize = storage.AlertNotificationDefaultPageSize
 	}
 	return storage.AlertNotificationFilter{
 		Since:    time.Now().UTC().Add(-window),
@@ -189,96 +171,38 @@ func updateAgentAlertEmail(ctx context.Context, store *storage.Store, nodeID, id
 	return store.UpdateAlertEmail(ctx, nodeID, id, input, input.Password)
 }
 
+// sendAgentAlertEmailTest 在该节点上完成一次测试发送：解析发送参数（已保存配置加
+// 请求覆盖，或纯请求参数）、生成并提交测试邮件、写一条通知记录，全部复用 pkg/email
+// 与本机路径同一份实现。返回成功说明、是否成功与失败原因。
 func sendAgentAlertEmailTest(ctx context.Context, store *storage.Store, nodeID string, input types.AlertEmailTestInput) (string, bool, string) {
 	var target email.Target
-	var configName string
-	if input.ConfigID != "" {
+	savedName := ""
+	if input.ConfigID == "" {
+		resolved, err := email.TargetFromInput(input.AlertEmailInput)
+		if err != nil {
+			return "", false, err.Error()
+		}
+		target = resolved
+	} else {
 		saved, password, err := store.GetAlertEmail(ctx, nodeID, input.ConfigID)
 		if err != nil {
 			return "", false, err.Error()
 		}
-		configName = saved.Name
-		target = email.Target{Host: saved.SMTPHost, Port: saved.SMTPPort, Security: saved.Security, Username: saved.Username, Password: password, From: saved.From, To: splitAlertRecipients(saved.To)}
-		if input.SMTPHost != "" {
-			target.Host = input.SMTPHost
-		}
-		if input.SMTPPort != 0 {
-			target.Port = input.SMTPPort
-		}
-		if input.Security != "" {
-			target.Security = input.Security
-		}
-		if input.Username != "" {
-			target.Username = input.Username
-		}
-		if input.Password != "" {
-			target.Password = input.Password
-		}
-		if input.From != "" {
-			target.From = input.From
-		}
-		if input.To != "" {
-			target.To = splitAlertRecipients(input.To)
-		}
-	} else {
-		var err error
-		security := input.Security
-		if security == "" {
-			security = email.SecurityTLS
-		}
-		port := input.SMTPPort
-		if port == 0 {
-			port = email.DefaultPort(security)
-		}
-		target = email.Target{Host: strings.TrimSpace(input.SMTPHost), Port: port, Security: security, Username: strings.TrimSpace(input.Username), Password: input.Password, From: strings.TrimSpace(input.From), To: splitAlertRecipients(input.To)}
-		if err = target.Validate(); err != nil {
+		savedName = saved.Name
+		resolved, err := email.MergeTestOverrides(email.TargetFromSaved(saved, password), input)
+		if err != nil {
 			return "", false, err.Error()
 		}
-		configName = input.Name
+		target = resolved
 	}
-	if err := target.Validate(); err != nil {
-		return "", false, err.Error()
+	// 该节点自己描述发信方：Agent 只有节点 ID，控制中心的本机路径另有主机名。
+	configName := email.TestConfigName(input, savedName)
+	summary, err := email.RunTest(ctx, email.Send, target, email.NodeDescription("", nodeID), configName)
+	if entry, ok := email.TestNotificationEntry(input.ConfigID, configName, target, err); ok {
+		_ = store.RecordAlertNotification(ctx, nodeID, entry)
 	}
-	subject := email.TestSubject(configName)
-	body := email.TestBody(nodeID, configName, target, time.Now())
-	err := email.Send(ctx, target, subject, body)
-	recordAgentAlertTest(ctx, store, nodeID, input.ConfigID, configName, target, err)
 	if err != nil {
 		return "", false, err.Error()
 	}
-	return email.Summary(target), true, ""
-}
-
-// recordAgentAlertTest 记录已保存配置的测试发送结果；写入失败不影响测试回报。
-func recordAgentAlertTest(ctx context.Context, store *storage.Store, nodeID, configID, configName string, target email.Target, sendErr error) {
-	if configID == "" {
-		return
-	}
-	entry := types.AlertNotificationInput{
-		Event:      types.AlertEventTest,
-		EventLabel: types.AlertEventTestLabel,
-		ConfigID:   configID,
-		ConfigName: configName,
-		Recipients: strings.Join(target.To, ", "),
-		Object:     configName,
-		Attempts:   1,
-		Success:    sendErr == nil,
-	}
-	if sendErr != nil {
-		entry.Detail = sendErr.Error()
-	} else {
-		entry.Summary = email.Summary(target)
-	}
-	_ = store.RecordAlertNotification(ctx, nodeID, entry)
-}
-
-func splitAlertRecipients(raw string) []string {
-	parts := strings.Split(raw, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			result = append(result, part)
-		}
-	}
-	return result
+	return summary, true, ""
 }

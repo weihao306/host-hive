@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -58,7 +59,7 @@ func (s *Handler) ListDNSCredentials(c *gin.Context) {
 	}
 	credentials, err := s.store.ListSSLDNSCredentials(c.Request.Context(), nodeID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 DNS 凭据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取 DNS 凭据")
 		return
 	}
 	c.JSON(http.StatusOK, credentials)
@@ -85,24 +86,23 @@ func (s *Handler) CreateDNSCredential(c *gin.Context) {
 		return
 	}
 	var input types.SSLDNSCredentialInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	provider := types.FindDNSProvider(input.ProviderID)
 	if provider == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "DNS 服务商不在支持列表中"})
+		respond.Error(c, http.StatusBadRequest, "DNS 服务商不在支持列表中")
 		return
 	}
 	values := credentialValuesFromEntries(input.Entries)
 	if err := validateCredentialValues(input.ProviderID, values); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	credential, err := s.store.CreateSSLDNSCredential(c.Request.Context(), nodeID, input.ProviderID, strings.TrimSpace(input.Name), values)
 	if err != nil {
 		s.logger.Error("create ssl dns credential", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存 DNS 凭据"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存 DNS 凭据")
 		return
 	}
 	c.JSON(http.StatusCreated, credential)
@@ -130,8 +130,7 @@ func (s *Handler) UpdateDNSCredential(c *gin.Context) {
 		return
 	}
 	var input types.SSLDNSCredentialInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
+	if !respond.ReadJSON(c, &input) {
 		return
 	}
 	var values map[string]string
@@ -141,7 +140,7 @@ func (s *Handler) UpdateDNSCredential(c *gin.Context) {
 		if providerID == "" {
 			credentials, err := s.store.ListSSLDNSCredentials(c.Request.Context(), nodeID)
 			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取 DNS 凭据"})
+				respond.Error(c, http.StatusInternalServerError, "无法读取 DNS 凭据")
 				return
 			}
 			for _, credential := range credentials {
@@ -151,18 +150,18 @@ func (s *Handler) UpdateDNSCredential(c *gin.Context) {
 			}
 		}
 		if err := validateCredentialValues(providerID, values); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			respond.Error(c, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	credential, err := s.store.UpdateSSLDNSCredential(c.Request.Context(), nodeID, credID, strings.TrimSpace(input.Name), values)
 	if errors.Is(err, storage.ErrSSLCredentialNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "DNS 凭据不存在"})
+		respond.Error(c, http.StatusNotFound, "DNS 凭据不存在")
 		return
 	}
 	if err != nil {
 		s.logger.Error("update ssl dns credential", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存 DNS 凭据"})
+		respond.Error(c, http.StatusInternalServerError, "无法保存 DNS 凭据")
 		return
 	}
 	c.JSON(http.StatusOK, credential)
@@ -190,12 +189,12 @@ func (s *Handler) DeleteDNSCredential(c *gin.Context) {
 	err := s.store.DeleteSSLDNSCredential(c.Request.Context(), nodeID, credID)
 	switch {
 	case errors.Is(err, storage.ErrSSLCredentialNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "DNS 凭据不存在"})
+		respond.Error(c, http.StatusNotFound, "DNS 凭据不存在")
 	case errors.Is(err, storage.ErrSSLCredentialInUse):
-		c.JSON(http.StatusConflict, gin.H{"error": "凭据仍被证书或设置引用，请先处理使用中的证书"})
+		respond.Error(c, http.StatusConflict, "凭据仍被证书或设置引用，请先处理使用中的证书")
 	case err != nil:
 		s.logger.Error("delete ssl dns credential", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法删除 DNS 凭据"})
+		respond.Error(c, http.StatusInternalServerError, "无法删除 DNS 凭据")
 	default:
 		c.Status(http.StatusNoContent)
 	}
