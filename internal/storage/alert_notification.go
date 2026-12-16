@@ -56,6 +56,14 @@ var alertNotificationRanges = map[string]time.Duration{
 // AlertNotificationDefaultRange 是未提供 range 时使用的窗口。
 const AlertNotificationDefaultRange = "7d"
 
+// AlertNotificationDefaultPageSize 与 AlertNotificationMaxPageSize 是通知日志分页的
+// 默认页大小与上限：控制中心归一化查询时用它拒绝越界的 page_size，Agent 只补默认值
+// （查询由控制中心归一化后下发，两侧用同一份取值才不会在不同版本间错位）。
+const (
+	AlertNotificationDefaultPageSize = 25
+	AlertNotificationMaxPageSize     = 100
+)
+
 // AlertNotificationRangeValues 返回按窗口从短到长排列的 range 取值，供文档与
 // 页面构造筛选选项。
 func AlertNotificationRangeValues() []string {

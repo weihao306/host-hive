@@ -22,7 +22,7 @@ func (s *Store) CreateLocalAgentTask(ctx context.Context, params AgentTaskParams
 	err = retryOnBusy(func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var count int64
-			if err := tx.Model(&Node{}).Where("id = ? AND status NOT IN ?", params.NodeID, []string{"pending", "disabled"}).Count(&count).Error; err != nil {
+			if err := tx.Model(&Node{}).Where("id = ? AND status NOT IN ?", params.NodeID, []string{types.NodeStatusPending, types.NodeStatusDisabled}).Count(&count).Error; err != nil {
 				return err
 			}
 			if count == 0 {
@@ -42,8 +42,8 @@ func (s *Store) CreateLocalAgentTask(ctx context.Context, params AgentTaskParams
 func (s *Store) StartLocalAgentTask(ctx context.Context, nodeID, taskID string) (bool, error) {
 	now := time.Now().UTC()
 	result := s.db.WithContext(ctx).Model(&AgentTask{}).
-		Where("id = ? AND node_id = ? AND status = ?", taskID, nodeID, "queued").
-		Updates(map[string]any{"status": "running", "started_at": now})
+		Where("id = ? AND node_id = ? AND status = ?", taskID, nodeID, types.AgentTaskStatusQueued).
+		Updates(map[string]any{"status": types.AgentTaskStatusRunning, "started_at": now})
 	if result.Error != nil {
 		return false, fmt.Errorf("start local agent task: %w", result.Error)
 	}
@@ -55,8 +55,8 @@ func (s *Store) StartLocalAgentTask(ctx context.Context, nodeID, taskID string) 
 func (s *Store) CancelQueuedAgentTask(ctx context.Context, nodeID, taskID string) (bool, error) {
 	now := time.Now().UTC()
 	result := s.db.WithContext(ctx).Model(&AgentTask{}).
-		Where("id = ? AND node_id = ? AND status = ?", taskID, nodeID, "queued").
-		Updates(map[string]any{"status": "failed", "error": "已取消", "finished_at": now})
+		Where("id = ? AND node_id = ? AND status = ?", taskID, nodeID, types.AgentTaskStatusQueued).
+		Updates(map[string]any{"status": types.AgentTaskStatusFailed, "error": "已取消", "finished_at": now})
 	if result.Error != nil {
 		return false, fmt.Errorf("cancel agent task: %w", result.Error)
 	}
@@ -85,10 +85,10 @@ func (s *Store) completeSSLTaskOnce(ctx context.Context, nodeID, taskID string) 
 		if err != nil {
 			return err
 		}
-		if task.Status != "succeeded" && task.Status != "failed" {
+		if task.Status != types.AgentTaskStatusSucceeded && task.Status != types.AgentTaskStatusFailed {
 			return nil
 		}
-		succeeded := task.Status == "succeeded"
+		succeeded := task.Status == types.AgentTaskStatusSucceeded
 		switch task.Type {
 		case types.AgentTaskSSLIssue:
 			var payload types.SSLIssuePayload

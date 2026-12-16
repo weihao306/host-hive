@@ -24,7 +24,7 @@ const (
 	agentTaskWait = 25 * time.Second
 	// agentTaskFallbackPoll 在服务端不支持长轮询（立即返回空结果）时补齐轮询间隔，
 	// 避免与旧版控制中心形成紧密循环。
-	agentTaskFallbackPoll = 5 * time.Second
+	agentTaskFallbackPoll       = 5 * time.Second
 	defaultAgentMetricsDatabase = "/var/lib/host-hive/agent-metrics.db"
 )
 
@@ -112,29 +112,23 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
 	loops.Add(5)
-	alertEmailWake := make(chan struct{}, 1)
-	wakeAlertEmail := func() {
-		select {
-		case alertEmailWake <- struct{}{}:
-		default:
-		}
-	}
+	// 监控与告警邮件的 pull channel 共用同一套唤醒/排空循环：唤醒信号合并、
+	// drain 失败只记日志（与证书文件请求一样，在每轮任务长轮询返回后处理）。
+	alertEmailWake, wakeAlertEmail := newAgentWake()
 	wakeAlertEmail()
 	go func() {
 		defer loops.Done()
-		runAgentAlertEmailLoop(ctx, client, base, config.Credential, config.NodeID, store, alertEmailWake, logger)
+		runAgentPullLoop(ctx, alertEmailWake, func() error {
+			return drainAgentAlertEmails(ctx, client, base, config.Credential, config.NodeID, store)
+		}, logger)
 	}()
-	monitoringWake := make(chan struct{}, 1)
-	wakeMonitoring := func() {
-		select {
-		case monitoringWake <- struct{}{}:
-		default:
-		}
-	}
+	monitoringWake, wakeMonitoring := newAgentWake()
 	wakeMonitoring()
 	go func() {
 		defer loops.Done()
-		runAgentMonitoringLoop(ctx, client, base, config.Credential, monitoring, monitoringWake, logger)
+		runAgentPullLoop(ctx, monitoringWake, func() error {
+			return drainAgentMonitoring(ctx, client, base, config.Credential, monitoring)
+		}, logger)
 	}()
 	go func() {
 		defer loops.Done()
@@ -161,7 +155,7 @@ func openAgentStore(nodeID, path string) (*storage.Store, string, error) {
 	if err != nil {
 		return nil, path, fmt.Errorf("open agent local database: %w", err)
 	}
-	node := types.Node{ID: nodeID, ConnectionType: "agent", Status: "online"}
+	node := types.Node{ID: nodeID, ConnectionType: types.NodeConnectionAgent, Status: types.NodeStatusOnline}
 	if err := store.EnsureNodeRow(context.Background(), node); err != nil {
 		store.Close()
 		return nil, path, fmt.Errorf("seed node row: %w", err)
@@ -307,5 +301,33 @@ func agentSleep(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-timer.C:
 		return true
+	}
+}
+
+// newAgentWake 返回容量 1 的唤醒通道与唤醒回调：工作循环繁忙时重复唤醒合并为
+// 一次排空，监控与告警邮件的 pull channel 各自使用一对。
+func newAgentWake() (chan struct{}, func()) {
+	wake := make(chan struct{}, 1)
+	notify := func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	return wake, notify
+}
+
+// runAgentPullLoop 消费唤醒信号并执行 drain：只有 drain 会跨网络读写，
+// 卡住的一次排空不会延迟心跳或任务执行；失败只记日志，循环继续。
+func runAgentPullLoop(ctx context.Context, wake <-chan struct{}, drain func() error, logger *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+			if err := drain(); err != nil && ctx.Err() == nil {
+				logger.Warn("agent pull request drain failed", "error", err)
+			}
+		}
 	}
 }

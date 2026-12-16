@@ -87,7 +87,7 @@ func newAgentTask(params AgentTaskParams) (AgentTask, error) {
 	}
 	return AgentTask{
 		ID: id, NodeID: params.NodeID, Type: params.Type, Method: params.Method,
-		Status: "queued", Dispatch: dispatch, RunAt: runAt, Payload: params.Payload,
+		Status: types.AgentTaskStatusQueued, Dispatch: dispatch, RunAt: runAt, Payload: params.Payload,
 		CreatedAt: time.Now().UTC(),
 	}, nil
 }
@@ -117,7 +117,7 @@ func (s *Store) CreateAgentTask(ctx context.Context, params AgentTaskParams) (Ag
 // requireAgentTaskTarget 复核节点是未待审批、未禁用的 Agent 节点。
 func requireAgentTaskTarget(tx *gorm.DB, nodeID string) error {
 	var count int64
-	err := tx.Model(&Node{}).Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Count(&count).Error
+	err := tx.Model(&Node{}).Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, types.NodeConnectionAgent, []string{types.NodeStatusPending, types.NodeStatusDisabled}).Count(&count).Error
 	if err != nil {
 		return err
 	}
@@ -209,11 +209,11 @@ func (s *Store) ListAgentTasksPage(ctx context.Context, nodeID string, filter Ag
 	for _, row := range counts {
 		page.Stats.Total += row.Count
 		switch row.Status {
-		case "succeeded":
+		case types.AgentTaskStatusSucceeded:
 			page.Stats.Succeeded += row.Count
-		case "failed":
+		case types.AgentTaskStatusFailed:
 			page.Stats.Failed += row.Count
-		case "queued", "running":
+		case types.AgentTaskStatusQueued, types.AgentTaskStatusRunning:
 			page.Stats.Running += row.Count
 		}
 	}
@@ -249,7 +249,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, 
 	// dispatch 取值来自固定常量集合，直接拼入排序表达式是安全的。
 	dispatchOrder := "CASE WHEN dispatch = '" + types.AgentTaskDispatchImmediate + "' THEN 0 ELSE 1 END"
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("node_id = ? AND status = ? AND (run_at IS NULL OR run_at <= ?)", nodeID, "queued", now).
+		if err := tx.Where("node_id = ? AND status = ? AND (run_at IS NULL OR run_at <= ?)", nodeID, types.AgentTaskStatusQueued, now).
 			Order(dispatchOrder).
 			Order("created_at ASC").
 			Take(&task).Error; err != nil {
@@ -258,7 +258,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, 
 			}
 			return err
 		}
-		result := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", task.ID, "queued").Updates(map[string]any{"status": "running", "started_at": now})
+		result := tx.Model(&AgentTask{}).Where("id = ? AND status = ?", task.ID, types.AgentTaskStatusQueued).Updates(map[string]any{"status": types.AgentTaskStatusRunning, "started_at": now})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -266,7 +266,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, nodeID string) (*AgentTask, 
 			task = AgentTask{}
 			return nil
 		}
-		task.Status, task.StartedAt = "running", &now
+		task.Status, task.StartedAt = types.AgentTaskStatusRunning, &now
 		return nil
 	})
 	if err != nil || task.ID == "" {
@@ -289,10 +289,10 @@ func (s *Store) UpdateAgentTask(ctx context.Context, nodeID, taskID, status, mes
 				}
 				return err
 			}
-			if task.Status == status && (status == "running" || status == "succeeded" || status == "failed") {
+			if task.Status == status && (status == types.AgentTaskStatusRunning || status == types.AgentTaskStatusSucceeded || status == types.AgentTaskStatusFailed) {
 				return nil
 			}
-			if task.Status != "running" || (status != "succeeded" && status != "failed") {
+			if task.Status != types.AgentTaskStatusRunning || (status != types.AgentTaskStatusSucceeded && status != types.AgentTaskStatusFailed) {
 				return ErrTaskConflict
 			}
 			now := time.Now().UTC()
@@ -309,8 +309,8 @@ func (s *Store) FailStaleAgentTask(ctx context.Context, nodeID, taskID string, s
 	cutoff := time.Now().UTC().Add(-staleAfter)
 	now := time.Now().UTC()
 	result := s.db.WithContext(ctx).Model(&AgentTask{}).
-		Where("id = ? AND node_id = ? AND status = ? AND started_at IS NOT NULL AND started_at < ?", taskID, nodeID, "running", cutoff).
-		Updates(map[string]any{"status": "failed", "error": "administrator marked stale task failed", "finished_at": now})
+		Where("id = ? AND node_id = ? AND status = ? AND started_at IS NOT NULL AND started_at < ?", taskID, nodeID, types.AgentTaskStatusRunning, cutoff).
+		Updates(map[string]any{"status": types.AgentTaskStatusFailed, "error": "administrator marked stale task failed", "finished_at": now})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -340,7 +340,7 @@ func (s *Store) AppendAgentTaskLog(ctx context.Context, nodeID, taskID, chunk st
 				}
 				return err
 			}
-			if task.Status != "running" {
+			if task.Status != types.AgentTaskStatusRunning {
 				return ErrTaskConflict
 			}
 			remaining := maxAgentTaskLogBytes - len(task.Log)

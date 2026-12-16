@@ -20,6 +20,35 @@ type Node struct {
 	LastSeenAt string     `json:"last_seen_at,omitempty"`
 }
 
+// LocalNodeID 是控制中心所在节点的固定 ID：本机节点的 API 路径与数据库记录都用它。
+const LocalNodeID = "local"
+
+// Node.ConnectionType 取值：local 表示由控制中心直接在本机执行，agent 表示由该节点
+// 自己的 Agent 进程上报并执行。两侧与数据库列共用同一份取值。
+const (
+	NodeConnectionLocal = "local"
+	NodeConnectionAgent = "agent"
+)
+
+// Node.Status 取值：online 表示最近一次心跳在窗口内，warning 表示心跳延迟，failed
+// 表示心跳中断（后三者由采样周期按最近心跳年龄换算），offline 表示已接纳或已启用但
+// 尚无心跳，pending 表示注册后等待管理员接纳，disabled 表示被管理员停用。
+const (
+	NodeStatusOnline   = "online"
+	NodeStatusOffline  = "offline"
+	NodeStatusWarning  = "warning"
+	NodeStatusFailed   = "failed"
+	NodeStatusPending  = "pending"
+	NodeStatusDisabled = "disabled"
+)
+
+// Agent 注册凭据的注册方式：single 的凭据只能注册一个节点，batch 可重复注册直到
+// 过期或撤销。请求中留空按 single 处理。
+const (
+	AgentEnrollmentModeSingle = "single"
+	AgentEnrollmentModeBatch  = "batch"
+)
+
 // Nginx describes Nginx availability on a node.
 type Nginx struct {
 	Installed bool   `json:"installed"`

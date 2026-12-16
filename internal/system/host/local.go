@@ -59,12 +59,12 @@ func LocalNode() (Node, error) {
 	}
 
 	return Node{
-		ID:             "local",
+		ID:             types.LocalNodeID,
 		Name:           hostname,
 		Hostname:       hostname,
 		IP:             primaryIPv4(),
-		ConnectionType: "local",
-		Status:         "online",
+		ConnectionType: types.NodeConnectionLocal,
+		Status:         types.NodeStatusOnline,
 		OS:             osName,
 		Arch:           runtime.GOARCH,
 		Capabilities:   []string{"metrics"},

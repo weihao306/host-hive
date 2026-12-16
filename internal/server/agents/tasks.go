@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 )
 
@@ -33,7 +34,7 @@ import (
 func (s *Handler) updateAgentTask(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var request struct {
@@ -41,19 +42,19 @@ func (s *Handler) updateAgentTask(c *gin.Context) {
 		Error  string `json:"error"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid task result"})
+		respond.Error(c, http.StatusBadRequest, "invalid task result")
 		return
 	}
 	if err := s.store.UpdateAgentTask(c.Request.Context(), nodeID, c.Param("taskID"), request.Status, request.Error); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "task not found"})
+			respond.Error(c, http.StatusNotFound, "task not found")
 			return
 		}
 		if errors.Is(err, storage.ErrTaskConflict) {
-			c.JSON(http.StatusConflict, gin.H{"error": "invalid task state transition"})
+			respond.Error(c, http.StatusConflict, "invalid task state transition")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not update task"})
+		respond.Error(c, http.StatusInternalServerError, "could not update task")
 		return
 	}
 	// website.apply 任务结束后回写网站状态；失败不影响任务上报本身。
@@ -95,7 +96,7 @@ func (s *Handler) claimAgentTask(c *gin.Context) {
 	ctx := c.Request.Context()
 	nodeID, err := s.store.AgentNode(ctx, httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	wakes := s.taskWake
@@ -113,7 +114,7 @@ func (s *Handler) claimAgentTask(c *gin.Context) {
 		task, err := s.store.ClaimAgentTask(ctx, nodeID)
 		if err != nil {
 			wakes.unsubscribe(nodeID, wake)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not claim agent task"})
+			respond.Error(c, http.StatusInternalServerError, "could not claim agent task")
 			return
 		}
 		if task != nil {
@@ -168,26 +169,26 @@ func (s *Handler) claimAgentTask(c *gin.Context) {
 func (s *Handler) appendAgentTaskLog(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var request struct {
 		Chunk string `json:"chunk"`
 	}
 	if c.ShouldBindJSON(&request) != nil || len(request.Chunk) > 64*1024 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid task log chunk"})
+		respond.Error(c, http.StatusBadRequest, "invalid task log chunk")
 		return
 	}
 	if err := s.store.AppendAgentTaskLog(c.Request.Context(), nodeID, c.Param("taskID"), request.Chunk); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "task not found"})
+			respond.Error(c, http.StatusNotFound, "task not found")
 			return
 		}
 		if errors.Is(err, storage.ErrTaskConflict) {
-			c.JSON(http.StatusConflict, gin.H{"error": "task is not running"})
+			respond.Error(c, http.StatusConflict, "task is not running")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not append task log"})
+		respond.Error(c, http.StatusInternalServerError, "could not append task log")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})

@@ -13,3 +13,14 @@ const (
 	// 目前仅模型级预留，尚未开放创建入口，也没有到期唤醒调度器。
 	AgentTaskDispatchScheduled = "scheduled"
 )
+
+// Agent 任务的状态机：入队为 queued，被领取时置为 running，Agent 或本机执行器只
+// 上报 succeeded/failed 终态；超时未结束的任务由管理员显式标记为 failed，不会自动
+// 变成 expired。expired 是历史遗留取值，没有写入路径，只保留在列表筛选的取值表中。
+const (
+	AgentTaskStatusQueued    = "queued"
+	AgentTaskStatusRunning   = "running"
+	AgentTaskStatusSucceeded = "succeeded"
+	AgentTaskStatusFailed    = "failed"
+	AgentTaskStatusExpired   = "expired"
+)

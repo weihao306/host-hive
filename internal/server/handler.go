@@ -32,7 +32,7 @@ import (
 
 // sampleInterval 是后台采集本机指标的周期，与前端自动刷新间隔保持一致。
 const sampleInterval = 30 * time.Second
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 type Server struct {
 	store                         *storage.Store
@@ -93,6 +93,16 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 	defer func() {
 		if s.files != nil {
 			s.files.Close()
+		}
+		// 服务退出时唤醒所有仍在等待 Agent 回报的控制台请求，让它们立即结束。
+		if s.ssl != nil {
+			s.ssl.Close()
+		}
+		if s.monitoring != nil {
+			s.monitoring.Close()
+		}
+		if s.alertEmail != nil {
+			s.alertEmail.Close()
 		}
 	}()
 

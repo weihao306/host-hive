@@ -3,6 +3,7 @@ package httpguard
 
 import (
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -24,6 +25,18 @@ func SameOrigin(c *gin.Context) bool {
 		host = strings.TrimSpace(strings.Split(forwarded, ",")[0])
 	}
 	return strings.EqualFold(parsed.Host, host)
+}
+
+// RequireSameOrigin 是写接口的同源检查：不通过时用 AbortWithStatusJSON 写出
+// 403「request origin rejected」并返回 false，调用方直接返回。用 Abort 是为了让
+// 同一个检查既能用于处理器，也能用于中间件（见 files/file_channel.go）。
+// 检查逻辑仍由 SameOrigin 提供，这里只负责「检查失败就回答客户端」。
+func RequireSameOrigin(c *gin.Context) bool {
+	if SameOrigin(c) {
+		return true
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	return false
 }
 
 // Loopback checks the TCP peer rather than forwarded client headers.

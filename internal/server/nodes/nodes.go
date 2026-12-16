@@ -7,11 +7,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	hostinfo "host-hive/internal/system/host"
+	"host-hive/pkg/types"
 )
 
-const localNodeID = "local"
+const localNodeID = types.LocalNodeID
 
 // Metrics 立即采集本机指标并返回本机节点。
 //
@@ -34,7 +36,7 @@ func (s *Handler) Metrics(c *gin.Context) {
 	node, err := s.store.GetNode(ctx, localNodeID)
 	if err != nil {
 		s.logger.Error("read local node from database", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取节点数据")
 		return
 	}
 
@@ -59,7 +61,7 @@ func (s *Handler) ListNodes(c *gin.Context) {
 	nodes, err := s.store.ListNodes(ctx)
 	if err != nil {
 		s.logger.Error("list nodes", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取节点数据")
 		return
 	}
 
@@ -69,7 +71,7 @@ func (s *Handler) ListNodes(c *gin.Context) {
 			s.logger.Warn("local node resample failed", "error", refreshErr)
 		} else if nodes, err = s.store.ListNodes(ctx); err != nil {
 			s.logger.Error("list nodes after local sample", "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+			respond.Error(c, http.StatusInternalServerError, "无法读取节点数据")
 			return
 		}
 	}
@@ -102,12 +104,12 @@ func (s *Handler) GetNode(c *gin.Context) {
 		}
 	}
 	if errors.Is(err, storage.ErrNodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+		respond.Error(c, http.StatusNotFound, "节点不存在")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get node", "id", id, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取节点数据"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取节点数据")
 		return
 	}
 
@@ -134,15 +136,15 @@ func (s *Handler) SetNodeStatus(c *gin.Context) {
 		Disabled bool `json:"disabled"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid node status"})
+		respond.Error(c, http.StatusBadRequest, "invalid node status")
 		return
 	}
 	if err := s.store.SetNodeDisabled(c.Request.Context(), c.Param("id"), request.Disabled); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+			respond.Error(c, http.StatusNotFound, "节点不存在")
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无法修改节点状态"})
+		respond.Error(c, http.StatusBadRequest, "无法修改节点状态")
 		return
 	}
 	if request.Disabled {
@@ -167,10 +169,10 @@ func (s *Handler) SetNodeStatus(c *gin.Context) {
 func (s *Handler) DeleteNode(c *gin.Context) {
 	if err := s.store.DeleteNode(c.Request.Context(), c.Param("id")); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "节点不存在"})
+			respond.Error(c, http.StatusNotFound, "节点不存在")
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无法删除节点"})
+		respond.Error(c, http.StatusBadRequest, "无法删除节点")
 		return
 	}
 	s.closeNode(c.Param("id"), "node_deleted")

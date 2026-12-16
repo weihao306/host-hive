@@ -155,7 +155,7 @@ func (s *Store) QueueWebsiteCachePurge(ctx context.Context, nodeID, domain, path
 // 网站状态也只由最新任务的结果回写（见 CompleteWebsiteApply），互不覆盖。
 func requireWebsiteApplyTarget(tx *gorm.DB, nodeID string) error {
 	var node Node
-	if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
+	if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, types.NodeConnectionAgent, []string{types.NodeStatusPending, types.NodeStatusDisabled}).Take(&node).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNodeNotFound
 		}
@@ -226,13 +226,13 @@ func (s *Store) RecordLocalAgentTask(ctx context.Context, nodeID, taskType, meth
 	}
 	now := time.Now().UTC()
 	task := AgentTask{ID: id, NodeID: nodeID, Type: taskType, Method: method, Dispatch: types.AgentTaskDispatchImmediate,
-		Status: "succeeded", CreatedAt: now, StartedAt: &now, FinishedAt: &now}
+		Status: types.AgentTaskStatusSucceeded, CreatedAt: now, StartedAt: &now, FinishedAt: &now}
 	if applyErr != nil {
 		message := applyErr.Error()
 		if len(message) > 2048 {
 			message = message[:2048]
 		}
-		task.Status, task.Error = "failed", message
+		task.Status, task.Error = types.AgentTaskStatusFailed, message
 	}
 	if err := s.db.WithContext(ctx).Create(&task).Error; err != nil {
 		return fmt.Errorf("record local agent task: %w", err)
@@ -263,11 +263,11 @@ func (s *Store) CompleteWebsiteApply(ctx context.Context, nodeID, taskID string)
 		if err == nil && latest.ID != task.ID {
 			return nil
 		}
-		if task.Status != "succeeded" && task.Status != "failed" {
+		if task.Status != types.AgentTaskStatusSucceeded && task.Status != types.AgentTaskStatusFailed {
 			return nil
 		}
 		updates := map[string]any{"state": types.WebsiteStateApplied, "error": "", "updated_at": Timestamp{Time: time.Now().UTC()}}
-		if task.Status == "failed" {
+		if task.Status == types.AgentTaskStatusFailed {
 			message := task.Error
 			if message == "" {
 				message = "应用 Nginx 配置失败"

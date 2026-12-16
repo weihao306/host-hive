@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 	"host-hive/internal/storage"
 	"host-hive/pkg/types"
 )
@@ -36,16 +37,16 @@ func (s *Handler) createAgentEnrollment(c *gin.Context) {
 		Mode            string `json:"mode"`
 		RequireApproval bool   `json:"require_approval"`
 	}
-	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 || (request.Mode != "" && request.Mode != "single" && request.Mode != "batch") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be single or batch and ttl_seconds must be between 60 and 86400"})
+	if c.ShouldBindJSON(&request) != nil || request.TTLSeconds < 60 || request.TTLSeconds > 86400 || (request.Mode != "" && request.Mode != types.AgentEnrollmentModeSingle && request.Mode != types.AgentEnrollmentModeBatch) {
+		respond.Error(c, http.StatusBadRequest, "mode must be single or batch and ttl_seconds must be between 60 and 86400")
 		return
 	}
 	if request.Mode == "" {
-		request.Mode = "single"
+		request.Mode = types.AgentEnrollmentModeSingle
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not generate token"})
+		respond.Error(c, http.StatusInternalServerError, "could not generate token")
 		return
 	}
 	token := hex.EncodeToString(raw)
@@ -56,7 +57,7 @@ func (s *Handler) createAgentEnrollment(c *gin.Context) {
 	}
 	if err := create(c.Request.Context(), token, request.Mode, expiresAt); err != nil {
 		s.logger.Error("create agent enrollment", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create enrollment"})
+		respond.Error(c, http.StatusInternalServerError, "could not create enrollment")
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"id": storage.EnrollmentID(token), "mode": request.Mode, "require_approval": request.RequireApproval, "token": token, "expires_at": expiresAt.Format(time.RFC3339)})
@@ -76,7 +77,7 @@ func (s *Handler) createAgentEnrollment(c *gin.Context) {
 func (s *Handler) listPendingNodes(c *gin.Context) {
 	rows, err := s.store.ListPendingNodes(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取待审批节点"})
+		respond.Error(c, http.StatusInternalServerError, "无法读取待审批节点")
 		return
 	}
 	c.JSON(http.StatusOK, rows)
@@ -98,10 +99,10 @@ func (s *Handler) listPendingNodes(c *gin.Context) {
 func (s *Handler) approvePendingNode(c *gin.Context) {
 	if err := s.store.ApprovePendingNode(c.Request.Context(), c.Param("id")); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "待审批节点不存在"})
+			respond.Error(c, http.StatusNotFound, "待审批节点不存在")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法接纳节点"})
+		respond.Error(c, http.StatusInternalServerError, "无法接纳节点")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "approved"})
@@ -122,10 +123,10 @@ func (s *Handler) approvePendingNode(c *gin.Context) {
 func (s *Handler) rejectPendingNode(c *gin.Context) {
 	if err := s.store.RejectPendingNode(c.Request.Context(), c.Param("id")); err != nil {
 		if errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "待审批节点不存在"})
+			respond.Error(c, http.StatusNotFound, "待审批节点不存在")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法拒绝节点"})
+		respond.Error(c, http.StatusInternalServerError, "无法拒绝节点")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "rejected"})
@@ -146,7 +147,7 @@ func (s *Handler) listAgentEnrollments(c *gin.Context) {
 	rows, err := s.store.ListEnrollments(c.Request.Context())
 	if err != nil {
 		s.logger.Error("list agent enrollments", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list enrollment tokens"})
+		respond.Error(c, http.StatusInternalServerError, "could not list enrollment tokens")
 		return
 	}
 	c.JSON(http.StatusOK, rows)
@@ -167,7 +168,7 @@ func (s *Handler) listAgentEnrollments(c *gin.Context) {
 func (s *Handler) revokeAgentEnrollment(c *gin.Context) {
 	if err := s.store.RevokeEnrollment(c.Request.Context(), c.Param("id")); err != nil {
 		s.logger.Error("revoke agent enrollment", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not revoke enrollment token"})
+		respond.Error(c, http.StatusInternalServerError, "could not revoke enrollment token")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "revoked"})
@@ -195,17 +196,17 @@ func (s *Handler) enrollAgent(c *gin.Context) {
 		Node  types.Node `json:"node"`
 	}
 	if c.ShouldBindJSON(&request) != nil || request.Token == "" || request.Node.Name == "" || request.Node.Hostname == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "token and valid node metadata are required"})
+		respond.Error(c, http.StatusBadRequest, "token and valid node metadata are required")
 		return
 	}
 	nodeID, credential, err := s.store.EnrollAgent(c.Request.Context(), request.Token, request.Node)
 	if err != nil {
 		if errors.Is(err, storage.ErrInvalidAgentToken) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired enrollment token"})
+			respond.Error(c, http.StatusUnauthorized, "invalid or expired enrollment token")
 			return
 		}
 		s.logger.Error("enroll agent", "error", err)
-		c.JSON(http.StatusConflict, gin.H{"error": "could not enroll node"})
+		respond.Error(c, http.StatusConflict, "could not enroll node")
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"node_id": nodeID, "credential": credential})
@@ -232,25 +233,25 @@ func (s *Handler) enrollAgent(c *gin.Context) {
 func (s *Handler) agentHeartbeat(c *gin.Context) {
 	nodeID, err := s.store.AgentNode(c.Request.Context(), httpguard.Bearer(c))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent credential"})
+		respond.Error(c, http.StatusUnauthorized, "invalid agent credential")
 		return
 	}
 	var node types.Node
 	if c.ShouldBindJSON(&node) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid node report"})
+		respond.Error(c, http.StatusBadRequest, "invalid node report")
 		return
 	}
 	if node.ID != nodeID {
-		c.JSON(http.StatusForbidden, gin.H{"error": "credential is not valid for this node"})
+		respond.Error(c, http.StatusForbidden, "credential is not valid for this node")
 		return
 	}
 	if err := s.store.SaveAgentNode(c.Request.Context(), node); err != nil {
 		if errors.Is(err, storage.ErrNodeInactive) || errors.Is(err, storage.ErrNodeNotFound) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "node is inactive"})
+			respond.Error(c, http.StatusUnauthorized, "node is inactive")
 			return
 		}
 		s.logger.Error("save agent report", "node_id", nodeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save node report"})
+		respond.Error(c, http.StatusInternalServerError, "could not save node report")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -271,7 +272,7 @@ func (s *Handler) agentHeartbeat(c *gin.Context) {
 func (s *Handler) revokeAgentCredential(c *gin.Context) {
 	if err := s.store.RevokeAgent(c.Request.Context(), c.Param("id")); err != nil {
 		s.logger.Error("revoke agent credential", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not revoke credential"})
+		respond.Error(c, http.StatusInternalServerError, "could not revoke credential")
 		return
 	}
 	s.closeNode(c.Param("id"), "credential_revoked")

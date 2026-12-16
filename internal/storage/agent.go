@@ -64,17 +64,17 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 	node.ID = "agent_" + nodeID
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var enrollment AgentEnrollment
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (mode = ? OR used_at IS NULL)", hashAgentToken(token), time.Now().UTC(), "batch").Take(&enrollment).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (mode = ? OR used_at IS NULL)", hashAgentToken(token), time.Now().UTC(), types.AgentEnrollmentModeBatch).Take(&enrollment).Error; err != nil {
 			return ErrInvalidAgentToken
 		}
-		node.ConnectionType = "agent"
+		node.ConnectionType = types.NodeConnectionAgent
 		if enrollment.RequireApproval {
-			node.Status = "pending"
+			node.Status = types.NodeStatusPending
 			if err := savePendingNodeTx(ctx, tx, node); err != nil {
 				return err
 			}
 		} else {
-			node.Status = "online"
+			node.Status = types.NodeStatusOnline
 			if err := saveNodeTx(ctx, tx, node); err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ func (s *Store) EnrollAgent(ctx context.Context, token string, node types.Node) 
 		if err := tx.Create(&AgentCredential{NodeID: node.ID, TokenHash: hashAgentToken(credential)}).Error; err != nil {
 			return err
 		}
-		if enrollment.Mode != "batch" {
+		if enrollment.Mode != types.AgentEnrollmentModeBatch {
 			now := time.Now().UTC()
 			if err := tx.Model(&enrollment).Update("used_at", now).Error; err != nil {
 				return err
@@ -130,7 +130,7 @@ func (s *Store) AgentNode(ctx context.Context, token string) (string, error) {
 		return "", ErrInvalidAgentToken
 	}
 	var node Node
-	if err := s.db.WithContext(ctx).Select("status").Where("id = ?", credential.NodeID).Take(&node).Error; err != nil || node.Status == "pending" || node.Status == "disabled" {
+	if err := s.db.WithContext(ctx).Select("status").Where("id = ?", credential.NodeID).Take(&node).Error; err != nil || node.Status == types.NodeStatusPending || node.Status == types.NodeStatusDisabled {
 		return "", ErrInvalidAgentToken
 	}
 	return credential.NodeID, nil
@@ -143,7 +143,7 @@ type PendingNodeInfo struct {
 
 func (s *Store) ListPendingNodes(ctx context.Context) ([]PendingNodeInfo, error) {
 	var rows []Node
-	if err := s.db.WithContext(ctx).Where("connection_type = ? AND status = ?", "agent", "pending").Order("created_at ASC").Find(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("connection_type = ? AND status = ?", types.NodeConnectionAgent, types.NodeStatusPending).Order("created_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]PendingNodeInfo, 0, len(rows))
@@ -156,7 +156,7 @@ func (s *Store) ListPendingNodes(ctx context.Context) ([]PendingNodeInfo, error)
 
 // ApprovePendingNode 把待审批节点置为 offline，等待下一次心跳再转为 online。
 func (s *Store) ApprovePendingNode(ctx context.Context, id string) error {
-	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status = ?", id, "agent", "pending").Update("status", "offline")
+	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status = ?", id, types.NodeConnectionAgent, types.NodeStatusPending).Update("status", types.NodeStatusOffline)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -168,7 +168,7 @@ func (s *Store) ApprovePendingNode(ctx context.Context, id string) error {
 
 func (s *Store) RejectPendingNode(ctx context.Context, id string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("id = ? AND connection_type = ? AND status = ?", id, "agent", "pending").Delete(&Node{})
+		result := tx.Where("id = ? AND connection_type = ? AND status = ?", id, types.NodeConnectionAgent, types.NodeStatusPending).Delete(&Node{})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -186,12 +186,12 @@ func (s *Store) RevokeAgent(ctx context.Context, nodeID string) error {
 
 // SaveAgentNode 保存心跳上报；已禁用的节点不能通过心跳自行恢复。
 func (s *Store) SaveAgentNode(ctx context.Context, node types.Node) error {
-	node.ConnectionType = "agent"
-	node.Status = "online"
+	node.ConnectionType = types.NodeConnectionAgent
+	node.Status = types.NodeStatusOnline
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing Node
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("status").Where("id = ?", node.ID).Take(&existing).Error
-		if err == nil && existing.Status == "disabled" {
+		if err == nil && existing.Status == types.NodeStatusDisabled {
 			return ErrNodeInactive
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -204,6 +204,6 @@ func (s *Store) SaveAgentNode(ctx context.Context, node types.Node) error {
 // savePendingNodeTx 只保存待审批节点的基本信息，审批通过后由心跳补齐指标。
 func savePendingNodeTx(ctx context.Context, tx *gorm.DB, node types.Node) error {
 	now := Timestamp{Time: time.Now().UTC()}
-	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: "agent", Status: "pending", OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}
+	record := Node{ID: node.ID, Name: node.Name, Hostname: node.Hostname, IP: node.IP, ConnectionType: types.NodeConnectionAgent, Status: types.NodeStatusPending, OS: node.OS, Arch: node.Arch, Capabilities: nonNilStrings(node.Capabilities), CreatedAt: now, UpdatedAt: now}
 	return tx.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"name", "hostname", "ip", "os", "arch", "capabilities", "updated_at"})}).Create(&record).Error
 }

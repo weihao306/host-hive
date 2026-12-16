@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"host-hive/internal/server/httpguard"
+	"host-hive/internal/server/respond"
 )
 
 const CookieName = "host_hive_session"
@@ -52,7 +53,7 @@ func (s *Handler) RequireDocs() gin.HandlerFunc {
 		case "/swagger", "/swagger/", "/swagger/index.html":
 			c.Redirect(http.StatusSeeOther, "/login")
 		default:
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+			respond.Error(c, http.StatusUnauthorized, "authentication required")
 		}
 		c.Abort()
 	}
@@ -88,8 +89,7 @@ func (s *Handler) ValidSession(c *gin.Context) bool {
 // @Failure 500 {object} apiError "无法创建会话"
 // @Router /api/auth/login [post]
 func (s *Handler) Login(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	var request struct {
@@ -97,22 +97,22 @@ func (s *Handler) Login(c *gin.Context) {
 		Password string `json:"password"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		respond.Error(c, http.StatusBadRequest, "invalid request")
 		return
 	}
 	if s.store.Authenticate(c.Request.Context(), request.Username, request.Password) != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid username or password"})
+		respond.Error(c, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create session"})
+		respond.Error(c, http.StatusInternalServerError, "could not create session")
 		return
 	}
 	id := hex.EncodeToString(raw)
 	expires := time.Now().Add(SessionLifetime)
 	if err := s.store.CreateSession(c.Request.Context(), id, expires); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create session"})
+		respond.Error(c, http.StatusInternalServerError, "could not create session")
 		return
 	}
 	http.SetCookie(c.Writer, &http.Cookie{Name: CookieName, Value: id, Path: "/", HttpOnly: true, Secure: requestIsHTTPS(c), SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(SessionLifetime.Seconds())})
@@ -149,8 +149,7 @@ func requestIsHTTPS(c *gin.Context) bool {
 // @Failure 403 {object} apiError "Origin 缺失或与 Host 不一致"
 // @Router /api/auth/logout [post]
 func (s *Handler) Logout(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	if cookie, err := c.Cookie(CookieName); err == nil {
@@ -179,8 +178,7 @@ func (s *Handler) Logout(c *gin.Context) {
 // @Router /api/auth/credentials [put]
 // @Router /api/auth/credentials [post]
 func (s *Handler) ChangeCredentials(c *gin.Context) {
-	if !httpguard.SameOrigin(c) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "request origin rejected"})
+	if !httpguard.RequireSameOrigin(c) {
 		return
 	}
 	var request struct {
@@ -190,27 +188,27 @@ func (s *Handler) ChangeCredentials(c *gin.Context) {
 		NewPassword     string `json:"new_password"`
 	}
 	if c.ShouldBindJSON(&request) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		respond.Error(c, http.StatusBadRequest, "invalid request")
 		return
 	}
 	if request.Username != c.GetString("username") {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "current username is incorrect"})
+		respond.Error(c, http.StatusUnauthorized, "current username is incorrect")
 		return
 	}
 	if err := s.store.Authenticate(c.Request.Context(), request.Username, request.CurrentPassword); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "current password is incorrect"})
+		respond.Error(c, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
 	if err := validateCredentials(request.NewUsername, request.NewPassword); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respond.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.store.ChangeAuth(context.Background(), request.NewUsername, request.NewPassword); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			c.JSON(http.StatusConflict, gin.H{"error": "username already exists"})
+			respond.Error(c, http.StatusConflict, "username already exists")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not update credentials"})
+		respond.Error(c, http.StatusInternalServerError, "could not update credentials")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})

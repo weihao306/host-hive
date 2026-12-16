@@ -38,7 +38,7 @@ func (s *Store) createNginxTask(ctx context.Context, nodeID, taskType, method st
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var node Node
-		if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, "agent", []string{"pending", "disabled"}).Take(&node).Error; err != nil {
+		if err := tx.Where("id = ? AND connection_type = ? AND status NOT IN ?", nodeID, types.NodeConnectionAgent, []string{types.NodeStatusPending, types.NodeStatusDisabled}).Take(&node).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNodeNotFound
 			}

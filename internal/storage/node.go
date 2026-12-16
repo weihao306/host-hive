@@ -159,7 +159,7 @@ func (s *Store) ListNodes(ctx context.Context) ([]types.Node, error) {
 	}
 	var records []Node
 	if err := s.db.WithContext(ctx).
-		Where("status <> ?", "pending").
+		Where("status <> ?", types.NodeStatusPending).
 		Preload("Metric").
 		Order("updated_at DESC").
 		Order("id ASC").
@@ -182,7 +182,7 @@ func (s *Store) GetNode(ctx context.Context, id string) (types.Node, error) {
 	var record Node
 	err := s.db.WithContext(ctx).
 		Preload("Metric").
-		Where("id = ? AND status <> ?", id, "pending").
+		Where("id = ? AND status <> ?", id, types.NodeStatusPending).
 		Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return types.Node{}, ErrNodeNotFound
@@ -198,14 +198,14 @@ func (s *Store) updateAgentStatuses(ctx context.Context) error {
 	now := time.Now().UTC()
 	failedBefore := Timestamp{Time: now.Add(-agentFailedAfter)}
 	warnBefore := Timestamp{Time: now.Add(-agentWarningAfter)}
-	db := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at IS NOT NULL", "agent", "disabled")
-	if err := db.Where("last_seen_at < ?", failedBefore).Update("status", "failed").Error; err != nil {
+	db := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at IS NOT NULL", types.NodeConnectionAgent, types.NodeStatusDisabled)
+	if err := db.Where("last_seen_at < ?", failedBefore).Update("status", types.NodeStatusFailed).Error; err != nil {
 		return fmt.Errorf("mark stale agents failed: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ? AND last_seen_at < ?", "agent", "disabled", failedBefore, warnBefore).Update("status", "warning").Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ? AND last_seen_at < ?", types.NodeConnectionAgent, types.NodeStatusDisabled, failedBefore, warnBefore).Update("status", types.NodeStatusWarning).Error; err != nil {
 		return fmt.Errorf("mark delayed agents warning: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ?", "agent", "disabled", warnBefore).Update("status", "online").Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&Node{}).Where("connection_type = ? AND status <> ? AND last_seen_at >= ?", types.NodeConnectionAgent, types.NodeStatusDisabled, warnBefore).Update("status", types.NodeStatusOnline).Error; err != nil {
 		return fmt.Errorf("mark recent agents online: %w", err)
 	}
 	return nil
@@ -219,7 +219,7 @@ func (n Node) toTypes() types.Node {
 		IP:             n.IP,
 		ConnectionType: n.ConnectionType,
 		Status:         n.Status,
-		Disabled:       n.Status == "disabled",
+		Disabled:       n.Status == types.NodeStatusDisabled,
 		OS:             n.OS,
 		Arch:           n.Arch,
 		Capabilities:   nonNilStrings(n.Capabilities),
@@ -263,14 +263,14 @@ func (n Node) toTypes() types.Node {
 }
 
 func (s *Store) SetNodeDisabled(ctx context.Context, id string, disabled bool) error {
-	if id == "local" {
+	if id == types.LocalNodeID {
 		return errors.New("local node cannot be disabled")
 	}
-	status := "offline"
+	status := types.NodeStatusOffline
 	if disabled {
-		status = "disabled"
+		status = types.NodeStatusDisabled
 	}
-	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status <> ?", id, "agent", "pending").Update("status", status)
+	result := s.db.WithContext(ctx).Model(&Node{}).Where("id = ? AND connection_type = ? AND status <> ?", id, types.NodeConnectionAgent, types.NodeStatusPending).Update("status", status)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -281,7 +281,7 @@ func (s *Store) SetNodeDisabled(ctx context.Context, id string, disabled bool) e
 }
 
 func (s *Store) DeleteNode(ctx context.Context, id string) error {
-	if id == "local" {
+	if id == types.LocalNodeID {
 		return errors.New("local node cannot be deleted")
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
