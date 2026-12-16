@@ -137,7 +137,7 @@ func (m AcmeManager) RevokeCertificate(ctx context.Context, payload types.SSLAct
 	if err != nil {
 		return err
 	}
-	args := []string{"--home", home, "--revoke-cert", "-d", payload.Domain}
+	args := []string{"--home", home, "--revoke", "-d", payload.Domain}
 	if payload.ECC {
 		args = append(args, "--ecc")
 	}

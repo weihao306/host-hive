@@ -383,8 +383,8 @@ func TestRenewRevokeRemoveCommands(t *testing.T) {
 	if err := m.RevokeCertificate(ctx, types.SSLActionPayload{Domain: "example.test", ECC: true}, nil); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	call = findCall(*calls, "--revoke-cert")
-	if !hasSubsequence(call.args, "--revoke-cert", "-d", "example.test", "--ecc") {
+	call = findCall(*calls, "--revoke")
+	if !hasSubsequence(call.args, "--revoke", "-d", "example.test", "--ecc") {
 		t.Errorf("revoke args = %v", call.args)
 	}
 
