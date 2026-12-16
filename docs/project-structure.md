@@ -12,6 +12,9 @@ internal/
     agents/           Agent 注册审批、心跳、任务领取/回报与长轮询唤醒
     auth/             管理员认证、会话与中间件
     files/            文件 HTTP API、上传状态与 Agent 文件通道
+      file_upload_types.go  上传会话状态、生命周期清理和上传请求/响应结构
+      file_upload_create.go 上传会话创建与可写目录校验
+      file_id.go            文件操作随机标识生成
     nginx/            Nginx 安装与服务操作
     nodes/            节点查询、状态管理与本机快照刷新
     ssl/              SSL/ACME HTTP API、本机任务执行与证书文件请求
@@ -19,6 +22,8 @@ internal/
     terminal/         本机 PTY、Agent 终端转发与会话元数据
     websites/         网站 HTTP API、配置与连通性上报
     httpguard/        请求来源、TLS 与 Bearer 凭据解析
+    pending/          功能共用的 Agent 挂起请求登记表（唤醒、投递、超时、关闭）
+    respond/          统一 API 错误响应与 JSON 请求体解析
     schema/           HTTP 文档与响应模型，保持既有 Swagger definition 名称
     internal/testkit/  功能集成测试共享的数据库、HTTP 请求和处理器组装夹具
     web/              Svelte 构建产物（index.html + assets/），由 embed.FS 嵌入
@@ -32,6 +37,13 @@ internal/
   platform/           小型公共基础能力（osrelease、commandutil）
 pkg/types/            控制中心与 Agent 共享的 API 数据结构（纯类型，无逻辑）
 frontend/             Svelte 5 + Vite + TypeScript 前端源码
+  src/lib/components/websites/ 网站编辑区、列表行与创建弹窗组件
+  src/lib/components/files/    文件操作、编辑、下载、属性、传输弹窗、服务状态与工具栏组件
+  src/lib/components/ssl/      SSL 证书列表筛选、行展示与 ACME 状态组件
+  src/lib/components/security/ 告警邮件配置展示组件
+  src/lib/components/tasks/    任务日志详情展示组件
+  src/lib/components/nodes/    节点审批展示组件
+  src/lib/components/ui/       共享分页、错误提示与短语确认输入组件
 docs/                 swag 生成的 API 规范、SVG 设计稿、测试与结构文档
 deploy/               RPM 打包与 systemd 部署文件
 data/                 默认 SQLite 数据库（运行时生成，含 .secret 密钥文件）
@@ -64,7 +76,8 @@ cmd/command/
 ## internal/agent/ — Agent 运行时
 
 ```text
-runtime.go                Agent 运行循环、配置、启动时打开或创建节点本地 SQLite 库、HTTP/WSS 传输与固定任务执行
+runtime.go                Agent 运行循环、配置、启动时打开或创建节点本地 SQLite 库、HTTP/WSS 传输与固定任务执行、
+                          pull channel 共用的唤醒/排空循环（newAgentWake/runAgentPullLoop）
 config.go                 Server URL 校验和 credential file read/write
 transport.go              认证 HTTP 请求、任务状态与日志上报
 tasks.go                  固定任务 executor registry, Nginx and website task execution
@@ -103,9 +116,23 @@ files/
   settings.go             文件设置读取、归一化与保存
   content.go              本机文本读取、编辑与另存为
   file_mutations.go       文件夹/文件/软链接创建与同父目录重命名，
-                          白名单复核及旧路径引用报告
+                          参数解析与白名单复核
+  file_mutation_create.go 创建文件和目录、符号链接目标校验
+  file_mutation_references.go 重命名后检查网站和证书对旧路径的引用
   file_delete.go          删除预检、敏感确认、递归永久删除及部分失败结果
-  file_upload.go          本机与 Agent 分块上传会话和原子发布
+  file_upload.go          本机与 Agent 分块续传、完成、取消和原子发布
+  file_upload_create.go   上传会话创建与可写目录校验
+  file_download.go        普通文件检查与下载、Agent 分块流式读取
+  file_permissions.go     权限与属主修改、目录递归应用与预检
+  jobstore.go             内存后台作业登记表：ID 索引、周期清理、关闭与等待
+  archive_jobs.go         打包作业内存登记表、临时根目录与过期清理
+  archive_create.go       创建打包作业、包名与顶层目录、后台打包与策略解析
+  archive_download.go     打包状态、下载与取消接口、策略复核
+  archive_agent.go        打包请求转发到 Agent 文件通道与分块回传
+  transfer_jobs.go        复制与移动作业登记表、快照与过期清理
+  transfer_prepare.go     来源条目扫描、挂载点与目标冲突预检
+  transfer_http.go        复制与移动的接口入口和作业状态读取
+  transfer_copy.go        逐项执行复制与移动、命名策略与跨挂载点处理
   file_channel.go         Agent WSS 文件通道及同步请求转发
   file_agent_handler.go   Agent 目标端复用本机文件处理器
 ssl/
@@ -116,17 +143,27 @@ ssl/
   credentials.go          DNS 提供商与凭据管理
   agent.go                Agent 证书状态读取与上报
   ssl_local.go            本机 SSL 任务执行、取消注册表与秘密注入
-  ssl_file.go             证书文件查看/下载与 Agent 内存读取请求
+  ssl_file.go             证书文件查看/下载与 Agent 读取请求
+  pending_store.go        证书文件请求登记簿接线（批量上限、惰性创建、关闭）
     monitoring/
   handler.go              Monitoring routes Handler, sample-interval constant and required Store interface
   status.go               节点监控状态（采集开关、sample interval、data coverage、retention、storage_bytes）
   trends.go               Historical trend query (range/interval) and CSV export
   cleanup.go              Manual fold/drop run（「立即清理」）
-  agent_channel.go        Agent-side pending-request registry (≤5 per fetch, wait → 504)
+  agent_channel.go        Agent 请求读取与批量限制（每次领取 ≤5，等待超时 504），登记表在 pending_store.go
+  pending_store.go        控制中心侧挂起请求登记表：唤醒、投递、超时与关闭
       routes.go / apidoc.go   Route registration and swag response types
     alertemail/              Node SMTP alert-email settings, test sends and Agent pull channel
-terminal/                 终端连接注册表、本机 PTY、转发与会话元数据
+terminal/
+  terminal.go             连接与会话模型、节点注册表、限额常量、节点守卫与会话清理
+  terminal_agent.go       Agent 终端 WebSocket：握手与旧连接替换、心跳凭据复核、输出回传
+  terminal_browser.go     浏览器终端 WebSocket：认证与配额校验、输入/resize 转发、关闭
+  terminal_local.go       本机 PTY 启动与读写
 httpguard/                可信代理 TLS 判断、Origin 检查与 Bearer 解析
+pending/                  功能共用的 Agent 挂起请求登记表（唤醒、投递、超时、关闭），统一 req_ ID、
+                          默认等待上限与「节点未响应/请求已取消/服务已退出」错误；功能包只提供各自的
+                          请求与结果类型、批量上限与 claimed 语义
+respond/                  统一 API 错误响应与 JSON 请求体解析
 schema/                   HTTP 文档与响应模型（不包含业务行为）
 web/                      前端构建产物（embed.FS），不要手工编辑
 internal/testkit/         功能集成测试的临时数据库、会话、HTTP 请求与模块组装
@@ -137,7 +174,7 @@ internal/testkit/         功能集成测试的临时数据库、会话、HTTP �
 
 功能内 HTTP 测试与实现放在同一子包，仅组装所需路由和临时数据库。节点查询测试在 `nodes`，Nginx 安装与服务测试在 `nginx`，分页和失联任务恢复测试在 `tasks`，登录及会话 Cookie 测试在 `auth`。网站 CRUD、配置和连通性测试位于 `websites`，证书管理、部署和文件请求测试位于 `ssl`，注册审批和任务长轮询测试位于 `agents`；这些跨模块测试使用外部测试包和 `internal/testkit`，保留真实任务回报、秘密注入及唤醒回调的覆盖，同时避免功能包循环导入。根包验证生产路由与 Swagger 覆盖、页面认证和嵌入资源。
 
-连接注册表、上传会话、证书文件请求和任务取消句柄均由各功能模块持有。跨模块操作通过组装层注入回调：节点停用/删除或凭据撤销会关闭终端和文件连接，网站/Nginx/SSL 入队后通知 Agent 长轮询，SSL 领取任务时注入秘密。功能包不导入根 `server` 包；终端复用 `auth.Handler` 的会话校验，其余跨功能连接通过回调完成。
+连接注册表、上传会话和任务取消句柄由各功能模块持有；Agent 挂起请求登记表的通用行为（唤醒、投递、超时、关闭）集中在 `internal/server/pending`，内存后台作业登记表的通用行为集中在 `internal/server/files/jobstore.go`，功能模块只提供各自的请求与作业类型、过期判断和清理动作。跨模块操作通过组装层注入回调：节点停用/删除或凭据撤销会关闭终端和文件连接，网站/Nginx/SSL 入队后通知 Agent 长轮询，SSL 领取任务时注入秘密。功能包不导入根 `server` 包；终端复用 `auth.Handler` 的会话校验，其余跨功能连接通过回调完成。
 
 ## internal/storage/ — 持久化
 
@@ -160,6 +197,14 @@ ssl_settings.go           节点 ACME 设置
 ssl_tasks.go              本机任务状态与 SSL 任务完成后的回写
 ssl_deployments.go        证书部署与网站 SSL 状态
 terminal.go               终端会话元数据（不存输入输出）
+alert_email.go            告警邮件配置与节点开关（alert_email、alert_email_settings）
+alert_notification.go     告警通知日志与 30 天保留窗口
+monitoring_models.go      监控表模型与固定保留策略（MetricHistory、MetricAggregate、MonitorSetting、MetricRetention）
+monitoring_settings.go    按节点采集开关，以及历史行所依赖的节点记录
+monitoring_append.go      追加一次采样：最新快照、历史明细行、CPU 差值与计数
+monitoring_fold.go        过期明细行折叠为小时聚合桶并删除超出保留窗口的数据
+monitoring_query.go       读取窗口内的明细与小时聚合，以及覆盖范围
+monitoring_convert.go     监控参数解析与把存储行转换为 API 载荷
 time.go                   时间字段的统一处理
 *_test.go                 存储测试（task_page_test、agent_task_dispatch_test 等）
 ```
@@ -178,12 +223,13 @@ nginx/                    detect.go 安装/版本/服务状态检测；build.go 
                           nginx.go dnf/yum 安装与服务操作
 website/
   website.go              WebsiteManager.Apply：配置应用、nginx -t 与 reload
-  validate.go             域名、代理/重定向规则与目标校验
-  render.go               Nginx 模板、server 块渲染与预览
+  validate.go             域名、代理/重定向规则与目标、以及「代理配置」能力（缓存、压缩、访问控制、认证、WebSocket）校验
+  render.go               Nginx 模板、server 块渲染与预览、「代理配置」能力渲染
   config.go               配置文件读写辅助、错误行与实际 proxy_pass 解析
   discovery.go            Nginx 配置/日志目录与 include 发现
   managed.go              托管配置快照、原子写入与回滚
-  website_settings.go     访问日志、别名等设置校验与渲染
+  website_names.go        由域名派生的名字与路径（配置与认证文件名、缓存区与 map 变量名、缓存目录）
+  website_cache.go        Nginx prefix 读取、缓存父目录确保与站点缓存目录清空
   website_probe.go        代理目标传输层连通性探测（TCP / UNIX Socket）
   apr1.go                 apr1 MD5 密码散列
 acme/                     acme.go 管理器与常量；detect.go 环境检测；
@@ -239,12 +285,18 @@ src/lib/api/              按域划分的 fetch 封装：client（基础与错�
 src/lib/types/            与 pkg/types 对应的 TypeScript 类型
 src/lib/components/
   layout/                 AppShell、Sidebar、Topbar、Breadcrumb、NodeShell、
-                          AccountMenu、ThemeControl、PageHeading
+                           AccountMenu、ThemeControl、PageHeading
+  ui/                     ErrorBanner 通用页面错误横幅
   dashboard/              HostCard、MetricCard、NodeInfoPanel、ServiceStatusPanel
   files/                  FileCreateModal、FileDeleteModal、FileEditorModal、
                           FileUploadModal
+  websites/               ProxyRules、RedirectRules、ConfigEditor、WebsiteSettings、WebsiteFilters
+                          （WebsiteEdit 的 URL 代理、重定向、配置文件与代理配置分区）；
+                          settingsDraft.ts 提供代理配置分区共享草稿与校验
 src/lib/stores/theme.ts   主题状态
-src/lib/utils/format.ts   字节、时长等格式化
+src/lib/utils/format.ts   字节、时长与日期时间格式化
+src/lib/utils/refresh.ts  startAutoRefresh 页面自动刷新周期管理
+src/lib/utils/fileEditor.ts 文件编辑器辅助函数
 vite.config.ts            构建配置（含开发代理）
 ```
 
