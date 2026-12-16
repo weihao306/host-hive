@@ -4,6 +4,9 @@ import type {
   WebsiteCachePurgeResult,
   WebsiteConfig,
   WebsiteInput,
+  WebsiteProxy,
+  WebsiteRedirect,
+  WebsiteSettings,
 } from "../types/website";
 
 function base(nodeId: string): string {
@@ -43,6 +46,35 @@ export async function updateWebsite(
     method: "PUT",
     body: input,
   });
+}
+
+// 按已保存的网站记录拼装更新载荷：只替换显式传入的规则或设置，
+// 其余字段沿用记录值；传 undefined 表示保留该字段的现有内容，
+// 避免把其他分区未保存的编辑一起提交。
+export function websiteInputFrom(
+  site: Website,
+  proxies?: WebsiteProxy[],
+  redirects?: WebsiteRedirect[],
+  settings?: WebsiteSettings,
+): WebsiteInput {
+  return {
+    domain: site.domain,
+    aliases: [...(site.aliases ?? [])],
+    target_type: site.target_type,
+    target: site.target,
+    proxy_host: site.proxy_host,
+    rewrites: (site.rewrites ?? []).map((item) => ({
+      from: item.from,
+      to: item.to,
+    })),
+    proxies,
+    redirects,
+    settings,
+    note: site.note,
+    log_enabled: site.log_enabled,
+    log_path: site.log_path ?? "",
+    enabled: site.enabled,
+  };
 }
 
 export async function deleteWebsite(

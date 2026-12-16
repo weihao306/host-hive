@@ -40,6 +40,17 @@ export function formatTime(date: Date): string {
   }).format(date);
 }
 
+// 日期时间的统一展示格式：接受 ISO 字符串、毫秒时间戳或 Date；
+// 对缺失、非法与不可解析的值返回占位符。需要只取日期时可 .slice(0, 10)。
+export function formatDateTime(
+  value: string | number | Date | undefined | null,
+): string {
+  if (value === undefined || value === null || value === "") return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
 // 计数展示：0、缺失或非法值返回占位符 “—”，其余按原值显示（不补零）。
 export function formatCount(value: number | undefined | null): string {
   if (
