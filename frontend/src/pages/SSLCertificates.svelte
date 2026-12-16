@@ -193,7 +193,10 @@
 
   onMount(() => {
     void load();
-    return startAutoRefresh({ interval: OVERVIEW_INTERVAL, tick: refreshOverview });
+    return startAutoRefresh({
+      interval: OVERVIEW_INTERVAL,
+      tick: refreshOverview,
+    });
   });
 
   function gotoDetail(cert: SSLCertificate) {
@@ -862,7 +865,8 @@
                   {state}
                   stateLabel={stateLabels[state] || cert.status}
                   keyTypeLabel={keyTypeLabels[cert.key_type] || cert.key_type}
-                  validationLabel={validationLabels[cert.validation_mode] || cert.validation_mode}
+                  validationLabel={validationLabels[cert.validation_mode] ||
+                    cert.validation_mode}
                   busy={busyCertId === cert.id}
                   {formatDateShort}
                   {formatDateTime}

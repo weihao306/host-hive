@@ -68,7 +68,10 @@
   onMount(() => {
     void loadDashboard();
     // 组件销毁时停止自动刷新，避免页面切换后继续请求。
-    return startAutoRefresh({ interval: REFRESH_INTERVAL, tick: loadDashboard });
+    return startAutoRefresh({
+      interval: REFRESH_INTERVAL,
+      tick: loadDashboard,
+    });
   });
 
   const metrics = $derived(node?.metrics);

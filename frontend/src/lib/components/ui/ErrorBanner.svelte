@@ -6,7 +6,15 @@
   }: { message: string; compact?: boolean; nodeList?: boolean } = $props();
 </script>
 
-<div class="error" class:compact class:node-list={nodeList} role="alert" hidden={message === ""}>{message}</div>
+<div
+  class="error"
+  class:compact
+  class:node-list={nodeList}
+  role="alert"
+  hidden={message === ""}
+>
+  {message}
+</div>
 
 <style>
   .error {

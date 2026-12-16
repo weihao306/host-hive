@@ -39,7 +39,8 @@
       class="ghost"
       type="button"
       disabled={busy !== ""}
-      onclick={onRenewCheck}>{busy === "renew-check" ? "检查中…" : "续期检查"}</button
+      onclick={onRenewCheck}
+      >{busy === "renew-check" ? "检查中…" : "续期检查"}</button
     >
     <button class="ghost" type="button" onclick={onSettings}>ACME 设置</button>
   </div>

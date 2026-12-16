@@ -328,7 +328,12 @@
     </article>
   </section>
 
-  <PendingNodes nodes={pending} loading={pendingState === "loading"} busyId={pendingBusyId} onUpdate={(id, action) => void updatePending(id, action)} />
+  <PendingNodes
+    nodes={pending}
+    loading={pendingState === "loading"}
+    busyId={pendingBusyId}
+    onUpdate={(id, action) => void updatePending(id, action)}
+  />
 
   <section class="toolbar card">
     <input
@@ -1215,7 +1220,6 @@
     .toolbar input {
       width: 240px;
     }
-
   }
 
   @media (max-width: 560px) {
