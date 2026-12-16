@@ -226,7 +226,8 @@ func acmeKeyLength(keyType string) string {
 	if keyType == types.SSLKeyTypeRSA {
 		return "2048"
 	}
-	return "ec-256"
+	// acme.sh 3.1.x 起不再推荐 ec-256，默认使用 ec-384。
+	return "ec-384"
 }
 
 func acmeECC(keyType string) bool { return keyType != types.SSLKeyTypeRSA }

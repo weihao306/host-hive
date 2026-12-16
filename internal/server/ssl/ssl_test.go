@@ -1466,7 +1466,7 @@ func TestLocalSSLIssueExecutorEndToEnd(t *testing.T) {
 		if slices.Contains(args, "--issue") {
 			issueArgs = slices.Clone(args)
 			domain := sslArgValue(args, "-d")
-			ecc := sslArgValue(args, "--keylength") == "ec-256"
+			ecc := sslArgValue(args, "--keylength") == "ec-384"
 			writeSSLCertFiles(t, filepath.Join(home, types.AcmeCertDirName(domain, ecc)), domain, 90)
 		}
 		return []byte("ok"), nil
@@ -1549,7 +1549,7 @@ func TestLocalSSLIssueExecutorEndToEnd(t *testing.T) {
 	args := issueArgs
 	acmeMu.Unlock()
 	if sslArgValue(args, "-d") != "e2e.test" || sslArgValue(args, "--webroot") != webroot ||
-		sslArgValue(args, "--keylength") != "ec-256" || !slices.Contains(args, "--issue") {
+		sslArgValue(args, "--keylength") != "ec-384" || !slices.Contains(args, "--issue") {
 		t.Fatalf("acme issue args = %v", args)
 	}
 

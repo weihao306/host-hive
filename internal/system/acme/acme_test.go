@@ -132,7 +132,7 @@ func TestIssueCertificateHTTPAutoCommand(t *testing.T) {
 		{"-m", "admin@example.test"},
 		{"-d", "example.test"},
 		{"-d", "www.example.test"},
-		{"--keylength", "ec-256"},
+		{"--keylength", "ec-384"},
 		{"--webroot", webroot},
 	} {
 		if !hasSubsequence(issue.args, want...) {

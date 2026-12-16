@@ -121,7 +121,7 @@ const (
 	SSLDNSModeManual = "manual"
 )
 
-// 密钥类型。ecc 对应 acme.sh --keylength ec-256（ECDSA P-256），rsa 对应 2048。
+// 密钥类型。ecc 对应 acme.sh --keylength ec-384（ECDSA P-384），rsa 对应 2048。
 const (
 	SSLKeyTypeECC = "ecc"
 	SSLKeyTypeRSA = "rsa"
