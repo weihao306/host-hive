@@ -4,7 +4,9 @@
   import { getNode, getNginxInstall, installNginx } from "../lib/api/nodes";
   import type { Node } from "../lib/types/node";
   import { cpuModelCaption, formatBytes, formatTime } from "../lib/utils/format";
+  import { startAutoRefresh } from "../lib/utils/refresh";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -343,12 +345,10 @@
 
   onMount(() => {
     void loadNode();
-    const timer = setInterval(() => {
-      void loadNode();
-    }, REFRESH_INTERVAL);
     // 组件销毁时停止自动刷新和安装轮询，避免页面切换后继续请求。
+    const stopRefresh = startAutoRefresh({ interval: REFRESH_INTERVAL, tick: loadNode });
     return () => {
-      clearInterval(timer);
+      stopRefresh();
       clearInstallTimer();
     };
   });
@@ -384,9 +384,7 @@
     <a class="primary" href={websitesURL}>＋ 管理网站</a>
   </div>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   <section class="node-summary card">
     <div class="summary-identity">
@@ -701,16 +699,6 @@
 
   .primary:hover {
     background: #1d4d44;
-  }
-
-  .error {
-    margin: 0 0 18px;
-    padding: 11px 14px;
-    border: 1px solid #f0d2cc;
-    border-radius: 8px;
-    background: #fff1ef;
-    color: #a54c3c;
-    font-size: 11px;
   }
 
   .node-summary {
@@ -1247,12 +1235,6 @@
   :global(html[data-theme="dark"]) .metric-value small,
   :global(html[data-theme="dark"]) .summary-uptime b small {
     color: #9aaba5;
-  }
-
-  :global(html[data-theme="dark"]) .error {
-    border-color: #633b33;
-    background: #382522;
-    color: #f0aaa0;
   }
 
   @media (max-width: 1180px) {

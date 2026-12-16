@@ -4,6 +4,7 @@
   import { ApiError } from "../../api/client";
   import type { FileList, FileTransfer, FileTransferAction, FileTransferConflict, FileTransferInput, FileTransferPreview } from "../../types/files";
   import { formatBytes } from "../../utils/format";
+  import PhraseConfirmation from "../ui/PhraseConfirmation.svelte";
 
   let { nodeId, paths, action, initialDestination = "/", onclose, onchanged }: {
     nodeId: string; paths: string[]; action: FileTransferAction; initialDestination?: string; onclose: () => void; onchanged: (job?: FileTransfer) => void;
@@ -130,7 +131,7 @@
             {/each}
           {/if}
           {#if preview.cross_mount}<label class="warning"><input type="checkbox" bind:checked={crossMountConfirmed} />跨挂载点将复制后删除来源</label>{/if}
-          {#if preview.requires_confirmation}<label class="warning">敏感路径确认（输入 {action === "copy" ? "COPY" : "MOVE"}）<input bind:value={confirmation} /></label>{/if}
+          {#if preview.requires_confirmation}<div class="phrase-confirmation warning"><PhraseConfirmation id="transfer-confirmation" phrase={action === "copy" ? "COPY" : "MOVE"} bind:value={confirmation} label={`敏感路径确认（输入 ${action === "copy" ? "COPY" : "MOVE"}）`} inputClass="transfer-confirmation-input" /></div>{/if}
         </div>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -147,5 +148,5 @@
 </div>
 
 <style>
-  .backdrop{position:fixed;inset:0;z-index:1000;background:#101a18aa;display:grid;place-items:center;padding:20px}.modal{width:min(720px,100%);max-height:90vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#1c302e);border:1px solid var(--border,#dce5e1);border-radius:10px;padding:22px;box-shadow:0 18px 55px #0003}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid var(--border,#dce5e1);padding-bottom:14px;margin-bottom:18px}h2{font-size:20px;margin:0}header p{margin:5px 0 0;color:#667872;font-size:13px;overflow-wrap:anywhere}button{cursor:pointer;border:1px solid #cbd7d2;border-radius:7px;background:white;padding:8px 12px;color:inherit}button:disabled{opacity:.5;cursor:not-allowed}label{display:grid;gap:7px;margin:12px 0;font-size:14px}input:not([type=radio]):not([type=checkbox]){width:100%;box-sizing:border-box;border:1px solid #cbd7d2;border-radius:6px;padding:9px;background:var(--surface,#fff);color:inherit}fieldset{border:1px solid #dce5e1;border-radius:7px;margin:16px 0;padding:8px 12px}fieldset label,.warning input{display:inline-flex;align-items:center;margin:7px 14px 7px 0}.preview,.progress{background:#f4f8f6;border:1px solid #dce5e1;border-radius:7px;padding:12px;margin:14px 0;max-height:250px;overflow:auto}.preview p,.progress p{overflow-wrap:anywhere;font-size:13px;margin:7px 0}.warning{color:#885413}.error{color:#a12b27}footer{justify-content:flex-end;margin-top:18px}.primary{background:#173e37;color:white;border-color:#173e37}.secondary{background:white}
+  .backdrop{position:fixed;inset:0;z-index:1000;background:#101a18aa;display:grid;place-items:center;padding:20px}.modal{width:min(720px,100%);max-height:90vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#1c302e);border:1px solid var(--border,#dce5e1);border-radius:10px;padding:22px;box-shadow:0 18px 55px #0003}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid var(--border,#dce5e1);padding-bottom:14px;margin-bottom:18px}h2{font-size:20px;margin:0}header p{margin:5px 0 0;color:#667872;font-size:13px;overflow-wrap:anywhere}button{cursor:pointer;border:1px solid #cbd7d2;border-radius:7px;background:white;padding:8px 12px;color:inherit}button:disabled{opacity:.5;cursor:not-allowed}label{display:grid;gap:7px;margin:12px 0;font-size:14px}input:not([type=radio]):not([type=checkbox]){width:100%;box-sizing:border-box;border:1px solid #cbd7d2;border-radius:6px;padding:9px;background:var(--surface,#fff);color:inherit}fieldset{border:1px solid #dce5e1;border-radius:7px;margin:16px 0;padding:8px 12px}fieldset label,.warning input{display:inline-flex;align-items:center;margin:7px 14px 7px 0}.preview,.progress{background:#f4f8f6;border:1px solid #dce5e1;border-radius:7px;padding:12px;margin:14px 0;max-height:250px;overflow:auto}.preview p,.progress p{overflow-wrap:anywhere;font-size:13px;margin:7px 0}.warning{color:#885413}.phrase-confirmation :global(label){display:grid;gap:7px;margin:12px 0;font-size:14px;color:#885413}.phrase-confirmation :global(.transfer-confirmation-input){display:inline-flex;width:100%;align-items:center;margin:7px 14px 7px 0;color:inherit}.error{color:#a12b27}footer{justify-content:flex-end;margin-top:18px}.primary{background:#173e37;color:white;border-color:#173e37}.secondary{background:white}
 </style>

@@ -20,8 +20,10 @@
   import type { Node } from "../lib/types/node";
   import type { Task } from "../lib/types/task";
   import type { Website } from "../lib/types/website";
-  import { formatBytes } from "../lib/utils/format";
+  import { formatBytes, formatDateTime } from "../lib/utils/format";
+  import { startAutoRefresh } from "../lib/utils/refresh";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
 
   let { nodeId, certId }: { nodeId: string; certId: string } = $props();
 
@@ -76,13 +78,6 @@
     return "ECDSA P-256";
   }
 
-  function formatDate(value: string | undefined): string {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return date.toLocaleString("zh-CN", { hour12: false });
-  }
-
   const taskStatusLabels: Record<string, string> = {
     queued: "排队中",
     running: "执行中",
@@ -101,8 +96,6 @@
   let tasks = $state<Task[]>([]);
   let errorMessage = $state("");
   let busy = $state("");
-  let refreshTimer: ReturnType<typeof setInterval> | null = null;
-
   const nodeName = $derived(node ? node.name || "未命名节点" : "正在读取节点…");
   const nodeStatusLabel = $derived(
     node ? (node.status === "online" ? "在线" : "连接异常") : "连接中",
@@ -185,13 +178,8 @@
 
   onMount(() => {
     void load();
-    refreshTimer = setInterval(() => {
-      // 签发中的证书轮询刷新；其余状态按采样周期低频同步。
-      if (cert === null || cert.status === "issuing") void refreshCert();
-    }, REFRESH_INTERVAL);
-    return () => {
-      if (refreshTimer !== null) clearInterval(refreshTimer);
-    };
+    // 签发中的证书轮询刷新；其余状态按采样周期低频同步。
+    return startAutoRefresh({ interval: REFRESH_INTERVAL, tick: refreshCert, shouldRun: () => cert === null || cert.status === "issuing" });
   });
 
   /* ---------------- 证书操作 ---------------- */
@@ -445,7 +433,7 @@
       <h1>{cert?.domain || "证书详情"}</h1>
       <p class="subtitle">
         SSL 证书 · {node?.name || "…"}
-        {#if cert?.issued_at}· {formatDate(cert.issued_at).slice(0, 10)} 签发{/if}
+        {#if cert?.issued_at}· {formatDateTime(cert.issued_at).slice(0, 10)} 签发{/if}
       </p>
     </div>
     <div class="heading-actions">
@@ -467,9 +455,7 @@
     </div>
   </div>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   {#if cert}
     {#if manualPending}
@@ -546,7 +532,7 @@
             : `${Math.max(cert.expires_in_days, 0)} 天后到期`}</b
         >
         <small>
-          {formatDate(cert.not_after)}
+          {formatDateTime(cert.not_after)}
           {#if cert.auto_renew && cert.status === "active"}· 计划自动续期{/if}
         </small>
       </article>
@@ -592,12 +578,12 @@
         </div>
         <div>
           <dt>生效时间</dt>
-          <dd>{formatDate(cert.not_before)}</dd>
+          <dd>{formatDateTime(cert.not_before)}</dd>
         </div>
         <div>
           <dt>到期时间</dt>
           <dd>
-            {formatDate(cert.not_after)}
+            {formatDateTime(cert.not_after)}
             {#if cert.status === "active"}· 剩余 {cert.expires_in_days} 天{/if}
           </dd>
         </div>
@@ -697,7 +683,7 @@
                   <b>{deployment.domain}</b>
                   <small>
                     443 已启用
-                    {#if deployment.deployed_at}· {formatDate(
+                    {#if deployment.deployed_at}· {formatDateTime(
                         deployment.deployed_at,
                       ).slice(5, 16)} 部署{/if}
                     · {deployment.status === "applied"
@@ -783,7 +769,7 @@
             <li>
               <b>{task.method || task.type}</b>
               <small>
-                {task.type} · {formatDate(task.created_at)} · {taskStatusLabel(
+                {task.type} · {formatDateTime(task.created_at)} · {taskStatusLabel(
                   task.status,
                 )}
               </small>
@@ -912,16 +898,6 @@
 
   .subtitle {
     margin: 7px 0 0;
-  }
-
-  .error {
-    margin: 0 0 18px;
-    padding: 11px 14px;
-    border: 1px solid #f0d2cc;
-    border-radius: 8px;
-    background: #fff1ef;
-    color: #a54c3c;
-    font-size: 11px;
   }
 
   .card,

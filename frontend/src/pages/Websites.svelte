@@ -11,16 +11,16 @@
   import type { NginxServiceOperation } from "../lib/api/nodes";
   import { listTasks } from "../lib/api/tasks";
   import { formatCount, formatTime } from "../lib/utils/format";
-  import {
-    listWebsites,
-    createWebsite,
-    updateWebsite,
-    deleteWebsite,
-  } from "../lib/api/websites";
+  import { startAutoRefresh } from "../lib/utils/refresh";
+  import { listWebsites, updateWebsite, deleteWebsite } from "../lib/api/websites";
   import type { Node } from "../lib/types/node";
   import type { Task } from "../lib/types/task";
-  import type { Website, WebsiteRewrite } from "../lib/types/website";
+  import type { Website } from "../lib/types/website";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
+  import WebsiteCreateModal from "../lib/components/websites/WebsiteCreateModal.svelte";
+  import WebsiteFilters from "../lib/components/websites/WebsiteFilters.svelte";
+  import WebsiteRow from "../lib/components/websites/WebsiteRow.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -114,22 +114,8 @@
   let installTimer: ReturnType<typeof setTimeout> | null = null;
   let serviceTimer: ReturnType<typeof setTimeout> | null = null;
   let websiteSyncTimer: ReturnType<typeof setTimeout> | null = null;
-  let reachTimer: ReturnType<typeof setInterval> | null = null;
 
-  // 添加网站弹窗表单。
   let modalOpen = $state(false);
-  let formDomain = $state("");
-  let formTargetType = $state("url");
-  let formTarget = $state("");
-  let formProxyHost = $state("$host");
-  let formRewrites = $state<WebsiteRewrite[]>([{ from: "", to: "" }]);
-  let formNote = $state("");
-  let formLogEnabled = $state(false);
-  let formLogPath = $state("");
-  // 用户手动编辑过日志路径后不再跟随域名自动更新默认值。
-  let formLogPathCustomized = $state(false);
-  let formError = $state("");
-  let formSubmitting = $state(false);
   let actingWebsiteId = $state("");
 
   const nginx = $derived(node?.nginx);
@@ -151,23 +137,6 @@
   );
   const websiteSupported = $derived(
     Boolean(nginx?.installed) && (node?.id === "local" || remoteAgent),
-  );
-
-  // 站点访问日志的默认位置：节点上报的 nginx 日志目录 + 域名.log。
-  const defaultLogPath = $derived.by(() => {
-    const dir = node?.nginx?.log_dir?.replace(/\/+$/, "");
-    const domain = formDomain.trim().toLowerCase();
-    return dir && domain ? `${dir}/${domain}.log` : "";
-  });
-
-  // 勾选记录日志后自动填入默认日志文件；手动编辑后保留用户输入。
-  $effect(() => {
-    if (formLogEnabled && !formLogPathCustomized) formLogPath = defaultLogPath;
-  });
-
-  // 节点尚未上报日志目录时，用占位符说明留空的默认行为。
-  const logPathPlaceholder = $derived(
-    defaultLogPath || "留空默认使用 Nginx 日志目录下的「域名.log」",
   );
 
   const nginxState = $derived(
@@ -564,57 +533,11 @@
   }
 
   function openModal() {
-    formDomain = "";
-    formTargetType = "url";
-    formTarget = "";
-    formProxyHost = "$host";
-    formRewrites = [{ from: "", to: "" }];
-    formNote = "";
-    formLogEnabled = false;
-    formLogPath = "";
-    formLogPathCustomized = false;
-    formError = "";
     modalOpen = true;
   }
 
   function closeModal() {
     modalOpen = false;
-  }
-
-  function addRewrite() {
-    formRewrites = [...formRewrites, { from: "", to: "" }];
-  }
-
-  function removeRewrite(index: number) {
-    if (formRewrites.length <= 1) return;
-    formRewrites = formRewrites.filter((_, item) => item !== index);
-  }
-
-  async function submitWebsite(event: SubmitEvent) {
-    event.preventDefault();
-    formError = "";
-    formSubmitting = true;
-    try {
-      await createWebsite(pathNodeID, {
-        domain: formDomain,
-        target_type: formTargetType,
-        target: formTarget,
-        proxy_host: formProxyHost,
-        rewrites: formRewrites
-          .map((item) => ({ from: item.from.trim(), to: item.to.trim() }))
-          .filter((item) => item.from || item.to),
-        note: formNote,
-        log_enabled: formLogEnabled,
-        // 路径留空表示由节点在应用配置时解析「nginx 日志目录/域名.log」。
-        log_path: formLogEnabled ? formLogPath.trim() : "",
-      });
-      closeModal();
-      await loadWebsites();
-    } catch (error) {
-      formError = error instanceof Error ? error.message : "创建网站失败。";
-    } finally {
-      formSubmitting = false;
-    }
   }
 
   async function toggleWebsite(website: Website) {
@@ -655,19 +578,13 @@
   onMount(() => {
     void loadNode();
     // 连通性结果在后台刷新，页面按采样周期静默拉取；节点不支持网站时不发起请求。
-    reachTimer = setInterval(() => {
-      if (!websiteSupported) return;
-      void loadWebsites(true).catch(() => {});
-    }, WEBSITE_REACH_INTERVAL);
+    const stopReach = startAutoRefresh({ interval: WEBSITE_REACH_INTERVAL, tick: () => void loadWebsites(true).catch(() => {}), shouldRun: () => websiteSupported });
     // 组件销毁时停止安装、服务操作、网站同步与连通性轮询，避免离开页面后继续请求。
     return () => {
+      stopReach();
       clearInstallTimer();
       clearServiceTimer();
       clearWebsiteSyncTimer();
-      if (reachTimer !== null) {
-        clearInterval(reachTimer);
-        reachTimer = null;
-      }
     };
   });
 </script>
@@ -699,9 +616,7 @@
     </div>
   </div>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   <section class="website-status">
     <div class="status-lead">
@@ -885,24 +800,7 @@
           >
         </article>
       </div>
-      <div class="website-toolbar">
-        <input
-          type="search"
-          placeholder="搜索域名或代理目标"
-          aria-label="搜索域名或代理目标"
-          bind:value={search}
-        />
-        <div class="website-filters">
-          {#each filterOptions as option (option.key)}
-            <button
-              type="button"
-              class:selected={activeFilter === option.key}
-              onclick={() => (activeFilter = option.key)}
-              >{option.label} <b>{formatCount(counts[option.key])}</b></button
-            >
-          {/each}
-        </div>
-      </div>
+      <WebsiteFilters bind:search bind:activeFilter {filterOptions} {counts} />
       <section class="website-list">
         <div class="list-heading">
           <div>
@@ -918,80 +816,18 @@
         </div>
         <div class="website-table">
           {#each visibleWebsites as website (website.id)}
-            <article class="website-row">
-              <div class="website-main">
-                <strong>{website.domain}</strong>
-                <small>反向代理 · {website.id}</small>
-                {#if website.state === "error" && website.error}
-                  <small class="website-error">{website.error}</small>
-                {/if}
-              </div>
-              <div class="website-target">
-                <span class="target-head">
-                  <strong>{targetOf(website)}</strong>
-                  {#if website.custom_config}
-                    <span
-                      class="target-source"
-                      title="该站点使用自定义配置文件，转发地址取自配置文件中的 proxy_pass"
-                      >配置文件</span
-                    >
-                  {/if}
-                  <span
-                    class="reach-badge"
-                    class:ok={reachStatus(website) === "ok"}
-                    class:unreachable={reachStatus(website) === "unreachable"}
-                    class:unknown={reachStatus(website) === "unknown"}
-                    title={reachTitle(website)}
-                    >{reachLabels[reachStatus(website)]}</span
-                  >
-                </span>
-                <small>{reachDetail(website)}</small>
-                {#if website.reachability?.error}
-                  <small class="website-reach-error"
-                    >{website.reachability.error}</small
-                  >
-                {/if}
-              </div>
-              <span
-                class="website-badge"
-                class:error={website.state === "error"}
-                class:pending={website.state === "pending"}
-                class:enabled={website.state !== "error" &&
-                  website.state !== "pending" &&
-                  website.enabled}
-                class:disabled={website.state !== "error" &&
-                  website.state !== "pending" &&
-                  !website.enabled}
-                >{website.state === "error"
-                  ? "异常"
-                  : website.state === "pending"
-                    ? "生效中"
-                    : website.enabled
-                      ? "已启用"
-                      : "已停用"}</span
-              >
-              <div class="website-actions">
-                <a
-                  class="edit-link"
-                  href={`/nodes/${encodeURIComponent(node?.id || pathNodeID)}/websites/${encodeURIComponent(website.id)}/edit`}
-                  >编辑</a
-                >
-                <button
-                  type="button"
-                  disabled={actingWebsiteId === website.id ||
-                    website.state === "pending"}
-                  onclick={() => void toggleWebsite(website)}
-                  >{website.enabled ? "停用" : "启用"}</button
-                >
-                <button
-                  type="button"
-                  class="danger"
-                  disabled={actingWebsiteId === website.id ||
-                    website.state === "pending"}
-                  onclick={() => void removeWebsite(website)}>删除</button
-                >
-              </div>
-            </article>
+            <WebsiteRow
+              {website}
+              nodeId={node?.id || pathNodeID}
+              target={targetOf(website)}
+              reachLabel={reachLabels[reachStatus(website)]}
+              reachDetail={reachDetail(website)}
+              reachTitle={reachTitle(website)}
+              reachStatus={reachStatus(website)}
+              busy={actingWebsiteId === website.id}
+              onToggle={() => void toggleWebsite(website)}
+              onDelete={() => void removeWebsite(website)}
+            />
           {/each}
         </div>
         <div class="empty-state" hidden={visibleWebsites.length !== 0}>
@@ -1007,145 +843,13 @@
 </NodeShell>
 
 {#if modalOpen}
-  <div class="modal-backdrop">
-    <div
-      class="website-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-title"
-    >
-      <header>
-        <h2 id="modal-title">添加网站</h2>
-        <button
-          type="button"
-          class="modal-close"
-          aria-label="关闭"
-          onclick={closeModal}>×</button
-        >
-      </header>
-      <form onsubmit={submitWebsite}>
-        <div class="form-body">
-          <div class="form-row">
-            <label for="domain">域名</label>
-            <div>
-              <input
-                id="domain"
-                name="domain"
-                required
-                maxlength="253"
-                placeholder="example.com"
-                bind:value={formDomain}
-              />
-              <small>每行一个域名，默认监听 HTTP 80</small>
-            </div>
-          </div>
-          <div class="form-row">
-            <label for="target-type">目标</label>
-            <div class="target-fields">
-              <select
-                id="target-type"
-                name="target_type"
-                bind:value={formTargetType}
-              >
-                <option value="url">URL 地址</option>
-                <option value="unix">UNIX Socket</option>
-              </select>
-              <input
-                id="target"
-                name="target"
-                required
-                placeholder="http://127.0.0.1:3000"
-                bind:value={formTarget}
-              />
-            </div>
-          </div>
-          <div class="form-row">
-            <label for="proxy-host">发送主机</label>
-            <input
-              id="proxy-host"
-              name="proxy_host"
-              bind:value={formProxyHost}
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">URL Rewrite</span>
-            <div class="rewrite-editor">
-              {#each formRewrites as rewrite, index}
-                <div class="rewrite-row">
-                  <input placeholder="/aaa" bind:value={rewrite.from} />
-                  <span>→</span>
-                  <input placeholder="/bbb" bind:value={rewrite.to} />
-                  <button
-                    type="button"
-                    class="remove-rewrite"
-                    aria-label="删除 Rewrite"
-                    disabled={formRewrites.length <= 1}
-                    onclick={() => removeRewrite(index)}>−</button
-                  >
-                </div>
-              {/each}
-              <button type="button" class="add-rewrite" onclick={addRewrite}
-                >＋ 添加规则</button
-              >
-            </div>
-          </div>
-          <div class="form-row">
-            <label for="note">备注</label>
-            <input
-              id="note"
-              name="note"
-              maxlength="1000"
-              placeholder="请输入备注"
-              bind:value={formNote}
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">记录日志</span>
-            <div>
-              <label class="log-toggle">
-                <input type="checkbox" bind:checked={formLogEnabled} />
-                <span>为该站点单独记录访问日志</span>
-              </label>
-              {#if formLogEnabled}
-                <input
-                  id="log-path"
-                  name="log_path"
-                  class="log-path"
-                  placeholder={logPathPlaceholder}
-                  value={formLogPath}
-                  oninput={(event) => {
-                    formLogPath = event.currentTarget.value;
-                    formLogPathCustomized = true;
-                  }}
-                />
-                <small>默认写入 nginx -V 日志目录下的「域名.log」，可自定义为其他绝对路径</small>
-              {/if}
-            </div>
-          </div>
-          <p class="form-hint">
-            {#if remoteAgent}
-              保存后下发配置任务到 Agent，先执行 <code>nginx -t</code>，通过后
-              reload 应用配置。新网站默认启用，生效前状态显示为「生效中」。
-            {:else}
-              保存前会先执行 <code>nginx -t</code>，通过后 reload
-              应用配置。新网站默认启用。
-            {/if}
-          </p>
-          <p class="form-error" role="alert" hidden={formError === ""}>
-            {formError}
-          </p>
-        </div>
-        <footer>
-          <button type="button" class="secondary-button" onclick={closeModal}
-            >取消</button
-          >
-          <button type="submit" class="primary-action" disabled={formSubmitting}
-            >确定</button
-          >
-        </footer>
-      </form>
-    </div>
-  </div>
+  <WebsiteCreateModal
+    nodeId={pathNodeID}
+    nginxLogDir={node?.nginx?.log_dir}
+    {remoteAgent}
+    onClose={closeModal}
+    onCreated={loadWebsites}
+  />
 {/if}
 
 <style>
@@ -1179,16 +883,6 @@
     margin: 7px 0 0;
     color: #82928f;
     font-size: 12px;
-  }
-
-  .error {
-    margin: 0 0 18px;
-    padding: 11px 14px;
-    border: 1px solid #f0d2cc;
-    border-radius: 8px;
-    background: #fff1ef;
-    color: #a54c3c;
-    font-size: 11px;
   }
 
   .website-status {
@@ -1573,38 +1267,7 @@
     font-size: 20px;
   }
 
-  .website-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    margin-top: 22px;
-    padding: 14px 18px;
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    background: var(--surface, #fff);
-  }
-
-  .website-toolbar input {
-    width: 330px;
-    padding: 10px 12px;
-    border: 0;
-    border-radius: 7px;
-    background: var(--page, #f5f8f6);
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-  }
-
-  .website-filters {
-    display: flex;
-    gap: 8px;
-  }
-
-  .website-filters button,
-  .refresh-button,
-  .website-actions button,
-  .secondary-button {
+  .refresh-button {
     padding: 8px 11px;
     border: 0;
     border-radius: 7px;
@@ -1613,12 +1276,6 @@
     font: inherit;
     font-size: 12px;
     cursor: pointer;
-  }
-
-  .website-filters button.selected {
-    background: #eaf7f1;
-    color: #228365;
-    font-weight: 600;
   }
 
   .website-list {
@@ -1650,331 +1307,11 @@
     margin-top: 18px;
   }
 
-  .website-row {
-    display: grid;
-    grid-template-columns: 1.2fr 1.1fr 100px 190px;
-    align-items: center;
-    gap: 18px;
-    padding: 18px 12px;
-    border-top: 1px solid var(--line);
-  }
-
-  .website-row strong,
-  .website-row small {
-    display: block;
-  }
-
-  .website-row strong {
-    font-size: 13px;
-  }
-
-  .website-row small {
-    margin-top: 6px;
-    color: var(--muted);
-    font-size: 11px;
-  }
-
-  .website-main strong {
-    font-weight: 700;
-  }
-
-  .website-target .target-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .website-target .target-head strong {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .reach-badge {
-    flex: none;
-    padding: 3px 8px;
-    border-radius: 9px;
-    font-size: 10px;
-    font-weight: 600;
-  }
-
-  .target-source {
-    flex: none;
-    padding: 3px 8px;
-    border-radius: 9px;
-    background: #eaf4f8;
-    color: #47879a;
-    font-size: 10px;
-    font-weight: 600;
-  }
-
-  .reach-badge.ok {
-    background: #e7f7f0;
-    color: #228365;
-  }
-
-  .reach-badge.unreachable {
-    background: #fdecea;
-    color: #b4544a;
-  }
-
-  .reach-badge.unknown {
-    background: #f0f2f1;
-    color: #879691;
-  }
-
-  .website-badge {
-    justify-self: start;
-    padding: 5px 9px;
-    border-radius: 10px;
-    font-size: 11px;
-  }
-
-  .website-badge.enabled {
-    background: #e7f7f0;
-    color: #228365;
-  }
-
-  .website-badge.disabled {
-    background: #f0f2f1;
-    color: #879691;
-  }
-
-  .website-badge.error {
-    background: #fff3e5;
-    color: #b77b34;
-  }
-
-  .website-badge.pending {
-    background: #e8f1fb;
-    color: #3d6d9e;
-  }
-
-  /* 选择器需要高于 .website-row small，否则错误文本显示为次要灰色。 */
-  .website-row small.website-error,
-  .website-row small.website-reach-error {
-    color: #a54c3c;
-    overflow-wrap: anywhere;
-  }
-
-  .website-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .website-actions .edit-link {
-    padding: 8px 11px;
-    border-radius: 7px;
-    color: #228365;
-    font-size: 12px;
-    font-weight: 600;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  .website-actions button {
-    color: #228365;
-    font-weight: 600;
-  }
-
-  .website-actions .danger {
-    color: #b45f58;
-  }
-
-  .website-actions button:disabled {
-    opacity: 0.55;
-    cursor: progress;
-  }
-
   .empty-state {
     padding: 42px 10px;
     text-align: center;
     color: var(--muted);
     font-size: 13px;
-  }
-
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: grid;
-    place-items: center;
-    padding: 20px;
-    background: rgba(10, 18, 17, 0.64);
-  }
-
-  .website-modal {
-    width: min(620px, 100%);
-    max-height: calc(100vh - 40px);
-    overflow: auto;
-    border: 1px solid #d7e2dd;
-    border-radius: 12px;
-    background: #fff;
-    color: #1c302e;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
-  }
-
-  .website-modal > header,
-  .website-modal form > footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 20px;
-    border-bottom: 1px solid #e0e9e5;
-  }
-
-  .website-modal > header h2 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .modal-close {
-    border: 0;
-    background: transparent;
-    color: #82928f;
-    font-size: 23px;
-    cursor: pointer;
-  }
-
-  .form-body {
-    padding: 20px;
-  }
-
-  .form-row {
-    display: grid;
-    grid-template-columns: 100px 1fr;
-    align-items: start;
-    gap: 14px;
-    margin-bottom: 17px;
-  }
-
-  .form-row > label,
-  .form-row > .form-label {
-    padding-top: 10px;
-    color: #38534c;
-    font-size: 13px;
-  }
-
-  .form-row input,
-  .form-row select {
-    width: 100%;
-    padding: 10px 11px;
-    border: 1px solid #d2ded8;
-    border-radius: 8px;
-    background: #fafcfa;
-    color: #1c302e;
-    font: inherit;
-    font-size: 12px;
-  }
-
-  .form-row input:focus,
-  .form-row select:focus {
-    outline: 1px solid #76a769;
-    border-color: #76a769;
-  }
-
-  .form-row small {
-    display: block;
-    margin-top: 6px;
-    color: #71817c;
-    font-size: 10px;
-  }
-
-  .target-fields {
-    display: grid;
-    grid-template-columns: 130px 1fr;
-    gap: 8px;
-  }
-
-  .rewrite-row {
-    display: grid;
-    grid-template-columns: 1fr 18px 1fr 34px;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-
-  .rewrite-row span {
-    text-align: center;
-    color: #999;
-  }
-
-  .rewrite-row button {
-    height: 32px;
-    border: 1px solid #d2ded8;
-    border-radius: 7px;
-    background: transparent;
-    color: #71817c;
-    cursor: pointer;
-  }
-
-  .add-rewrite {
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
-    color: #228365;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .log-toggle {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-top: 9px;
-    color: #38534c;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .log-toggle input {
-    width: 16px;
-    height: 16px;
-    flex: none;
-    padding: 0;
-    margin: 0;
-    accent-color: #173e37;
-    cursor: pointer;
-  }
-
-  .form-row input.log-path {
-    margin-top: 10px;
-    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  }
-
-  .form-hint {
-    margin: 20px 0 0;
-    color: #71817c;
-    font-size: 11px;
-    line-height: 1.7;
-  }
-
-  .form-hint code {
-    color: #4c8878;
-  }
-
-  .form-error {
-    margin: 12px 0 0;
-    color: #a54c3c;
-    font-size: 12px;
-  }
-
-  .website-modal form > footer {
-    justify-content: flex-end;
-    gap: 10px;
-    border-top: 1px solid #e0e9e5;
-    border-bottom: 0;
-  }
-
-  .secondary-button {
-    border: 1px solid #d2ded8;
-    color: #38534c;
-  }
-
-  .website-modal .primary-action:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
   }
 
   .page-footer {
@@ -1992,8 +1329,7 @@
   :global(html[data-theme="dark"]) .installer-empty h3,
   :global(html[data-theme="dark"]) .website-status h2,
   :global(html[data-theme="dark"]) .list-heading h2,
-  :global(html[data-theme="dark"]) .website-stats b,
-  :global(html[data-theme="dark"]) .website-row strong {
+  :global(html[data-theme="dark"]) .website-stats b {
     color: #e1ece8;
   }
 
@@ -2051,8 +1387,7 @@
     color: #9ce1c2;
   }
 
-  :global(html[data-theme="dark"]) .installer-message.error-message,
-  :global(html[data-theme="dark"]) .error {
+  :global(html[data-theme="dark"]) .installer-message.error-message {
     border-color: #633b33;
     background: #382522;
     color: #f0aaa0;
@@ -2061,107 +1396,14 @@
   :global(html[data-theme="dark"]) .website-status,
   :global(html[data-theme="dark"]) .nginx-installer,
   :global(html[data-theme="dark"]) .website-stats article,
-  :global(html[data-theme="dark"]) .website-toolbar,
   :global(html[data-theme="dark"]) .website-list {
     background: #1a2522;
     border-color: #2c3a36;
   }
 
   :global(html[data-theme="dark"]) .installer-heading,
-  :global(html[data-theme="dark"]) .installer-footer,
-  :global(html[data-theme="dark"]) .website-row {
+  :global(html[data-theme="dark"]) .installer-footer {
     border-color: #2c3a36;
-  }
-
-  :global(html[data-theme="dark"]) .website-toolbar input {
-    background: #14201d;
-    color: #e1ece8;
-  }
-
-  :global(html[data-theme="dark"]) .website-filters button.selected {
-    background: #234b3e;
-    color: #8ee2c4;
-  }
-
-  :global(html[data-theme="dark"]) .website-badge.enabled {
-    background: #234b3e;
-    color: #8ee2c4;
-  }
-
-  :global(html[data-theme="dark"]) .website-badge.disabled {
-    background: #303b37;
-    color: #b1beb9;
-  }
-
-  :global(html[data-theme="dark"]) .website-badge.pending {
-    background: #22333f;
-    color: #9cc4e4;
-  }
-
-  :global(html[data-theme="dark"]) .reach-badge.ok {
-    background: #234b3e;
-    color: #8ee2c4;
-  }
-
-  :global(html[data-theme="dark"]) .reach-badge.unreachable {
-    background: #382522;
-    color: #f0aaa0;
-  }
-
-  :global(html[data-theme="dark"]) .reach-badge.unknown {
-    background: #303b37;
-    color: #b1beb9;
-  }
-
-  :global(html[data-theme="dark"]) .website-row small.website-error,
-  :global(html[data-theme="dark"]) .website-row small.website-reach-error {
-    color: #f0aaa0;
-  }
-
-  :global(html[data-theme="dark"]) .website-modal {
-    background: #1a2522;
-    color: #e1ece8;
-    border-color: #33423d;
-  }
-
-  :global(html[data-theme="dark"]) .website-modal > header,
-  :global(html[data-theme="dark"]) .website-modal form > footer {
-    border-color: #2c3a36;
-  }
-
-  :global(html[data-theme="dark"]) .form-row > label,
-  :global(html[data-theme="dark"]) .form-row > .form-label {
-    color: #c7d5d0;
-  }
-
-  :global(html[data-theme="dark"]) .log-toggle {
-    color: #c7d5d0;
-  }
-
-  :global(html[data-theme="dark"]) .form-row input,
-  :global(html[data-theme="dark"]) .form-row select {
-    background: #14201d;
-    color: #e1ece8;
-    border-color: #33423d;
-  }
-
-  :global(html[data-theme="dark"]) .form-row small,
-  :global(html[data-theme="dark"]) .form-hint {
-    color: #9aaba5;
-  }
-
-  :global(html[data-theme="dark"]) .form-hint code {
-    color: #8ee2c4;
-  }
-
-  :global(html[data-theme="dark"]) .secondary-button {
-    border-color: #33423d;
-    color: #c7d5d0;
-  }
-
-  :global(html[data-theme="dark"]) .rewrite-row button {
-    border-color: #33423d;
-    color: #9aaba5;
   }
 
   :global(html[data-theme="dark"]) .installer-log-panel {
@@ -2186,27 +1428,6 @@
       grid-template-columns: repeat(2, 1fr);
     }
 
-    .website-toolbar {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .website-toolbar input {
-      width: 100%;
-    }
-
-    .website-filters {
-      overflow: auto;
-    }
-
-    .website-row {
-      grid-template-columns: 1fr 1fr;
-    }
-
-    .website-actions {
-      grid-column: 1 / -1;
-    }
-
     .page-heading {
       flex-wrap: wrap;
     }
@@ -2217,30 +1438,5 @@
       grid-template-columns: 1fr 1fr;
     }
 
-    .website-row {
-      grid-template-columns: 1fr;
-    }
-
-    .website-badge {
-      justify-self: start;
-    }
-
-    .form-row {
-      grid-template-columns: 1fr;
-      gap: 6px;
-    }
-
-    .form-row > label,
-    .form-row > .form-label {
-      padding-top: 0;
-    }
-
-    .target-fields {
-      grid-template-columns: 1fr;
-    }
-
-    .rewrite-row {
-      grid-template-columns: 1fr 18px 1fr 30px;
-    }
   }
 </style>

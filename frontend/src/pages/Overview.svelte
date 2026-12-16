@@ -10,11 +10,13 @@
     formatUptime,
     usagePercent,
   } from "../lib/utils/format";
+  import { startAutoRefresh } from "../lib/utils/refresh";
   import AppShell from "../lib/components/layout/AppShell.svelte";
   import PageHeading from "../lib/components/layout/PageHeading.svelte";
   import HostCard from "../lib/components/dashboard/HostCard.svelte";
   import MetricCard from "../lib/components/dashboard/MetricCard.svelte";
   import NodeInfoPanel from "../lib/components/dashboard/NodeInfoPanel.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
   import ServiceStatusPanel, {
     type ServiceState,
   } from "../lib/components/dashboard/ServiceStatusPanel.svelte";
@@ -65,11 +67,8 @@
 
   onMount(() => {
     void loadDashboard();
-    const timer = setInterval(() => {
-      void loadDashboard();
-    }, REFRESH_INTERVAL);
     // 组件销毁时停止自动刷新，避免页面切换后继续请求。
-    return () => clearInterval(timer);
+    return startAutoRefresh({ interval: REFRESH_INTERVAL, tick: loadDashboard });
   });
 
   const metrics = $derived(node?.metrics);
@@ -168,9 +167,7 @@
     {/snippet}
   </PageHeading>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   <HostCard {node} />
 

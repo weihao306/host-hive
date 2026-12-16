@@ -4,6 +4,7 @@
   import { ApiError } from "../../api/client";
   import type { FileDeletePreview, FileDeleteResult } from "../../types/files";
   import { formatBytes } from "../../utils/format";
+  import PhraseConfirmation from "../ui/PhraseConfirmation.svelte";
 
   let {
     nodeId,
@@ -231,19 +232,16 @@
               <p class="confirm-warning">
                 这些路径属于系统关键目录，或被网站、证书配置引用。删除后相关功能可能立即失效。
               </p>
-              <label for="delete-confirmation">输入 DELETE 确认</label>
-              <input
+              <PhraseConfirmation
                 id="delete-confirmation"
-                class="mono confirmation-input"
-                bind:this={confirmationInput}
+                phrase="DELETE"
                 bind:value={confirmation}
                 disabled={deleting}
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck="false"
-                placeholder="DELETE"
+                label="输入 DELETE 确认"
+                hint="必须精确输入大写 DELETE；执行时服务端会再次校验。"
+                inputClass="mono confirm-code-input"
+                bind:bindInput={confirmationInput}
               />
-              <small>必须精确输入大写 DELETE；执行时服务端会再次校验。</small>
               <label class="acknowledge">
                 <input
                   type="checkbox"
@@ -604,7 +602,7 @@
     color: #38534c;
     font-size: 12px;
   }
-  .confirmation-input {
+  .confirm-section :global(.confirm-code-input) {
     width: 100%;
     box-sizing: border-box;
     padding: 9px 12px;
@@ -615,7 +613,7 @@
     font-size: 12px;
     letter-spacing: 1px;
   }
-  .confirm-section > small {
+  .confirm-section :global(small) {
     display: block;
     margin-top: 6px;
   }

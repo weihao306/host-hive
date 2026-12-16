@@ -6,7 +6,10 @@
   import type { Node } from "../lib/types/node";
   import type { Task } from "../lib/types/task";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
-  import { formatCount } from "../lib/utils/format";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
+  import Pagination from "../lib/components/ui/Pagination.svelte";
+  import TaskLogModal from "../lib/components/tasks/TaskLogModal.svelte";
+  import { formatCount, formatDateTime } from "../lib/utils/format";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -88,9 +91,8 @@
   let search = $state("");
   let statusFilter = $state("");
   let failingTaskId = $state("");
-  // 表格由服务端分页：page 为 0 基页码，pageInput 是跳页输入框的 1 基页码。
+  // 表格由服务端分页，page 为 0 基页码。
   let page = $state(0);
-  let pageInput = $state("1");
   const pageSize = 10;
   // loadSeq 丢弃过期的响应，searchTimer 为搜索输入做防抖。
   let loadSeq = 0;
@@ -115,20 +117,10 @@
 
   const pageCount = $derived(Math.max(1, Math.ceil(total / pageSize)));
 
-  // 翻页、跳页和筛选变化都经由 goToPage，保证页码不越界且输入框同步。
+  // 翻页和筛选变化都经由 goToPage，保证页码不越界。
   function goToPage(target: number) {
     page = Math.max(0, Math.min(pageCount - 1, target));
-    pageInput = String(page + 1);
     void loadTasks();
-  }
-
-  function jumpToPage() {
-    const requested = Number.parseInt(pageInput, 10);
-    if (!Number.isInteger(requested)) {
-      pageInput = String(page + 1);
-      return;
-    }
-    goToPage(requested - 1);
   }
 
   // 搜索输入防抖后再请求，避免每次按键都查询服务端。
@@ -142,13 +134,6 @@
       ? `任务日志 · ${node.name || "未命名节点"} · Host Hive`
       : "任务日志 · Host Hive";
   });
-
-  function formatDate(value: string | undefined): string {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return date.toLocaleString("zh-CN", { hour12: false });
-  }
 
   function typeLabel(task: Task): string {
     // 网站类任务的 method 都记录 "<操作>:<域名>"，优先按操作展示中文任务名。
@@ -391,9 +376,7 @@
     >
   </div>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   <section class="stats">
     <article>
@@ -468,11 +451,11 @@
                   <small>{task.type} · #{task.id.slice(0, 8)}</small>
                 </td>
                 <td>
-                  {formatDate(task.created_at)}
+                  {formatDateTime(task.created_at)}
                   <small>由管理员下发</small>
                 </td>
                 <td>
-                  {formatDate(task.finished_at)}
+                  {formatDateTime(task.finished_at)}
                   <small
                     >{task.finished_at && task.started_at
                       ? "已完成"
@@ -511,41 +494,14 @@
         </tbody>
       </table>
     </div>
-    {#if total > pageSize}
-      <nav class="pagination" aria-label="任务记录分页">
-        <span>第 {page + 1}/{pageCount} 页 · 共 {total} 条</span>
-        <button
-          type="button"
-          onclick={() => goToPage(page - 1)}
-          disabled={page === 0}
-          aria-label="上一页">‹</button
-        >
-        <form
-          class="page-jump"
-          onsubmit={(event) => {
-            event.preventDefault();
-            jumpToPage();
-          }}
-        >
-          <label for="task-page-number">跳至</label>
-          <input
-            id="task-page-number"
-            type="number"
-            min="1"
-            max={pageCount}
-            bind:value={pageInput}
-            aria-label="跳转到页码"
-          />
-          <button type="submit">跳转</button>
-        </form>
-        <button
-          type="button"
-          onclick={() => goToPage(page + 1)}
-          disabled={page >= pageCount - 1}
-          aria-label="下一页">›</button
-        >
-      </nav>
-    {/if}
+    <Pagination
+      {page}
+      {pageCount}
+      {total}
+      {pageSize}
+      showJump
+      onPage={goToPage}
+    />
   </section>
 
   <footer>
@@ -555,35 +511,16 @@
 </NodeShell>
 
 {#if activeTask}
-  <div
-    class="log-modal"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="log-title"
-  >
-    <div class="log-dialog">
-      <button
-        class="log-close"
-        type="button"
-        aria-label="关闭"
-        onclick={closeLog}>×</button
-      >
-      <h2 id="log-title">{typeLabel(activeTask)}</h2>
-      <p>{logMeta}</p>
-      <div class="log-body">
-        <pre
-          bind:this={logEl}
-          onscroll={onLogScroll}
-          aria-live="polite">{logText || "（暂无日志输出）"}</pre>
-        <button
-          class="log-bottom"
-          type="button"
-          hidden={logFollow}
-          onclick={scrollLogToBottom}>↓ 回到底部</button
-        >
-      </div>
-    </div>
-  </div>
+  <TaskLogModal
+    title={typeLabel(activeTask)}
+    meta={logMeta}
+    text={logText}
+    follow={logFollow}
+    bind:bindElement={logEl}
+    onScroll={onLogScroll}
+    onReturnToBottom={scrollLogToBottom}
+    onClose={closeLog}
+  />
 {/if}
 
 <style>
@@ -649,16 +586,6 @@
 
   .subtitle {
     margin: 7px 0 0;
-  }
-
-  .error {
-    margin: 0 0 18px;
-    padding: 11px 14px;
-    border: 1px solid #f0d2cc;
-    border-radius: 8px;
-    background: #fff1ef;
-    color: #a54c3c;
-    font-size: 11px;
   }
 
   .stats {
@@ -843,61 +770,6 @@
     color: #82928f;
   }
 
-  .pagination {
-    margin-top: 14px;
-    padding-top: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-    border-top: 1px solid #ecf1ef;
-    color: #82928f;
-    font-size: 10px;
-  }
-
-  .pagination > span {
-    margin-right: 6px;
-  }
-
-  .pagination button {
-    min-width: 28px;
-    height: 28px;
-    border: 1px solid #e1ebe7;
-    border-radius: 5px;
-    background: transparent;
-    color: #526662;
-    font-size: 14px;
-    cursor: pointer;
-  }
-
-  .pagination button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .page-jump {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-
-  .page-jump input {
-    width: 48px;
-    height: 28px;
-    padding: 0 5px;
-    border: 1px solid #e1ebe7;
-    border-radius: 5px;
-    background: #f8faf9;
-    color: inherit;
-    font: inherit;
-    text-align: center;
-  }
-
-  .page-jump button {
-    padding: 0 8px;
-    font-size: 11px;
-  }
-
   footer {
     margin-top: 35px;
     color: #9baaa6;
@@ -907,97 +779,6 @@
   footer em {
     float: right;
     font-style: normal;
-  }
-
-  .log-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: rgba(16, 42, 38, 0.53);
-  }
-
-  .log-dialog {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: min(900px, 100%);
-    max-height: min(720px, 90vh);
-    padding: 26px;
-    border: 1px solid #dfeae5;
-    border-radius: 14px;
-    background: var(--log-panel, #fff);
-    box-shadow: 0 18px 60px rgba(24, 58, 54, 0.2);
-  }
-
-  .log-dialog h2 {
-    margin: 0 0 6px;
-  }
-
-  .log-dialog p {
-    color: #82928f;
-    font-size: 12px;
-  }
-
-  .log-body {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    margin: 18px 0 0;
-    display: flex;
-  }
-
-  .log-dialog pre {
-    flex: 1;
-    min-height: min(260px, 40vh);
-    margin: 0;
-    padding: 16px;
-    overflow: auto;
-    border-radius: 8px;
-    background: #142a29;
-    color: #d8eee7;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font:
-      12px/1.6 ui-monospace,
-      SFMono-Regular,
-      Consolas,
-      monospace;
-  }
-
-  .log-bottom {
-    position: absolute;
-    right: 26px;
-    bottom: 14px;
-    padding: 6px 12px;
-    border: 1px solid #3c5a52;
-    border-radius: 14px;
-    background: rgba(20, 42, 41, 0.92);
-    color: #8ee2c4;
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .log-bottom:hover {
-    background: #1d4d44;
-    color: #d8eee7;
-  }
-
-  .log-close {
-    position: absolute;
-    top: 12px;
-    right: 16px;
-    border: 0;
-    background: transparent;
-    color: #82928f;
-    font-size: 25px;
-    cursor: pointer;
-  }
-
-  :global(html[data-theme="dark"]) {
-    --log-panel: #1a2522;
   }
 
   :global(html[data-theme="dark"]) .page-heading h1,
@@ -1035,27 +816,6 @@
     color: #a3b4ae;
   }
 
-  :global(html[data-theme="dark"]) .error {
-    border-color: #633b33;
-    background: #382522;
-    color: #f0aaa0;
-  }
-
-  :global(html[data-theme="dark"]) .log-dialog {
-    border-color: #33423d;
-  }
-
-  :global(html[data-theme="dark"]) .pagination {
-    border-top-color: #2c3a36;
-  }
-
-  :global(html[data-theme="dark"]) .pagination button,
-  :global(html[data-theme="dark"]) .page-jump input {
-    border-color: #364640;
-    background: #202d29;
-    color: #a3b4ae;
-  }
-
   @media (max-width: 900px) {
     .stats {
       grid-template-columns: repeat(2, 1fr);
@@ -1074,19 +834,6 @@
 
     .stats {
       gap: 8px;
-    }
-
-    .pagination {
-      flex-wrap: wrap;
-    }
-
-    .pagination > span {
-      flex: 1 0 100%;
-      text-align: right;
-    }
-
-    .page-jump label {
-      display: none;
     }
 
     footer em {

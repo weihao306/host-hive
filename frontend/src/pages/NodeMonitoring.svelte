@@ -15,8 +15,10 @@
     MonitoringTrends,
   } from "../lib/types/monitoring";
   import type { Node } from "../lib/types/node";
-  import { formatBytes, usagePercent } from "../lib/utils/format";
+  import { formatBytes, formatDateTime, usagePercent } from "../lib/utils/format";
+  import { startAutoRefresh } from "../lib/utils/refresh";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -61,13 +63,6 @@
       minute: "2-digit",
       second: "2-digit",
     }).format(new Date(ms));
-  }
-
-  function formatDateTime(ms: number): string {
-    if (!Number.isFinite(ms)) return "—";
-    return new Intl.DateTimeFormat("zh-CN", { hour12: false }).format(
-      new Date(ms),
-    );
   }
 
   // —— chart geometry (hand-drawn inline SVG, no chart dependency) ———
@@ -499,13 +494,10 @@
     }
   }
 
-  let autoTimer: ReturnType<typeof setInterval> | null = null;
   onMount(() => {
     void load();
-    autoTimer = setInterval(() => void load(), Math.max(10_000, (status?.sample_interval_seconds ?? 30) * 1000));
-    return () => {
-      if (autoTimer !== null) clearInterval(autoTimer);
-    };
+    // 组件销毁时停止自动刷新；间隔跟随服务端上报的采样周期。
+    return startAutoRefresh({ interval: () => Math.max(10_000, (status?.sample_interval_seconds ?? 30) * 1000), tick: load });
   });
 
   // tooltip lines builders per chart (used from pointermove on each svg)
@@ -623,8 +615,8 @@
     </button>
   </div>
 
-  <div class="error" role="alert" hidden={readError === ""}>{readError}</div>
-  <div class="error" role="alert" hidden={actionError === ""}>{actionError}</div>
+  <ErrorBanner message={readError} compact />
+  <ErrorBanner message={actionError} compact />
 
   <section class="status-card">
     <div class="sampling-group">
@@ -792,8 +784,6 @@
   .switch { min-width: 142px; min-height: 38px; background: #173e37; border-color: #173e37; color: #f4fffc; font-weight: 600; }
   .switch svg, .csv svg, .refresh svg { width: 16px; height: 16px; }
   button:disabled { cursor: default; opacity: .55; }
-  .error { color: #b04a3f; font-size: 12px; margin: 8px 0; }
-
   .status-card, .chart-card {
     min-width: 0; border: 1px solid #e8efec; border-radius: 14px;
     background: #fff; box-shadow: 0 5px 18px rgb(24 58 54 / 5.5%);

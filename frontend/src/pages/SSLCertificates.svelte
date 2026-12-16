@@ -31,8 +31,13 @@
   } from "../lib/types/ssl";
   import type { Node } from "../lib/types/node";
   import type { Website } from "../lib/types/website";
-  import { formatCount } from "../lib/utils/format";
+  import { formatCount, formatDateTime } from "../lib/utils/format";
+  import { startAutoRefresh } from "../lib/utils/refresh";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
+  import CertificateFilters from "../lib/components/ssl/CertificateFilters.svelte";
+  import ErrorBanner from "../lib/components/ui/ErrorBanner.svelte";
+  import AcmeStatusBar from "../lib/components/ssl/AcmeStatusBar.svelte";
+  import CertificateRow from "../lib/components/ssl/CertificateRow.svelte";
 
   let { nodeId }: { nodeId: string } = $props();
 
@@ -88,13 +93,6 @@
     return ca || "—";
   }
 
-  function formatDate(value: string | undefined): string {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return date.toLocaleString("zh-CN", { hour12: false });
-  }
-
   function formatDateShort(value: string | undefined): string {
     if (!value) return "—";
     const date = new Date(value);
@@ -110,7 +108,6 @@
   let search = $state("");
   let activeFilter = $state<Filter>("all");
   let busyCertId = $state("");
-  let overviewTimer: ReturnType<typeof setInterval> | null = null;
   const acme = $derived(overview?.acme ?? node?.acme ?? null);
   const stats = $derived(
     overview?.stats ?? {
@@ -196,13 +193,7 @@
 
   onMount(() => {
     void load();
-    overviewTimer = setInterval(
-      () => void refreshOverview(),
-      OVERVIEW_INTERVAL,
-    );
-    return () => {
-      if (overviewTimer !== null) clearInterval(overviewTimer);
-    };
+    return startAutoRefresh({ interval: OVERVIEW_INTERVAL, tick: refreshOverview });
   });
 
   function gotoDetail(cert: SSLCertificate) {
@@ -703,9 +694,7 @@
     >
   </div>
 
-  <div class="error" role="alert" hidden={errorMessage === ""}>
-    {errorMessage}
-  </div>
+  <ErrorBanner message={errorMessage} />
 
   {#if acme !== null && !acme.installed}
     <!-- 未安装 acme.sh：安装引导与不可用的证书管理 -->
@@ -807,40 +796,13 @@
     </section>
   {:else if acme !== null}
     <!-- acme.sh 环境状态条 -->
-    <section class="card acme-bar">
-      <div class="acme-info">
-        <b>acme.sh 已安装</b>
-        <span class="pill valid">环境正常</span>
-        <p class="hint">
-          {acme.version || "未知版本"}
-          · CA {acme.ca_name || "—"}
-          {#if acme.email}· 账户 {acme.email}{/if}
-          {#if acme.home}· 证书目录 {acme.home}{/if}
-          {#if acme.cron}· 自动续期 每天 00:32{/if}
-        </p>
-      </div>
-      <div class="acme-actions">
-        <button
-          class="ghost"
-          type="button"
-          disabled={acmeBusy !== ""}
-          onclick={() => void runAcmeAction("upgrade")}
-          >{acmeBusy === "upgrade" ? "升级中…" : "升级"}</button
-        >
-        <button
-          class="ghost"
-          type="button"
-          disabled={acmeBusy !== ""}
-          onclick={() => void runAcmeAction("renew-check")}
-          >{acmeBusy === "renew-check" ? "检查中…" : "续期检查"}</button
-        >
-        <button
-          class="ghost"
-          type="button"
-          onclick={() => void openSettingsModal()}>ACME 设置</button
-        >
-      </div>
-    </section>
+    <AcmeStatusBar
+      {acme}
+      busy={acmeBusy}
+      onUpgrade={() => void runAcmeAction("upgrade")}
+      onRenewCheck={() => void runAcmeAction("renew-check")}
+      onSettings={() => void openSettingsModal()}
+    />
 
     <section class="stats">
       <article>
@@ -867,25 +829,7 @@
       </article>
     </section>
 
-    <section class="toolbar">
-      <input
-        type="search"
-        placeholder="搜索域名"
-        aria-label="搜索域名"
-        bind:value={search}
-      />
-      <div class="filters">
-        {#each filterOptions as filter (filter.key)}
-          <button
-            type="button"
-            class:selected={activeFilter === filter.key}
-            onclick={() => {
-              activeFilter = filter.key;
-            }}>{filter.label}</button
-          >
-        {/each}
-      </div>
-    </section>
+    <CertificateFilters bind:search bind:activeFilter {filterOptions} />
 
     <section class="card table-card">
       <h2>证书列表</h2>
@@ -913,108 +857,21 @@
             {:else}
               {#each filtered as cert (cert.id)}
                 {@const state = displayState(cert)}
-                <tr>
-                  <td>
-                    <b>{cert.domain}</b>
-                    <small>
-                      {#if cert.alt_domains.length > 0}SAN +{cert.alt_domains
-                          .length} ·
-                      {/if}
-                      {keyTypeLabels[cert.key_type] || cert.key_type}
-                      · {cert.auto_renew ? "自动续期" : "手动续期"}
-                      {#if cert.error}· {cert.error}{/if}
-                    </small>
-                  </td>
-                  <td
-                    ><span class="pill {state}"
-                      >{stateLabels[state] || cert.status}</span
-                    ></td
-                  >
-                  <td>
-                    <b>{cert.validation_mode === "dns" ? "DNS" : "HTTP"}</b>
-                    <small>
-                      {#if cert.validation_mode === "dns"}
-                        {cert.dns_provider || "DNS"}
-                        · {cert.dns_mode === "manual" ? "手动 TXT" : "自动"}
-                      {:else}
-                        {validationLabels[cert.validation_mode] ||
-                          cert.validation_mode}
-                      {/if}
-                    </small>
-                  </td>
-                  <td>
-                    {#if state === "issuing"}
-                      <b>#tsk_{cert.task_id?.slice(5, 13) || "…"}</b>
-                      <small>任务执行中，完成后自动更新</small>
-                    {:else if state === "failed"}
-                      <b>{formatDate(cert.updated_at)}</b>
-                      <small
-                        >失败原因见任务日志{cert.task_id
-                          ? ` #${cert.task_id.slice(0, 12)}`
-                          : ""}</small
-                      >
-                    {:else}
-                      <b>{formatDateShort(cert.not_after)}</b>
-                      <small>
-                        剩余 {cert.expires_in_days} 天 · {formatDateShort(
-                          cert.issued_at,
-                        )} 签发
-                      </small>
-                    {/if}
-                  </td>
-                  <td>
-                    {#if cert.deployments.length === 0}
-                      <b>未部署</b>
-                      <small>
-                        {#if cert.deploy_website_ids?.length}签发成功后自动部署{:else}可在详情页部署{/if}
-                      </small>
-                    {:else}
-                      {#each cert.deployments as deployment (deployment.website_id)}
-                        <b>{deployment.domain}</b>
-                        <small>
-                          {deployment.status === "applied"
-                            ? `已部署 · ${formatDateShort(deployment.deployed_at)}`
-                            : "部署中"}
-                        </small>
-                      {/each}
-                    {/if}
-                  </td>
-                  <td class="actions">
-                    <button
-                      class="link"
-                      type="button"
-                      onclick={() => gotoDetail(cert)}>详情 ›</button
-                    >
-                    {#if state === "issuing"}
-                      <button
-                        class="link"
-                        type="button"
-                        disabled={busyCertId === cert.id}
-                        onclick={() => void cancelCert(cert)}>取消</button
-                      >
-                    {:else if state === "failed"}
-                      <button
-                        class="link"
-                        type="button"
-                        disabled={busyCertId === cert.id}
-                        onclick={() => void retryCert(cert)}>重试</button
-                      >
-                    {:else if cert.status === "active"}
-                      <button
-                        class="link"
-                        type="button"
-                        disabled={busyCertId === cert.id}
-                        onclick={() => void renewCert(cert)}>续期</button
-                      >
-                    {/if}
-                    <button
-                      class="link danger"
-                      type="button"
-                      disabled={busyCertId === cert.id}
-                      onclick={() => void deleteCert(cert)}>删除</button
-                    >
-                  </td>
-                </tr>
+                <CertificateRow
+                  {cert}
+                  {state}
+                  stateLabel={stateLabels[state] || cert.status}
+                  keyTypeLabel={keyTypeLabels[cert.key_type] || cert.key_type}
+                  validationLabel={validationLabels[cert.validation_mode] || cert.validation_mode}
+                  busy={busyCertId === cert.id}
+                  {formatDateShort}
+                  {formatDateTime}
+                  onDetail={gotoDetail}
+                  onCancel={(item) => void cancelCert(item)}
+                  onRetry={(item) => void retryCert(item)}
+                  onRenew={(item) => void renewCert(item)}
+                  onDelete={(item) => void deleteCert(item)}
+                />
               {/each}
             {/if}
           </tbody>
@@ -1677,30 +1534,6 @@
     margin: 7px 0 0;
   }
 
-  .acme-bar {
-    margin-bottom: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .acme-info > b {
-    display: inline-block;
-    margin-right: 10px;
-    font-size: 14px;
-  }
-
-  .acme-info .hint {
-    margin: 7px 0 0;
-  }
-
-  .acme-actions {
-    display: flex;
-    gap: 8px;
-    flex: none;
-  }
-
   .acme-missing {
     margin-bottom: 24px;
     display: grid;
@@ -1761,44 +1594,6 @@
     font-size: 20px;
   }
 
-  .toolbar {
-    margin: 24px 0;
-    display: flex;
-    align-items: center;
-    gap: 28px;
-  }
-
-  .toolbar input {
-    width: 300px;
-    padding: 10px 13px;
-    border: 0;
-    border-radius: 7px;
-    background: #f5f8f6;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-  }
-
-  .filters {
-    display: flex;
-    gap: 4px;
-  }
-
-  .filters button {
-    padding: 8px 13px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: #82928f;
-    cursor: pointer;
-  }
-
-  .filters button.selected {
-    background: #eaf7f1;
-    color: #228365;
-    font-weight: 600;
-  }
-
   .table-card {
     margin-bottom: 26px;
   }
@@ -1823,29 +1618,10 @@
     font-weight: 400;
   }
 
-  td {
-    padding: 14px;
-    border-bottom: 1px solid #ecf1ef;
-    vertical-align: top;
-  }
-
-  td b,
-  td small {
-    display: block;
-  }
-
-  td small {
-    margin-top: 6px;
-    color: #82928f;
-    font-size: 10px;
-  }
-
-  td.actions .link {
-    margin-right: 10px;
-  }
-
   .table-empty {
     padding: 28px 14px;
+    border-bottom: 1px solid #ecf1ef;
+    vertical-align: top;
     text-align: center;
   }
 
@@ -1857,19 +1633,7 @@
     color: #228365;
   }
 
-  .pill.expiring,
-  .pill.expired {
-    background: #fff3e5;
-    color: #b77b34;
-  }
-
-  .pill.issuing {
-    background: #eaf4f8;
-    color: #47879a;
-  }
-
-  .pill.failed,
-  .pill.revoked {
+  .pill.failed {
     background: #fff1ef;
     color: #a54c3c;
   }

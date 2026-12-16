@@ -4,7 +4,6 @@
   import { getNode } from "../lib/api/nodes";
   import {
     getFileSettings,
-    getFileStat,
     listFiles,
     renameFile,
   } from "../lib/api/files";
@@ -16,7 +15,6 @@
     FileMutation,
     FilePermissionsResult,
     FileSettings,
-    FileStat,
   } from "../lib/types/files";
   import type { Node } from "../lib/types/node";
   import NodeShell from "../lib/components/layout/NodeShell.svelte";
@@ -26,6 +24,9 @@
   import FileDownloadModal from "../lib/components/files/FileDownloadModal.svelte";
   import FileEditorModal from "../lib/components/files/FileEditorModal.svelte";
   import FilePermissionsModal from "../lib/components/files/FilePermissionsModal.svelte";
+  import FileStatModal from "../lib/components/files/FileStatModal.svelte";
+  import FileServiceStatus from "../lib/components/files/FileServiceStatus.svelte";
+  import FileToolbar from "../lib/components/files/FileToolbar.svelte";
   import FileTransferModal from "../lib/components/files/FileTransferModal.svelte";
   import FileUploadModal from "../lib/components/files/FileUploadModal.svelte";
 
@@ -47,11 +48,7 @@
   let sortAsc = $state(true);
   let pathEditing = $state(false);
   let pathDraft = $state("");
-  let statEntry = $state<FileStat | null>(null);
-  let statLoading = $state(false);
-  let statError = $state("");
-  // 属性请求序号：关闭弹窗或组件卸载时递增，使过期响应不再作用于弹窗。
-  let statSeq = 0;
+  let statPath = $state("");
   let editingPath = $state("");
   let downloadPath = $state("");
   let archivePath = $state("");
@@ -177,7 +174,6 @@
     const seq = ++requestSeq;
     loading = true;
     errorMessage = "";
-    statEntry = null;
     try {
       const result = await listFiles(pathNodeID, path, showHidden);
       if (seq !== requestSeq) return;
@@ -401,29 +397,8 @@
     void loadPath(target);
   }
 
-  async function showStat(entry: FileEntry) {
-    const seq = ++statSeq;
-    statEntry = null;
-    statError = "";
-    statLoading = true;
-    try {
-      const stat = await getFileStat(pathNodeID, entry.path);
-      // 过期响应（弹窗已关闭或组件已卸载）直接丢弃，不重开弹窗。
-      if (seq !== statSeq) return;
-      statEntry = stat;
-    } catch (error) {
-      if (seq !== statSeq) return;
-      statError = errorText(error);
-    } finally {
-      if (seq === statSeq) statLoading = false;
-    }
-  }
-
-  function closeStat() {
-    statSeq += 1;
-    statEntry = null;
-    statError = "";
-    statLoading = false;
+  function showStat(entry: FileEntry) {
+    statPath = entry.path;
   }
 
   function formatModified(value: string): string {
@@ -486,7 +461,6 @@
     return () => {
       disposed = true;
       requestSeq += 1;
-      statSeq += 1;
       if (highlightTimer) clearTimeout(highlightTimer);
     };
   });
@@ -534,55 +508,21 @@
     </div>
   </div>
 
-  <!-- 文件服务状态条：挂载点与容量来自目录所在文件系统。 -->
-  <section class="service-bar card">
-    <span class="service-mark" aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path
-          d="M3 7.6A2 2 0 0 1 5 5.6h3.9l2.1 2.5H19a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
-        />
-      </svg>
-    </span>
-    <div class="service-text">
-      <b>{errorMessage ? "文件服务不可用" : "文件服务正常"}</b>
-      <small>
-        {#if errorMessage}
-          {errorMessage}
-        {:else if settings && !settings.enabled}
-          文件功能已在节点设置中停用
-        {:else}
-          {isAgent
-            ? "Agent 节点 · 文件通道已连接"
-            : "本机节点 · 控制中心直接读写文件系统"}{list?.mount.path
-            ? ` · 挂载点 ${list.mount.path}${list.mount.fs_type ? ` (${list.mount.fs_type})` : ""}`
-            : ""}
-        {/if}
-      </small>
-    </div>
-    {#if list?.mount}
-      <div class="usage">
-        <span class="usage-label">挂载点 {list.mount.path || "—"}</span>
-        <span class="usage-track" aria-hidden="true">
-          <i style={`width:${usage.toFixed(1)}%`}></i>
-        </span>
-        <b
-          >{formatBytes(list.mount.used_bytes)} / {formatBytes(
-            list.mount.total_bytes,
-          )}</b
-        >
-        <span class="usage-free"
-          >可用 {formatBytes(list.mount.available_bytes)}</span
-        >
-      </div>
-    {/if}
-  </section>
+  <FileServiceStatus
+    error={errorMessage}
+    subtitle={errorMessage ? "" : settings && !settings.enabled
+      ? "文件功能已在节点设置中停用"
+      : isAgent
+        ? "Agent 节点 · 文件通道已连接"
+        : "本机节点 · 控制中心直接读写文件系统"}
+    mountPath={list?.mount.path || ""}
+    mountType={list?.mount.fs_type || ""}
+    showMountDescription={!errorMessage && !(settings && !settings.enabled)}
+    used={list?.mount ? formatBytes(list.mount.used_bytes) : ""}
+    total={list?.mount ? formatBytes(list.mount.total_bytes) : ""}
+    available={list?.mount ? formatBytes(list.mount.available_bytes) : ""}
+    {usage}
+  />
 
   <!-- 路径栏：历史导航、可点击的面包屑、手输绝对路径。 -->
   <section class="path-bar card">
@@ -678,38 +618,14 @@
     <span class="readonly-badge" class:hidden={!list?.read_only}>只读</span>
   </section>
 
-  <!-- 工具栏：目录内搜索与显示选项。 -->
-  <section class="toolbar card">
-    <label class="search-box">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
-      >
-        <circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" />
-      </svg>
-      <input
-        bind:value={query}
-        placeholder="搜索当前目录中的名称"
-        aria-label="搜索当前目录中的名称"
-      />
-    </label>
-    <label class="check">
-      <input
-        type="checkbox"
-        bind:checked={showHidden}
-        onchange={() => void loadPath(currentPath, false)}
-      />
-      显示隐藏文件
-    </label>
-    <span class="toolbar-note"
-      >{isAgent
-        ? "支持目录浏览、属性、新建、重命名、上传、删除、权限与下载 · 编辑暂不可用"
-        : "支持新建、重命名、上传、永久删除、权限、下载与文本编辑"}</span
-    >
-  </section>
+  <FileToolbar
+    bind:query
+    bind:showHidden
+    note={isAgent
+      ? "支持目录浏览、属性、新建、重命名、上传、删除、权限与下载 · 编辑暂不可用"
+      : "支持新建、重命名、上传、永久删除、权限、下载与文本编辑"}
+    onHiddenChange={() => void loadPath(currentPath, false)}
+  />
 
   {#if errorMessage}
     <div class="error" role="alert">{errorMessage}</div>
@@ -1122,80 +1038,8 @@
   </section>
 </NodeShell>
 
-{#if statEntry || statLoading || statError}
-  <div
-    class="modal-backdrop"
-    role="presentation"
-    onclick={(event) => {
-      if (event.target === event.currentTarget) closeStat();
-    }}
-  >
-    <div class="modal" role="dialog" aria-modal="true" aria-label="文件属性">
-      <header>
-        <h2>属性</h2>
-        <button
-          type="button"
-          class="close-button"
-          onclick={closeStat}
-          aria-label="关闭">×</button
-        >
-      </header>
-      {#if statLoading}
-        <p class="modal-state">正在读取属性…</p>
-      {:else if statError}
-        <p class="modal-state error-text">{statError}</p>
-      {:else if statEntry}
-        <dl>
-          <div>
-            <dt>名称</dt>
-            <dd>{statEntry.name}</dd>
-          </div>
-          <div>
-            <dt>路径</dt>
-            <dd class="mono break">{statEntry.path}</dd>
-          </div>
-          <div>
-            <dt>类型</dt>
-            <dd>
-              {statEntry.type === "dir"
-                ? "目录"
-                : statEntry.type === "file"
-                  ? "文件"
-                  : statEntry.type === "symlink"
-                    ? "符号链接"
-                    : "其他"}
-            </dd>
-          </div>
-          <div>
-            <dt>大小</dt>
-            <dd>
-              {statEntry.type === "dir"
-                ? `${formatBytes(statEntry.total_size)}（${statEntry.dir_count} 个目录 · ${statEntry.file_count} 个文件${statEntry.truncated ? "，统计未完成" : ""}）`
-                : formatBytes(statEntry.size)}
-            </dd>
-          </div>
-          <div>
-            <dt>权限</dt>
-            <dd class="mono">{statEntry.mode || "—"}</dd>
-          </div>
-          <div>
-            <dt>所有者</dt>
-            <dd>{statEntry.owner}:{statEntry.group}</dd>
-          </div>
-          <div>
-            <dt>修改时间</dt>
-            <dd>{formatModified(statEntry.modified_at)}</dd>
-          </div>
-          {#if statEntry.symlink}
-            <div>
-              <dt>链接目标</dt>
-              <dd class="mono break">{statEntry.symlink}</dd>
-            </div>
-          {/if}
-        </dl>
-      {/if}
-    </div>
-  </div>
+{#if statPath}
+  <FileStatModal nodeId={pathNodeID} path={statPath} onclose={() => (statPath = "")} />
 {/if}
 
 {#if downloadPath}
@@ -1319,80 +1163,6 @@
     background: #24574d;
   }
 
-  .service-bar {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 20px;
-    margin-bottom: 14px;
-  }
-
-  .service-mark {
-    flex: none;
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    display: grid;
-    place-items: center;
-    background: #e7f7f0;
-    color: #27b98f;
-  }
-
-  .service-mark svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .service-text {
-    min-width: 0;
-  }
-
-  .service-text b {
-    display: block;
-    font-size: 13px;
-  }
-
-  .service-text small {
-    display: block;
-    margin-top: 3px;
-    color: var(--muted);
-    font-size: 10px;
-  }
-
-  .usage {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 10px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-
-  .usage b {
-    color: #1c302e;
-    font-size: 10px;
-  }
-
-  .usage-track {
-    width: 150px;
-    height: 9px;
-    border-radius: 4.5px;
-    background: #edf2ef;
-    overflow: hidden;
-  }
-
-  .usage-track i {
-    display: block;
-    height: 100%;
-    border-radius: 4.5px;
-    background: #27b98f;
-  }
-
-  .usage-free {
-    color: var(--muted);
-  }
-
   .path-bar {
     display: flex;
     align-items: center;
@@ -1513,61 +1283,6 @@
 
   .readonly-badge.hidden {
     display: none;
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 11px 16px;
-    margin-bottom: 14px;
-  }
-
-  .search-box {
-    flex: 0 1 340px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 8px;
-    background: #f5f8f6;
-    color: #9aa9a5;
-  }
-
-  .search-box svg {
-    width: 16px;
-    height: 16px;
-    flex: none;
-  }
-
-  .search-box input {
-    width: 100%;
-    border: 0;
-    background: none;
-    font: inherit;
-    font-size: 11px;
-    color: inherit;
-    outline: none;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 10px;
-    color: #526662;
-    cursor: pointer;
-  }
-
-  .check input {
-    accent-color: #173e37;
-  }
-
-  .toolbar-note {
-    margin-left: auto;
-    color: var(--muted);
-    font-size: 10px;
   }
 
   .entry-card {
@@ -2025,91 +1740,9 @@
     font-size: 10px;
   }
 
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: #0b1f1c33;
-  }
-
-  .modal {
-    width: min(520px, 100%);
-    border: 1px solid #dce5e1;
-    border-radius: 14px;
-    background: #fff;
-    box-shadow: 0 18px 48px #0b1f1c2b;
-  }
-
-  .modal header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 22px 12px;
-    border-bottom: 1px solid #ecf1ef;
-  }
-
-  .modal h2 {
-    margin: 0;
-    font-size: 15px;
-  }
-
-  .close-button {
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 7px;
-    background: #f5f8f6;
-    color: #526662;
-    font-size: 16px;
-    cursor: pointer;
-  }
-
-  .modal dl {
-    margin: 0;
-    padding: 8px 22px 20px;
-  }
-
-  .modal dl div {
-    display: grid;
-    grid-template-columns: 92px 1fr;
-    gap: 12px;
-    padding: 9px 0;
-    border-bottom: 1px solid #f2f6f4;
-    font-size: 12px;
-  }
-
-  .modal dt {
-    color: var(--muted);
-  }
-
-  .modal dd {
-    margin: 0;
-    color: #1c302e;
-  }
-
-  .modal .break {
-    word-break: break-all;
-    white-space: normal;
-  }
-
-  .modal-state {
-    margin: 0;
-    padding: 28px 22px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .modal-state.error-text {
-    color: #a54c3c;
-  }
-
   :global(html[data-theme="dark"]) .refresh-button,
   :global(html[data-theme="dark"]) .icon-button,
-  :global(html[data-theme="dark"]) .row-button,
-  :global(html[data-theme="dark"]) .modal {
+  :global(html[data-theme="dark"]) .row-button {
     background: #1a2522;
     border-color: #2c3a36;
     color: #b9c9c3;
@@ -2121,7 +1754,6 @@
   }
 
   :global(html[data-theme="dark"]) .breadcrumb-path,
-  :global(html[data-theme="dark"]) .search-box,
   :global(html[data-theme="dark"]) .path-input input,
   :global(html[data-theme="dark"]) .close-button {
     background: #202d29;
@@ -2129,21 +1761,11 @@
     color: #d1ded9;
   }
 
-  :global(html[data-theme="dark"]) .usage b,
   :global(html[data-theme="dark"]) .entry-name,
   :global(html[data-theme="dark"]) .entry-name.dir,
-  :global(html[data-theme="dark"]) .modal h2,
-  :global(html[data-theme="dark"]) .modal dd {
-    color: #e1ece8;
-  }
-
   :global(html[data-theme="dark"]) th,
   :global(html[data-theme="dark"]) td {
     border-color: #26332f;
-  }
-
-  :global(html[data-theme="dark"]) .usage-track {
-    background: #26332f;
   }
 
   :global(html[data-theme="dark"]) .chip {
@@ -2155,8 +1777,7 @@
     color: #e1ece8;
   }
 
-  :global(html[data-theme="dark"]) .entry-foot,
-  :global(html[data-theme="dark"]) .modal dl div {
+  :global(html[data-theme="dark"]) .entry-foot {
     border-color: #26332f;
   }
 
@@ -2215,11 +1836,6 @@
   }
 
   @media (max-width: 980px) {
-    .usage,
-    .toolbar-note {
-      display: none;
-    }
-
     .entry-head {
       flex-wrap: wrap;
     }
