@@ -54,7 +54,7 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 
 - 控制中心（control-center/）：✅ 已实现。本机仪表盘、节点接入审批、节点列表管理。
 - 概览（overview/）：✅ 已实现。节点详情与资源快照（30 秒采样、自动刷新）。
-- 网站（websites/）：🟡 部分实现。已实现：网站列表与增删改启停、访问日志、域名管理（别名）、URL 代理、重定向、配置文件直编、连通性探测。设计稿中尚未实现：Basic 认证（auth）、IP 允许/拒绝（allow/deny）、Gzip、WebSocket、其他设置（settings）。
+- 网站（websites/）：🟡 部分实现。已实现：网站列表与增删改启停、访问日志、域名管理（别名）、URL 代理、重定向、代理配置（缓存、内容压缩、IP 黑名单/白名单、HTTP Basic 认证、WebSocket 与清除缓存）、配置文件直编、连通性探测。设计稿中尚未实现：Nginx 编译安装与 Docker 安装（`node-websites-nginx-missing.svg` 中标注即将支持）。
 - SSL（ssl/）：✅ 已实现。acme.sh 签发（HTTP/DNS 验证）、续期、吊销、部署到网站、acme.sh 节点管理与 ACME 账户设置、证书文件查看下载。
 - 监控（monitoring/）：🟡 部分实现。已实现：按节点采集开关、historical detail rows + 1-hour aggregate buckets (24 h / 7 d fixed retention), CPU usage by adjacent-sample diff, trend API with range/interval, CSV export, manual cleanup, page 「监控采样」状态 + four inline-SVG trend charts + 「指标快照与变化」对比 table; Agent node uses its own metrics SQLite file read through pull channel.设计稿中尚未实现：「网站访问数」 「即将支持」.
 - 任务（tasks/）：✅ 已实现。任务日志列表与详情查看（Agent 固定任务执行记录）。

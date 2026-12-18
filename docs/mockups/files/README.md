@@ -81,3 +81,32 @@ SVG 是交互和布局参考，图中示例路径、容量与时间不是采集�
 - 上传大小限制、同名处理、临时文件清理和明确的失败提示。现有会话内续传不等于跨页面、跨重启恢复。
 - 删除为永久删除，敏感路径需确认，结果区分已删除、失败及未处理项；已删除内容不回滚。不能保证立即释放标注容量，也不能根据路径引用断言服务立即停止。
 - Agent 文件操作沿用独立 WSS 文件通道，不为这些同步操作新增 files.* 任务或文件长轮询。断线/超时不能直接解释为操作未执行，需刷新核对实际结果；不提供离线缓存目录。
+
+## 实现方案（代码位置）
+
+上文是文件模块的设计范围与交互约束；本节给出对应的代码落点，便于按图索骥。完整文件清单见 `docs/project-structure.md`。
+
+### 前端
+
+- 页面：`frontend/src/pages/NodeFiles.svelte`（目录浏览、列表、行操作与批量工具栏）。
+- 组件：`lib/components/files/`——`FileToolbar`（工具栏）、`FileServiceStatus`（通道/服务状态）、`FileCreateModal`（新建）、`FileEditorModal`（文本编辑）、`FileStatModal`（属性）、`FileUploadModal`（上传）、`FileDownloadModal`（普通文件下载）、`FileArchiveDownloadModal`（目录打包下载）、`FilePermissionsModal`（权限与属主）、`FileDeleteModal`（删除）、`FileTransferModal`（复制/移动）。
+- API 封装：`lib/api/files.ts`。类型：`lib/types/files.ts`。
+
+### 后端
+
+- `internal/server/files`：目录浏览/属性/下载（`files.go`）、白名单访问与错误映射（`access.go`）、文件设置（`settings.go`）、本机文本读取/编辑/另存为（`content.go`）、创建与重命名（`file_mutations.go`、`file_mutation_create.go`、旧路径引用检查 `file_mutation_references.go`）、删除预检与永久删除（`file_delete.go`）、上传会话与分块续传（`file_upload_create.go`、`file_upload.go`）、下载与 Agent 分块流式读取（`file_download.go`）、权限与属主（`file_permissions.go`）、Agent WSS 文件通道与同步转发（`file_channel.go`）、Agent 目标端复用本机处理器（`file_agent_handler.go`）。
+- 内存后台作业共用 `jobRegistry[T]`（`jobstore.go`）：打包作业（`archive_*.go`）与复制/移动作业（`transfer_*.go`）各自只提供过期判断与清理动作；HTTP 映射 `os.ErrClosed`→503、`errJobLimit`→429。上传会话因生命周期不同（请求驱动、可续传、非 goroutine 作业）单独持有。
+- 文件系统能力在 `internal/system/files/files.go`：目录读取、属性、挂载点、`PathWithin` 与原子文本读写。
+
+### 存储
+
+- `internal/storage/files.go`：节点级文件访问白名单设置（`file_settings`，JSON 序列化）。文件内容、上传分块与打包/传输作业均不落库。
+
+### Agent 侧
+
+- `internal/agent/files.go`：WSS 文件通道连接、重连与目标端请求处理；`cmd/command/cmd_agent_files.go` 主动连接 `/api/agent/files`，断线清理未完成上传，重连需重新上传。
+- 文件操作经 WSS 文件通道同步转发，目标端 `AgentFileHandler` 复用本机处理器、每次使用最新白名单，不产生 `files.*` 任务。
+
+### 关键 API
+
+目录与文件：`GET /api/nodes/:id/files`、`.../stat`、`.../directories`、`.../download`、`.../content`；变更：`POST .../files`（新建）、重命名、`PUT .../files/permissions`、删除预检 `POST .../files/delete/preflight` 与 `DELETE /api/nodes/:id/files`；上传：`POST .../files/uploads`、`.../:uploadID`、`.../complete`；打包：`POST .../files/archives`、`GET .../archives/:archiveID`、`.../download`、`DELETE .../archives/:archiveID`；复制/移动：`POST .../files/transfers/preflight`、`POST .../files/transfers`、`GET .../files/transfers/:transferID`；设置：`GET|PUT .../files/settings`。Agent 端点 `GET|PUT /api/agent/files`。完整清单见根 `README.md` 的「HTTP API」。
