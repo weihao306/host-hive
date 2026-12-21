@@ -1,6 +1,6 @@
-# 安全（告警通知）：设计与实现
+# 安全：设计与实现
 
-对应节点控制台「安全」分组下的「告警通知」页 `/nodes/:id/alert-emails`，按节点维护多套 SMTP 告警邮件配置、手动测试发送与通知日志。「安全」是可折叠分组，「告警通知」是当前唯一子项，分组本身没有页面。
+对应节点控制台「安全」分组下的「告警通知」页 `/nodes/:id/alert-emails`，按节点维护多套 SMTP 告警邮件配置、手动测试发送与通知日志。「安全」是可折叠分组，子项包括「告警通知」和「防火墙设置」，分组本身没有页面。
 
 ## 设计稿
 
@@ -50,3 +50,17 @@
 `GET|PUT /api/nodes/:id/alert-emails/settings`、`GET|POST /api/nodes/:id/alert-emails`、`PUT|DELETE /api/nodes/:id/alert-emails/:configID`、`POST /api/nodes/:id/alert-emails/test`、`GET /api/nodes/:id/alert-emails/notifications`、`GET /api/nodes/:id/alert-emails/notifications/:logID`、`GET /api/nodes/:id/alert-emails/:configID/tests`。完整清单见根 `README.md` 的「HTTP API」。
 
 图中的配置、收件人和发送记录均为示例。
+
+## 防火墙设置
+
+入口：节点控制台「安全 → 防火墙设置」`/nodes/:id/firewall`。
+
+| 设计稿 | 内容 | 实现状态 |
+| --- | --- | --- |
+| [端口规则](node-firewall-ports.svg) | 查看、开放及移除区域中的 TCP/UDP 端口或范围。 | 设计完成 |
+| [IP 规则](node-firewall-sources.svg) | IPv4/IPv6 地址或 CIDR，允许、丢弃或拒绝入站流量。 | 设计完成 |
+| [端口转发](node-firewall-forwards.svg) | 将 TCP/UDP 入口转发到本机端口或 IPv4 地址。 | 设计完成 |
+
+- 按区域显示当前规则，分别标注运行时与永久配置；新增和删除前显示实际影响的规则和区域。
+- 首版支持已运行的 firewalld，不自动安装、启动、停用或重载，不接管区域绑定、服务或高级规则。
+- 在目标节点读写 firewalld，控制中心不维护规则副本。Agent 通过按节点授权的专用请求通道读写，旧版本显示不可用。操作失败后重新读取规则；请求超时不自动重试。
