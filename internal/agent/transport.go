@@ -11,6 +11,15 @@ import (
 	"strings"
 )
 
+// statusError 携带服务端返回的 HTTP 状态码，供调用方区分「接口尚不存在」（例如
+// 旧版控制中心没有注册新的 pull channel，返回 404）与网络失败等其他错误。
+type statusError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *statusError) Error() string { return e.Message }
+
 func getAgentJSON(ctx context.Context, client *http.Client, endpoint, credential string, result any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -24,7 +33,7 @@ func getAgentJSON(ctx context.Context, client *http.Client, endpoint, credential
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return &statusError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result)
 }
@@ -51,7 +60,7 @@ func postAgentJSON(ctx context.Context, client *http.Client, endpoint, credentia
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return &statusError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("server returned %s: %s", resp.Status, strings.TrimSpace(string(data)))}
 	}
 	if result != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result); err != nil {

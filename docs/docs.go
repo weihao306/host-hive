@@ -182,6 +182,86 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/agent/firewall": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点待执行的防火墙请求及剩余等待毫秒数。Agent 在任务长轮询返回后拉取，在节点本地 firewalld 上执行并逐条回报。防火墙请求有副作用：被领取后不再重复下发，未领取的回报被忽略。请求只存在于控制中心内存，超时作废，不产生任务记录。单次最多 5 条。需要节点令牌。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 拉取防火墙请求",
+                "responses": {
+                    "200": {
+                        "description": "待执行的防火墙请求列表",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentFirewallListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 在节点本地执行防火墙请求后回报结果：成功时携带变更后的最新状态，失败时携带错误说明与建议状态码；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本。未知、未领取或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报防火墙结果",
+                "parameters": [
+                    {
+                        "description": "防火墙结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentFirewallReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的结果列表或超出数量限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/heartbeat": {
             "put": {
                 "security": [
@@ -4203,6 +4283,164 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/firewall": {
+            "get": {
+                "description": "返回节点 firewalld 状态（running/stopped/unavailable）、区域列表与指定区域的规则；zone 省略时使用默认区域。每条规则标注是否位于运行时与持久配置。firewalld 未运行时区域与规则查询依赖运行中的 daemon，直接返回 stopped 与空区域、空规则，不报错也不伪装成查无规则；运行中的读取失败会如实报错。本机节点由控制中心直接读取；Agent 节点经专用 pull channel 在目标节点读取，旧版 Agent（心跳能力不含 firewall）返回 state=unavailable。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "防火墙"
+                ],
+                "summary": "节点防火墙状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "区域名称，省略时使用默认区域",
+                        "name": "zone",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "防火墙状态与规则",
+                        "schema": {
+                            "$ref": "#/definitions/types.FirewallStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "区域名称无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在或区域不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "在节点 firewalld 的指定区域添加或移除一条端口、IP 或转发规则，zone 必须显式指定；同时写入运行时与持久配置。控制中心先校验并归一化参数，再在本机直接执行或经专用 pull channel 下发到目标节点（Agent 端会再校验一次）。成功响应携带变更后重新读取的实际状态；失败时尽量恢复原状态，命令被中断或无法完全恢复时错误会明确说明状态不确定、需要刷新。旧版 Agent（心跳能力不含 firewall）返回 501。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "防火墙"
+                ],
+                "summary": "修改节点防火墙规则",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "要执行的规则变更；zone 必填",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FirewallChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "变更后的最新状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.FirewallStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式无效、区域或规则参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在或区域不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "422": {
+                        "description": "firewalld 未运行或待移除的规则不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 版本过旧，不支持防火墙管理",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "节点上的 firewalld 不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或执行超时（状态不确定，请刷新后核对）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/monitoring": {
             "put": {
                 "description": "保存节点监控采集的启用状态。Enabled required, missing request returns 400; disabling keeps existing history rows untouched; enabling for the local node immediately samples once (sampling failure only logged, setting applied). Agent 节点：开关中still writes to control-center database（control-plane single source），新 state pushed over pull channel so agent obeys it promptly. Write request requires same-origin Origin.",
@@ -7455,6 +7693,28 @@ const docTemplate = `{
                 }
             }
         },
+        "server.agentFirewallListResponse": {
+            "type": "object",
+            "properties": {
+                "requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentFirewallRequest"
+                    }
+                }
+            }
+        },
+        "server.agentFirewallReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentFirewallResult"
+                    }
+                }
+            }
+        },
         "server.agentMonitoringListResponse": {
             "type": "object",
             "properties": {
@@ -8283,6 +8543,43 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.AlertEmailTestLog"
                     }
+                }
+            }
+        },
+        "types.AgentFirewallRequest": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "$ref": "#/definitions/types.FirewallChange"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "remaining_millis": {
+                    "type": "integer"
+                },
+                "zone": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentFirewallResult": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ok": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.FirewallStatus"
                 }
             }
         },
@@ -9585,6 +9882,104 @@ const docTemplate = `{
                 },
                 "requires_confirmation": {
                     "type": "boolean"
+                }
+            }
+        },
+        "types.FirewallChange": {
+            "type": "object",
+            "properties": {
+                "operation": {
+                    "type": "string"
+                },
+                "rule": {
+                    "$ref": "#/definitions/types.FirewallRuleSpec"
+                },
+                "zone": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FirewallRule": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "permanent": {
+                    "type": "boolean"
+                },
+                "port": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "runtime": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "to_address": {
+                    "type": "string"
+                },
+                "to_port": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FirewallRuleSpec": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "to_address": {
+                    "type": "string"
+                },
+                "to_port": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FirewallStatus": {
+            "type": "object",
+            "properties": {
+                "default_zone": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.FirewallRule"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "zone": {
+                    "type": "string"
+                },
+                "zones": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

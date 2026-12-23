@@ -15,7 +15,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails";
+    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails" | "firewall";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -38,7 +38,7 @@
     label: string;
     icon: string;
     children: Array<{
-      key: "alert-emails";
+      key: "alert-emails" | "firewall";
       label: string;
       href: string;
       icon: string;
@@ -90,7 +90,7 @@
     },
   ]);
 
-  // 「安全」是节点控制台的分组，本身没有页面；当前分组内的页面只有告警通知。
+  // 「安全」是节点控制台的分组，本身没有页面；当前分组内的页面是告警通知和防火墙设置。
   const securityGroup = $derived<NodeNavGroup>({
     label: "安全",
     icon: '<path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/>',
@@ -100,6 +100,12 @@
         label: "告警通知",
         href: `/nodes/${encodeURIComponent(nodeId)}/alert-emails`,
         icon: '<path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/>',
+      },
+      {
+        key: "firewall",
+        label: "防火墙设置",
+        href: `/nodes/${encodeURIComponent(nodeId)}/firewall`,
+        icon: '<path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/><path d="M9 12h6M9 15h6M9 9h6"/>',
       },
     ],
   });
@@ -406,6 +412,13 @@
   .node-nav-list {
     display: grid;
     gap: 2px;
+    /* 节点导航项较多，矮视口下允许导航区内部滚动，避免底部入口被裁剪。 */
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #3a5f57 transparent;
   }
 
   .node-nav {

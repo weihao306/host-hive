@@ -24,7 +24,8 @@ Host Hive 是面向个人及小团队的服务器管理控制台。目前提供�
   - 目录打包下载（本机与 Agent）：目录行「下载」打开同一弹窗，可选择 TGZ（tar + gzip，默认）或 ZIP 格式，并选择是否「保留压缩后的文件」。确认后控制中心创建后台打包任务并立即返回 `packing` 状态，页面按状态接口轮询已处理文件数、目录数和已读取字节数（总量未知，不显示百分比），就绪后自动交给浏览器原生下载。压缩包在隔离的临时目录生成（不写回源目录），包内保留与目录同名的顶层目录、空目录和隐藏文件，根目录打包时顶层名使用节点名；符号链接按目标内容打包并沿用链接名，白名单外目标、循环链接、特殊文件和读取失败会终止打包并在弹窗显示具体路径。不保留时由下载接口在完整发送后立即删除压缩包，再次请求返回 `404`；保留时压缩包放 10 分钟供「再次下载」，控制中心每分钟清理过期内容。打包期间关闭弹窗会先确认取消，取消或失败都会清理临时文件；压缩包位于系统临时目录的 `host-hive-archives-*` 下，服务异常退出可能遗留，需管理员手动清理；Agent 节点的打包与临时文件位于 Agent 主机，通过 WSS 文件通道按 1 MiB 分块转发，取消、删除与就绪后清理同样经通道完成。
 - 历史指标监控（本机与 Agent）：节点控制台「监控」页按节点保存趋势数据，采集开关按节点。每 30 秒采样写入最新快照后同样追加该节点的历史明细行；CPU 使用率百分比由相邻两样本的 `/proc/stat` 累计计数器差分计算，无法计算时（首样本、缺少字段、重启后计数器倒退）留值 NULL，趋势中 break, never fake 0。Detail rows kept 24 hours, older rows auto-folded into hourly aggregate buckets kept 7 days; both retention values returned by API, page doesn't hardcode them. Page contains 「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）, four trend charts CPU usage/system load/memory used/root disk used (threshold lines, peak marking, node-offline segments drawn as hatched grey gaps), 「指标快照与变化」comparison table against range mean (incl. proxy target reachability counts and certificate remaining days), 「趋势数据 CSV」 download and 「立即清理」. Per-node switch 「开关监控」: pause时 keeps existing trend, 开启时 immediately samples once. Agent node history stays on that host in a separate SQLite file, path set by `--metrics-database` or config field `metrics_database`, default `/var/lib/host-hive/agent-metrics.db`, creates parent directory when needed; unusable path only logs a warning and pauses collection, other functions unaffected; control centre reads it back through pull channel (waits 20 seconds, timeout returns `504`). 「网站访问数」 shows 「即将支持」, access-log request counting not implemented.
  - Agent 监控开关以控制中心保存的状态为准：Agent 启动后先同步开关，离线修改会在重新连接后同步；尚未同步时暂停历史采集。Agent 历史中的网站连通性和证书剩余天数目前无法在节点侧计算，显示为未知，不将缺失数据当作零。
-- 告警邮件：位于节点控制台「安全」分组下的「告警通知」页（分组本身没有页面，当前分组内只有该页）支持按节点保存多套 SMTP 配置、手动测试发送和查看最近测试结果。自动告警尚未接入。SMTP 密码在节点本地加密保存，更新时密码留空表示保留原凭据。Agent 通过既有任务长轮询唤醒邮件处理，在目标节点执行并逐条回报。控制中心不保存 Agent 配置副本。
+- 告警邮件：节点控制台「安全 → 告警通知」支持按节点保存多套 SMTP 配置、手动测试发送和查看最近测试结果。自动告警尚未接入。SMTP 密码在节点本地加密保存，更新时密码留空表示保留原凭据。Agent 通过既有任务长轮询唤醒邮件处理，在目标节点执行并逐条回报。控制中心不保存 Agent 配置副本。
+- 防火墙设置：按节点和 firewalld 区域管理入站 TCP/UDP 端口、IPv4/IPv6 来源规则和端口转发。列表区分运行时与永久配置；变更由目标节点执行。需要节点运行 firewalld，且控制中心或 Agent 进程具备管理权限。
 - 通知日志：同一页面的「通知日志」分区记录当前节点每一次邮件发送的结果（通知事件、收件人、触发时间、尝试次数、发送状态与失败原因），支持按最近 24 小时、7 天或 30 天、通知事件、发送状态、邮件配置和关键词筛选并分页，单条记录可打开「通知详情」查看完整原因。日志保留最近 30 天。手动测试发送已经记录，其他通知事件要等自动告警接入后才会产生记录。本机日志保存在主库，Agent 日志保存在该节点的 `metrics_database`，筛选与分页都在目标节点执行。
 - 监控页宽屏采用三列布局：上排为 CPU、负载和内存，下排为根分区、网站访问数占位与指标快照；窄屏自动减少列数。未采样时段留白。将指针移到曲线上可在对应图表内查看采样详情。
 - API：提供健康检查、节点列表、节点详情和本机指标只读接口。
@@ -143,6 +144,7 @@ make rpm SAVE_IMAGE=1
 | `/nodes/:id/files` | 本机和 Agent 节点目录浏览、属性查看、新建、行内重命名、分块上传、永久删除、权限属主修改、复制与移动：排序与名称过滤、历史导航、绝对路径跳转、文件夹/文件/软链接创建、同父目录重命名、权限弹窗（八进制权限与属主，目录可递归应用到子目录）、复制/移动弹窗（单项或批量、同名策略、移动引用预检和敏感路径确认）、上传弹窗新建子目录、批量选择；本机和 Agent 均支持普通文件下载（弹窗自动准备检查、失败重试与再次下载）和目录打包下载（TGZ/ZIP、可选保留压缩包），本机另支持白名单范围内文本文件编辑；目录符号链接可像普通目录一样进入；当前路径同步到地址栏 `?path=` |
 | `/nodes/:id/monitoring` | 节点历史指标趋势：「监控采样」状态（采集开关、sample interval、data coverage、retention policy、storage占用）、按节点「开关监控」开关、time range buttons 1h/6h/24h/7d (≤24 h raw samples, 7 d hourly aggregate), trend charts CPU usage/system load/memory/root disk (threshold lines, peak marking, node-offline grey gaps), 「指标快照与变化」comparison table, 「趋势数据 CSV」 download and 「立即清理」; Agent node history read from its own host through pull channel, 「网站访问数」 shows 「即将支持」 |
 | `/nodes/:id/alert-emails` | 「安全」分组下的「告警通知」页，含「邮件配置」和「通知日志」两个分区：维护节点 SMTP 配置、测试发送，并按时间与事件检索邮件发送记录、查看单条发送详情。自动告警尚未接入，`?tab=logs` 直接打开日志分区 |
+| `/nodes/:id/firewall` | 「安全 → 防火墙设置」；按区域查看端口规则、IP 规则与端口转发 |
 | `/login` | 管理员登录 |
 | `/settings` | 修改管理员用户名和密码 |
 | `/swagger/index.html` | Swagger API 文档（需管理员会话；浏览器新标签页打开） |
@@ -192,6 +194,8 @@ make rpm SAVE_IMAGE=1
 | `GET` | `/api/nodes/:id/alert-emails/:configID/tests` | 查看该配置最近 10 条测试记录；支持分批升级期间的新旧 Agent。独立的「通知日志」分区需要 Agent 支持通知日志协议 |
 | `GET` | `/api/nodes/:id/alert-emails/notifications` | 分页获取当前节点的告警邮件发送记录；支持 `range`（`24h`、`7d`、`30d`，默认 `7d`，最大窗口即保留窗口）、`event`、`status`（`sent`、`failed`）、`config_id`、`search`（最长 200 字符）、`page` 和 `page_size`（默认 25，最大 100）；响应含命中总数、当前页记录、`retention_days` 和可选事件列表（按保留窗口统计）。非法筛选返回 `400`。本机读取主库，Agent 在目标节点的指标库执行同样的筛选与分页，通道不可用返回 `503`、超时返回 `504`、节点报错返回 `502` |
 | `GET` | `/api/nodes/:id/alert-emails/notifications/:logID` | 获取单条发送记录，含失败原因和邮件正文摘要；记录不存在返回 `404` |
+| `GET` | `/api/nodes/:id/firewall` | 查看 firewalld 状态与规则；`zone` 省略时查询默认区域 |
+| `PUT` | `/api/nodes/:id/firewall` | 在指定区域添加或移除一条规则，涉及运行时和永久配置，需要同源 `Origin`。超时后先刷新核对结果 |
 | `GET` | `/api/nodes/:id/websites/:websiteID/config` | 获取站点 Nginx 配置内容与文件路径。本机节点读取配置文件（`source` 为 `file`；站点停用或尚未应用时返回按当前配置渲染的预览，`source` 为 `preview`），Agent 节点返回控制中心保存的期望内容（`source` 为 `saved`，`path` 只有文件名，目录由 Agent 解析）；响应还包含 `custom`、`state`、`error`、`updated_at` 和 `effective_target_type`/`effective_target`（当前实际生效的转发地址）。节点未安装 Nginx 返回 `422`，网站或节点不存在返回 `404` |
 | `GET` | `/api/nodes/:id/tasks` | 分页获取当前节点的固定任务记录；支持 `page`、`page_size`（默认 10，最大 200）、`status` 和 `q`（匹配任务 ID、类型和 Method）参数，返回当前页任务、命中总数和节点任务状态统计。任务响应含 `dispatch`（`immediate`、`background` 或预留的 `scheduled`）及 `run_at`（定时任务计划时间，可为空） |
 | `GET` | `/api/nodes/:id/tasks/:taskID` | 获取单个任务状态及执行日志；支持 `offset` 参数增量读取日志 |
@@ -241,6 +245,8 @@ make rpm SAVE_IMAGE=1
 | `PUT` | `/api/agent/ssl/files` | Agent 批量回报证书文件内容（单次最多 50 条，单条上限 1 MiB），控制中心转交给等待中的请求后即丢弃 |
 | `GET` | `/api/agent/monitoring` | Agent 使用节点凭证获取本节点进行中监控状态/趋势/清理/开关请求（页面访问时登记，只内存中保留，过期时自动作废，不产生任务记录），单次拉最多 5 条 |
 | `PUT` | `/api/agent/monitoring` | Agent 回报本主机历史查询结果；单次响应最多 4000 样本，超出时带 `truncated:true` 标记、请求体超过上限返回 `400`，只能写凭证所属节点自己的数据；未回报时控制中心等待超时 20 秒后返回 `504` |
+| `GET` | `/api/agent/firewall` | Agent 用节点凭证领取本节点的防火墙查询或变更请求（含剩余期限）；领取后不重复下发 |
+| `PUT` | `/api/agent/firewall` | Agent 回报本节点请求的最新规则状态或执行错误 |
 | `GET` | `/api/nodes/:id/terminal/users` | 获取本机允许的交互账号或已连接 Agent 声明的固定用户列表 |
 | `GET` | `/api/nodes/:id/terminal/sessions` | 获取节点最近 200 条终端会话元数据（不含终端内容）；节点不存在时返回 `404` |
 | `GET` | `/api/nodes/:id/files` | 列出目录内容，参数 `path`（绝对路径，省略时使用节点设置的默认根目录）和 `show_hidden`；返回条目（目录在前、名称升序）、目录/文件计数、文件合计大小、被过滤的隐藏项数量和所在挂载点容量。路径非绝对路径或目标不是目录返回 `400`，路径不存在返回 `404`，路径不在白名单内或功能停用返回 `403`；Agent 通过文件通道读取，未连接 `503`、操作超时 `504` |

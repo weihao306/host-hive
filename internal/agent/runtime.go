@@ -111,8 +111,8 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
-	loops.Add(5)
-	// 监控与告警邮件的 pull channel 共用同一套唤醒/排空循环：唤醒信号合并、
+	loops.Add(6)
+	// 监控、告警邮件与防火墙的 pull channel 共用同一套唤醒/排空循环：唤醒信号合并、
 	// drain 失败只记日志（与证书文件请求一样，在每轮任务长轮询返回后处理）。
 	alertEmailWake, wakeAlertEmail := newAgentWake()
 	wakeAlertEmail()
@@ -120,6 +120,14 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 		defer loops.Done()
 		runAgentPullLoop(ctx, alertEmailWake, func() error {
 			return drainAgentAlertEmails(ctx, client, base, config.Credential, config.NodeID, store)
+		}, logger)
+	}()
+	firewallWake, wakeFirewall := newAgentWake()
+	wakeFirewall()
+	go func() {
+		defer loops.Done()
+		runAgentPullLoop(ctx, firewallWake, func() error {
+			return drainAgentFirewall(ctx, client, base, config.Credential)
 		}, logger)
 	}()
 	monitoringWake, wakeMonitoring := newAgentWake()
@@ -140,7 +148,7 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	}()
 	go func() {
 		defer loops.Done()
-		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, wakeMonitoring, wakeAlertEmail, logger)
+		runAgentTaskLoop(ctx, client, base, config.Credential, config.NodeID, collect, wakeMonitoring, wakeAlertEmail, wakeFirewall, logger)
 	}()
 	loops.Wait()
 	return nil
@@ -216,9 +224,9 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 
 // runAgentTaskLoop 长轮询领取任务并串行执行：控制中心在任务入队后立即唤醒请求，
 // 队列中还有任务时连续处理，直到没有待执行任务才重新挂起等待。
-// 非任务唤醒（证书文件读取请求）也会让领取立即返回空结果（wake 标记），
-// 每轮返回后先拉取并回报文件读取请求，再决定是否需要回退轮询间隔。
-func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring, wakeAlertEmail func(), logger *slog.Logger) {
+// 非任务唤醒（证书文件读取、防火墙请求）也会让领取立即返回空结果（wake 标记），
+// 每轮返回后先拉取并回报文件读取与防火墙请求，再决定是否需要回退轮询间隔。
+func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring, wakeAlertEmail, wakeFirewall func(), logger *slog.Logger) {
 	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
 	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
 	backoff := time.Second
@@ -238,6 +246,7 @@ func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential
 		backoff = time.Second
 		wakeMonitoring()
 		wakeAlertEmail()
+		wakeFirewall()
 		// 控制中心的证书文件查看/下载请求随任务长轮询的唤醒一起送达：
 		// 每轮领取返回后（含被唤醒但无任务时）拉取并回报一次，页面不必等待心跳周期。
 		if fileErr := drainAgentSSLFiles(ctx, client, base, credential); fileErr != nil {

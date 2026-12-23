@@ -57,10 +57,17 @@
 
 | 设计稿 | 内容 | 实现状态 |
 | --- | --- | --- |
-| [端口规则](node-firewall-ports.svg) | 查看、开放及移除区域中的 TCP/UDP 端口或范围。 | 设计完成 |
-| [IP 规则](node-firewall-sources.svg) | IPv4/IPv6 地址或 CIDR，允许、丢弃或拒绝入站流量。 | 设计完成 |
-| [端口转发](node-firewall-forwards.svg) | 将 TCP/UDP 入口转发到本机端口或 IPv4 地址。 | 设计完成 |
+| [端口规则](node-firewall-ports.svg) | 查看、开放及移除区域中的 TCP/UDP 端口或范围。 | 已实现 |
+| [IP 规则](node-firewall-sources.svg) | IPv4/IPv6 地址或 CIDR，允许、丢弃或拒绝入站流量。 | 已实现 |
+| [端口转发](node-firewall-forwards.svg) | 将 TCP/UDP 入口转发到本机端口或 IPv4 地址。 | 已实现 |
 
 - 按区域显示当前规则，分别标注运行时与永久配置；新增和删除前显示实际影响的规则和区域。
 - 首版支持已运行的 firewalld，不自动安装、启动、停用或重载，不接管区域绑定、服务或高级规则。
 - 在目标节点读写 firewalld，控制中心不维护规则副本。Agent 通过按节点授权的专用请求通道读写，旧版本显示不可用。操作失败后重新读取规则；请求超时不自动重试。
+
+### 实现方案
+
+- 页面和分区：`frontend/src/pages/NodeFirewall.svelte`；`?tab=ports|sources|forwards`，默认端口规则。选择区域后重新读取该区域；增删确认显示目标节点、区域和规则。
+- 控制中心：`internal/server/firewall` 提供 `GET|PUT /api/nodes/:id/firewall`。GET 不传 `zone` 时使用默认区域；PUT 校验同源、明确的区域和结构化规则。
+- 执行：`internal/system/firewall` 读写目标节点的 firewalld。Agent 由 `internal/agent/firewall.go` 通过 `GET|PUT /api/agent/firewall` 领取、执行并逐条回报；请求有执行期限，领取后不重复下发。
+- 保存：规则由 firewalld 管理，列表合并运行时和永久配置；停止时不显示规则。两层写入不是原子操作，部分失败或超时后应刷新核对。带日志、速率限制等额外条件的富规则不在当前管理范围。

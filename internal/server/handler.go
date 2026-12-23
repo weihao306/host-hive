@@ -18,6 +18,7 @@ import (
 	alertemailapi "host-hive/internal/server/alertemail"
 	"host-hive/internal/server/auth"
 	fileapi "host-hive/internal/server/files"
+	firewallapi "host-hive/internal/server/firewall"
 	monitoringapi "host-hive/internal/server/monitoring"
 	nginxapi "host-hive/internal/server/nginx"
 	nodesapi "host-hive/internal/server/nodes"
@@ -45,6 +46,7 @@ type Server struct {
 	ssl                           *sslapi.Handler
 	monitoring                    *monitoringapi.Handler
 	alertEmail                    *alertemailapi.Handler
+	firewall                      *firewallapi.Handler
 	terminal                      *terminalapi.Handler
 	allowInsecureAgentConnections bool
 	agents                        *agents.Handler
@@ -103,6 +105,9 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 		}
 		if s.alertEmail != nil {
 			s.alertEmail.Close()
+		}
+		if s.firewall != nil {
+			s.firewall.Close()
 		}
 	}()
 
@@ -237,6 +242,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/terminal", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/monitoring", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/alert-emails", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/firewall", s.auth.RequirePage(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -263,6 +269,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	s.monitoring.Register(r)
 	// 告警邮件 API：开关、邮件配置、测试发送与测试记录。
 	s.alertEmail.Register(r)
+	// 防火墙 API：本机与 Agent 节点的 firewalld 规则读取与变更。
+	s.firewall.Register(r)
 }
 
 // initFeatures wires shared integrations before routes or sampling can use them.
@@ -303,6 +311,11 @@ func (s *Server) initFeatures() {
 		// pull channel 在目标节点执行；唤醒复用与监控相同的回调。
 		s.alertEmail = alertemailapi.New(s.store, s.logger, s.agents.WakeNode)
 	}
+	if s.firewall == nil {
+		// 防火墙规则只保存在目标节点的 firewalld 里：本机由控制中心直接执行，
+		// Agent 通过 pull channel 在目标节点执行；唤醒复用与监控相同的回调。
+		s.firewall = firewallapi.New(s.store, s.logger, s.agents.WakeNode)
+	}
 }
 
 func (s *Server) closeNode(nodeID, reason string) {
@@ -330,4 +343,6 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.PUT("/api/agent/monitoring", s.monitoring.ReportAgentMonitoring)
 	r.GET("/api/agent/alert-emails", s.alertEmail.ListAgentEmails)
 	r.PUT("/api/agent/alert-emails", s.alertEmail.ReportAgentEmails)
+	r.GET("/api/agent/firewall", s.firewall.ListAgentFirewall)
+	r.PUT("/api/agent/firewall", s.firewall.ReportAgentFirewall)
 }

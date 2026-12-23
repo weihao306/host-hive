@@ -87,6 +87,7 @@ files.go                  WSS file channel connection, reconnect and target-side
 terminal.go               WSS terminal connection and PTY session
 monitoring.go             监控历史采集与 pull-channel status/trends/cleanup/switch readback（共用库由 runtime.go 打开）
 alert_email.go            告警邮件 pull-channel 请求执行、测试发送与逐条回报
+firewall.go               防火墙请求领取、目标节点执行与逐条回报
 *_test.go                 随执行逻辑迁移的运行时测试
 ```
 
@@ -154,6 +155,7 @@ ssl/
   pending_store.go        控制中心侧挂起请求登记表：唤醒、投递、超时与关闭
       routes.go / apidoc.go   Route registration and swag response types
     alertemail/              Node SMTP alert-email settings, test sends and Agent pull channel
+    firewall/                节点防火墙状态与规则变更、Agent 请求通道与挂起请求接线
 terminal/
   terminal.go             连接与会话模型、节点注册表、限额常量、节点守卫与会话清理
   terminal_agent.go       Agent 终端 WebSocket：握手与旧连接替换、心跳凭据复核、输出回传
@@ -236,6 +238,7 @@ acme/                     acme.go 管理器与常量；detect.go 环境检测；
                           install.go 安装/升级/账户设置；certificates.go 证书操作；
                           files.go 证书文件解析；command.go 命令执行与输出处理
 files/files.go            目录读取、属性、挂载点、PathWithin 与原子文本读写
+firewall/                 firewalld 状态与区域读取、规则校验与双层写入
 各包 *_test.go            随实现迁移的采集、渲染与系统操作测试
 ```
 
@@ -254,6 +257,7 @@ task.go                   AgentTask、任务类型常量、领取/回报结构
 files.go                  文件列表、新建、重命名、删除、属性、设置结构
 monitoring.go             节点监控状态、trend samples and Agent report structures
 alert_email.go            告警邮件配置、测试记录、Agent pull-channel 请求与回报结构
+firewall.go               防火墙状态、规则、变更请求与 Agent 回报结构
 ```
 
 修改这里的字段属于 API 变更：同步处理器、前端 `frontend/src/lib/types/`、swag 注解与测试。
@@ -279,7 +283,7 @@ src/app.css               全局样式与主题变量（白天/黑夜/跟随系�
 src/pages/                页面级组件，一页一文件：
   Login / Overview / Nodes / NodeDetail / Settings
   Websites / WebsiteEdit（?tab= 分区：domains、url-proxy、redirect、config）
-  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles / NodeMonitoring / NodeAlertEmails
+  SSLCertificates / SSLCertDetail / TaskLogs / Terminal / NodeFiles / NodeMonitoring / NodeAlertEmails / NodeFirewall
 src/lib/api/              按域划分的 fetch 封装：client（基础与错误处理）、
                            auth、nodes、agents、websites、ssl、tasks、files、monitoring、alertEmail
 src/lib/types/            与 pkg/types 对应的 TypeScript 类型

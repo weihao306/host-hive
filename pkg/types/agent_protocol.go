@@ -23,3 +23,8 @@ const AgentFileChannelReadLimit = 8 << 20
 // AgentTerminalMaxMessageBytes 是终端通道单条 JSON 消息的字节上限（输入、调整
 // 大小与心跳），控制中心与 Agent 两端一致。
 const AgentTerminalMaxMessageBytes = 64 * 1024
+
+// AgentCapabilityFirewall 是心跳上报 capabilities 中标识「支持防火墙管理」的能力名。
+// 控制中心据此区分新旧 Agent：不支持该能力的旧版 Agent 在防火墙接口上返回
+// 501「版本过旧」，而不是把请求下发到无法执行的节点。
+const AgentCapabilityFirewall = "firewall"
