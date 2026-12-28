@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`node-ssl.svg`](node-ssl.svg) | SSL 证书列表页：acme.sh 环境栏（版本、默认 CA、账户邮箱、证书目录、自动续期 cron，及升级/续期检查/ACME 设置入口），统计（全部/有效/30 天内到期/签发中/失败），搜索与状态筛选，证书列表。证书状态与到期时间由节点每 30 秒上报。 | 已实现。 |
 | [`node-ssl-acme-missing.svg`](node-ssl-acme-missing.svg) | acme.sh 未安装状态：说明依赖（curl、openssl、crontab，root 或免密 sudo），在线安装（get.acme.sh），Agent 节点经 `acme.install` 任务安装、进度在任务日志查看；「手动上传 tar.gz 离线安装」标注即将支持。 | 在线安装已实现；离线安装未实现，保持「即将支持」。 |
-| [`node-ssl-issue.svg`](node-ssl-issue.svg) | 「申请证书」弹窗：主域名与附加域名（最多 100 个）、验证方式（HTTP / DNS）、HTTP 校验方式（自动写入站点配置 / Webroot 目录 / standalone）、签发预检、证书机构与密钥类型、签发后自动部署到网站。 | 已实现。图中「ECDSA P-256」为示例；实现的 EC 密钥长度为 ec-384（acme.sh 3.1.x 默认），详见 README「SSL 证书管理」。 |
+| [`node-ssl-issue.svg`](node-ssl-issue.svg) | 「申请证书」弹窗：主域名与附加域名（最多 100 个）、验证方式（HTTP / DNS）、HTTP 校验方式（自动写入站点配置 / Webroot 目录 / standalone）、签发预检、证书机构与密钥类型、签发后自动部署到网站。 | 已实现。密钥类型与实现一致：EC 选项为 ec-384（acme.sh 3.1.x 默认，即 ECDSA P-384）；列表行显示通用「ECDSA」，详情页的密钥类型与公钥算法按证书文件实际解析（早期签发的证书可能为 P-256）。 |
 | [`node-ssl-issue-dns.svg`](node-ssl-issue-dns.svg) | DNS 验证子表单：DNS 服务商（节点 acme.sh 的 dnsapi 插件）、API 凭据（加密保存，为到期自动续期写入节点 `~/.acme.sh/account.conf`）、TXT 记录自动添加/手动添加。 | 已实现。手动 TXT 为两阶段：第一阶段返回 TXT 挑战记录，管理员添加后经 continue 接口恢复签发。 |
 | [`node-ssl-detail.svg`](node-ssl-detail.svg) | 证书详情页：域名/SAN、证书机构、序列号、公钥算法、生效/到期时间、SHA-256 指纹、验证方式、自动续期、部署网站；立即续期、重新签发、吊销、删除、部署管理、取消运行中任务，以及证书文件查看/下载。 | 已实现。证书文件按需从节点读取，内容不落库、不写任务日志。 |
 | [`node-ssl-settings.svg`](node-ssl-settings.svg) | 「ACME 设置」弹窗：账户邮箱、默认 CA 与密钥类型、EAB Key ID/HMAC（ZeroSSL）、默认验证方式与 HTTP 校验方式、DNS 服务商与凭据、自动续期开关与续期阈值（天）。 | 已实现。续期执行由节点 acme.sh 自身的 cron 完成，阈值同步为 acme.sh 的 `--days` 参数；关闭自动续期需删除节点上的 cron 条目。 |

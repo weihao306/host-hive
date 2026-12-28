@@ -80,6 +80,8 @@
   <rect x="54" y="733" width="184" height="34" rx="8" fill="#24413D"/>
   <rect x="54" y="733" width="3" height="34" rx="1.5" fill="#54D6B0"/>
   <text x="65" y="754" class="light strong">告警通知</text>
+  <path d="M38 750v35h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <a href="node-firewall-ports.svg"><text x="65" y="790" class="side">防火墙设置</text></a>
 
   <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
   <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>

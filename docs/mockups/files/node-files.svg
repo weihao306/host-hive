@@ -45,6 +45,8 @@
   <text x="59" y="719" class="sans side" font-size="13">安全</text>
   <path d="m209 712 4 4 4-4M38 733v17h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="65" y="754" class="sans side" font-size="13">告警通知</text>
+  <path d="M38 750v35h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="65" y="790" class="sans side" font-size="13">防火墙设置</text>
   <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
   <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="53" y="893" class="sans side" font-size="12">返回节点列表</text>

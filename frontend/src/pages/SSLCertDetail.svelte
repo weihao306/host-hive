@@ -75,7 +75,10 @@
 
   function keyTypeText(cert: SSLCertificate): string {
     if (cert.key_type === "rsa") return "RSA 2048";
-    return "ECDSA P-256";
+    const algo = cert.public_key_algo || "";
+    if (algo.startsWith("ECDSA P-384")) return "ECDSA P-384";
+    if (algo.startsWith("ECDSA P-256")) return "ECDSA P-256";
+    return "ECDSA";
   }
 
   const taskStatusLabels: Record<string, string> = {
@@ -574,7 +577,7 @@
         </div>
         <div>
           <dt>公钥算法</dt>
-          <dd>{cert.public_key_algo || "—"} · {keyTypeText(cert)}</dd>
+          <dd>{cert.public_key_algo || "—"}</dd>
         </div>
         <div>
           <dt>生效时间</dt>

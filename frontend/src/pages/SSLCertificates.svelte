@@ -1178,7 +1178,7 @@
           <label class="radio">
             <span>密钥类型</span>
             <select bind:value={formKeyType}>
-              <option value="ecc">ECDSA P-256（推荐）</option>
+              <option value="ecc">ECDSA P-384（推荐）</option>
               <option value="rsa">RSA 2048</option>
             </select>
             <small>证书有效期 90 天</small>
@@ -1282,7 +1282,7 @@
           <label>
             <span>密钥类型</span>
             <select bind:value={settingsKeyType}>
-              <option value="ecc">ECDSA P-256</option>
+              <option value="ecc">ECDSA P-384</option>
               <option value="rsa">RSA 2048</option>
             </select>
           </label>

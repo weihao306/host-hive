@@ -95,7 +95,7 @@ Server 参数也可放在 JSON5 配置文件中，命令行显式指定的参数
 
 ## SSL 证书管理
 
-SSL 证书基于 acme.sh 签发和管理，支持本机节点和已接纳的 Agent 节点。每个节点有独立的 ACME 环境：acme.sh 安装（从 GitHub 在线安装，离线环境不支持）、升级、强制续期检查（`acme.sh --cron --force`）和 ACME 账户设置（默认 CA、账户邮箱、可选 ZeroSSL EAB 的 kid/hmac）。acme.sh 相关操作在 Agent 节点通过 `acme.install`/`acme.upgrade`/`acme.renew_check`/`acme.settings` 固定任务异步执行，本机节点在控制中心后台异步执行，任务日志沿用「操作 + acme.sh」命名。
+SSL 证书基于 acme.sh 签发和管理，支持本机节点和已接纳的 Agent 节点。每个节点有独立的 ACME 环境：acme.sh 安装（从 GitHub 在线安装，离线环境不支持）、升级、强制续期检查（`acme.sh --cron --force`）和 ACME 账户设置（默认 CA、账户邮箱、可选 ZeroSSL EAB 的 kid/hmac）。acme.sh 相关操作在 Agent 节点通过 `acme.install`/`acme.upgrade`/`acme.renew_check`/`acme.settings` 固定任务异步执行，本机节点在控制中心后台异步执行，任务日志沿用「操作 + acme.sh」命名。密钥类型默认 ECDSA（ec-384，即 ECDSA P-384，acme.sh 3.1.x 默认），也可选择 RSA 2048；详情页的公钥算法按证书文件实际解析，早期签发的证书可能为 P-256。
 
 签发证书时选择验证方式：HTTP 自动（acme.sh 自动放置验证文件）、Webroot（在网站根目录放置验证文件）、Standalone（acme.sh 临时监听 80 口，要求该端口未被占用）、DNS 自动（需提供 DNS 提供商及其凭据，支持泛域名）和手动 TXT（两阶段：第一阶段签发任务解析并保存 CA 要求的 TXT 记录后暂停，管理员在 DNS 服务商处添加记录，再调用 continue 接口恢复签发）。签发成功后证书和密钥保留在 acme.sh 自身的 `<acme主目录>/<域名>` 目录中，控制中心只保存证书元数据（域名、SAN、颁发者、有效期、状态、验证方式）和部署关系，不保存证书文件内容；Agent 节点在每轮任务执行后向控制中心上报本地证书文件的实际有效期和指纹，用于校对记录。证书状态为 `issuing`、`active`、`failed`、`revoked`，剩余有效期（30 天内为即将到期、过期后为已过期）由 Agent 上报或记录的 `not_after` 派生。续期由 acme.sh 安装的 cron 定时任务自动完成：签发和部署均使用 `--install-cert` 复制证书到固定路径并注册 `nginx -s reload`，因此 cron 续期后 Nginx 自动加载新证书，控制中心不另做续期调度；需要立即续期时可在页面手动触发续期或重新签发。
 
