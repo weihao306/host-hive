@@ -256,3 +256,61 @@ func TestCloseRejectsNewRequests(t *testing.T) {
 		t.Fatalf("do after close: %v", err)
 	}
 }
+
+// TestRepulseRewakesWhileWaiting 验证等待回报期间的周期性再唤醒：首次唤醒落在
+// Agent 两次领取之间的空隙而丢失时，再唤醒仍能让请求被领取并回报，而不必等到
+// 超时；请求结束后再唤醒停止，不留下泄漏的定时器。
+func TestRepulseRewakesWhileWaiting(t *testing.T) {
+	woken := make(chan string, 64)
+	store := NewStore[testRequest, testResult](Options[testResult]{
+		ListLimit: 5,
+		Claimed:   false,
+		ResultID:  func(result testResult) string { return result.ID },
+		Wake: func(nodeID string) {
+			select {
+			case woken <- nodeID:
+			default:
+			}
+		},
+		RepulseInterval: 20 * time.Millisecond,
+	})
+
+	outcome := make(chan testOutcome, 1)
+	go func() {
+		result, err := store.Do(context.Background(), "node-1", "req_a1", testRequest{ID: "req_a1", Kind: "test"}, 2*time.Second)
+		outcome <- testOutcome{result: result, err: err}
+	}()
+
+	// register 产生首次唤醒；其后周期性再唤醒持续到达，模拟丢失的唤醒被补上。
+	deadline := time.After(2 * time.Second)
+	wakes := 0
+	for wakes < 3 {
+		select {
+		case got := <-woken:
+			if got != "node-1" {
+				t.Fatalf("wake node %q, want %q", got, "node-1")
+			}
+			wakes++
+		case <-deadline:
+			t.Fatalf("only %d wakes within the wait window, want repeated rewakes", wakes)
+		}
+	}
+
+	// 再唤醒之后回报的结果仍然结束等待。
+	store.Deliver("node-1", []testResult{{ID: "req_a1", Value: "done"}})
+	select {
+	case got := <-outcome:
+		if got.err != nil || got.result.Value != "done" {
+			t.Fatalf("outcome %+v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("deliver after rewake did not reach the waiting request")
+	}
+
+	// 等待结束后不再产生唤醒：短暂观察窗口内唤醒计数保持不变。
+	count := len(woken)
+	time.Sleep(100 * time.Millisecond)
+	if again := len(woken); again != count {
+		t.Fatalf("rewake continued after the request ended: %d -> %d", count, again)
+	}
+}

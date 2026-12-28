@@ -1,5 +1,6 @@
-// 本文件封装 firewall-cmd 的调用：状态检测、区域与规则读取、规则添加与移除。
-// 所有命令都用 exec 参数数组执行、不经过 shell；本进程内的读改写由一把互斥锁
+// 本文件封装 firewall-cmd 的调用：状态检测、区域与规则读取、规则添加与移除；
+// firewalld 启停单独见 state.go。所有命令都用 exec 参数数组执行、不经过 shell；
+// 本进程内的读改写由一把互斥锁
 // 串行化，避免并发请求在「读取现有规则」与「写入」之间交错而误判。每条命令
 // 都接收调用方的 context：排队拿到锁之后与每次实际写入之前都会检查，过期后
 // 不再开始新的写入；命令超时取 context 剩余时间与单命令上限的更短者。命令因
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -23,10 +25,15 @@ import (
 	"host-hive/pkg/types"
 )
 
-// firewalldTimeout 是单条 firewall-cmd 命令的超时上限；调用方 context 的剩余
-// 时间更短时取更短者。firewall-cmd 通常亚秒级返回，卡住时只阻塞本进程的防火墙
-// 操作，不影响其他功能。
+// firewalldTimeout 是单条 firewall-cmd 或 systemctl 命令的超时上限；调用方 context
+// 的剩余时间更短时取更短者。命令通常亚秒级返回，卡住时只阻塞本进程的防火墙操作，
+// 不影响其他功能。
 const firewalldTimeout = 10 * time.Second
+
+// systemdProbeTimeout 是 detectState 前置的 systemctl show 探测的超时上限。unit
+// 状态查询正常为毫秒级，单独收紧上限避免 systemd 异常时把整体状态判定拖到
+// firewall-cmd 超时之后；探测失败或超时一律回退到 firewall-cmd 输出判定。
+const systemdProbeTimeout = 2 * time.Second
 
 // Error 是一次可预期的失败：Code 建议控制中心直接用作 HTTP 状态码（400/404/
 // 422/502/503/504 等），Message 是给用户的中文说明；无法确认是否生效的失败在
@@ -48,24 +55,30 @@ type commandFailure struct {
 
 func (f *commandFailure) Error() string { return f.err.Error() }
 
-// Client 执行 firewall-cmd 命令。mu 串行化本进程内所有读改写：控制台的本机路径
-// 与 Agent 的节点路径可能并发到达，list 与 add/remove 交错会导致误删或漏删。
+// Client 执行 firewall-cmd 与 systemctl 命令。mu 串行化本进程内所有读改写：
+// 控制台的本机路径与 Agent 的节点路径可能并发到达，规则变更与启停交错时也必须
+// 重查状态，避免误操作。
 type Client struct {
-	mu  sync.Mutex
-	run func(ctx context.Context, args ...string) (string, error)
+	mu           sync.Mutex
+	run          func(ctx context.Context, args ...string) (string, error)
+	runSystemctl func(ctx context.Context, args ...string) (string, error)
 }
 
-// NewClient 返回调用真实 firewall-cmd 的客户端。
+// NewClient 返回调用真实 firewall-cmd 与 systemctl 的客户端。
 func NewClient() *Client {
-	return &Client{run: runFirewallCmd}
+	return &Client{run: runFirewallCmd, runSystemctl: runSystemctlCmd}
 }
 
-// runFirewallCmd 以给定参数执行 firewall-cmd 并返回 stdout。参数原样传给
-// exec.CommandContext，不经过 shell，值里的空格与引号不会改变命令结构。命令
-// 超时取单命令上限与 context 剩余时间的更短者；命令因超时或取消被终止时，
-// firewalld 可能已经完成写入，返回包装 context 错误的失败，由调用方按
-// uncertainFailure 处理。
+// runFirewallCmd 以给定参数执行 firewall-cmd 并返回 stdout。
 func runFirewallCmd(ctx context.Context, args ...string) (string, error) {
+	return runSystemCommand(ctx, "firewall-cmd", args...)
+}
+
+// runSystemCommand 以给定参数执行系统命令并返回 stdout。参数原样传给
+// exec.CommandContext，不经过 shell；命令超时取单命令上限与 context 剩余时间的
+// 更短者。命令因超时或取消被终止时可能已经完成写入，返回包装 context 错误的失败，
+// 由调用方按 uncertainFailure 处理。
+func runSystemCommand(ctx context.Context, name string, args ...string) (string, error) {
 	timeout := firewalldTimeout
 	if deadline, ok := ctx.Deadline(); ok {
 		if remaining := time.Until(deadline); remaining < timeout {
@@ -74,13 +87,13 @@ func runFirewallCmd(ctx context.Context, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "firewall-cmd", args...)
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return stdout.String(), fmt.Errorf("firewall-cmd 执行被中断：%w", ctx.Err())
+			return stdout.String(), fmt.Errorf("%s 执行被中断：%w", name, ctx.Err())
 		}
 		detail := strings.TrimSpace(stderr.String())
 		if detail == "" {
@@ -123,10 +136,49 @@ func readError(err error, what string) *Error {
 	return &Error{Code: http.StatusBadGateway, Message: "无法读取防火墙" + what + "：" + commandDetail(err)}
 }
 
-// detectState 判断 firewalld 状态：--state 输出 running 且退出码 0 为运行中；
-// 未运行时 firewall-cmd 输出 not running 并以非零退出；命令不存在或输出无法识别
-// 时为不可用。
+// unitState 是 systemctl show 读取到的 firewalld.service unit 状态。probed 表示
+// 探测成功且输出可解读（至少解析出 LoadState）；其余字段是解析出的原始值，
+// 缺失时为空串。detectState 用它与 firewall-cmd --state 的结果共同判定：
+// loaded + inactive + dead 直接判定 stopped（快速路径）；not-found 只有与
+// 二进制缺失同时出现才判定 not_installed；unit 确认处于活动状态时查询失败
+// 判定 unavailable 而非 stopped。
+type unitState struct {
+	probed      bool
+	loadState   string
+	activeState string
+	subState    string
+}
+
+// missing 报告 unit 确认不存在。
+func (u unitState) missing() bool {
+	return u.probed && u.loadState == "not-found"
+}
+
+// stopped 报告 unit 确认已安装且停止（loaded + inactive/dead）。
+func (u unitState) stopped() bool {
+	return u.probed && u.loadState == "loaded" && u.activeState == "inactive" && u.subState == "dead"
+}
+
+// active 报告 unit 确认已加载且处于活动状态：此时 firewall-cmd 查询失败是
+// D-Bus 等故障而非未运行，输出里的 not running 子串不再作为停止证据。
+func (u unitState) active() bool {
+	return u.probed && u.loadState == "loaded" && (u.activeState == "active" || u.subState == "running")
+}
+
+// detectState 判断 firewalld 状态。先用 systemctl show 探测 unit 状态：已安装
+// 且明确停止（loaded + inactive/dead）直接判定 stopped——firewalld 停止时
+// firewall-cmd --state 可能等待 D-Bus 数秒到十几秒才输出 not running，单靠命令
+// 输出会超时误判为不可用，令启停开关不可用。not_installed 需要双重证据：
+// firewall-cmd 二进制缺失（--state 报 ErrNotFound）且 systemd 确认 unit 也不
+// 存在（LoadState=not-found），缺任何一条证据都判定 unavailable 而不猜测。
+// 回退路径：--state 输出 running 且退出码 0 为运行中，其余输出为不可用；unit
+// 未确认处于活动状态时，失败输出含 not running 子串判定 stopped，否则判定
+// 不可用（D-Bus 故障等不误报停止）。
 func (c *Client) detectState(ctx context.Context) string {
+	unit := c.systemdUnitState(ctx)
+	if unit.stopped() {
+		return types.FirewallStateStopped
+	}
 	out, err := c.run(ctx, "--state")
 	text := strings.ToLower(strings.TrimSpace(out))
 	if err == nil {
@@ -136,12 +188,70 @@ func (c *Client) detectState(ctx context.Context) string {
 		return types.FirewallStateUnavailable
 	}
 	if errors.Is(err, exec.ErrNotFound) {
+		// 二进制缺失：unit 也确认缺失才算未安装；unit 存在或探测失败时
+		// 证据不足，判定不可用。
+		if unit.missing() {
+			return types.FirewallStateNotInstalled
+		}
 		return types.FirewallStateUnavailable
 	}
-	if strings.Contains(text, "not running") || strings.Contains(strings.ToLower(commandDetail(err)), "not running") {
+	if !unit.active() && (strings.Contains(text, "not running") || strings.Contains(strings.ToLower(commandDetail(err)), "not running")) {
 		return types.FirewallStateStopped
 	}
 	return types.FirewallStateUnavailable
+}
+
+// DetectState 只读取 firewalld 运行状态（running/stopped/not_installed/unavailable），
+// 不查询区域与规则：周期采集与「仅状态」查询走这条轻量路径（systemctl show 约
+// 十毫秒，停止时不触发 firewall-cmd --state 的 D-Bus 等待）。仅当请求过期或取消
+// 时返回错误；其余情况返回最准确的状态判定，调用方无需区分「查询失败」与状态。
+func (c *Client) DetectState(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return types.FirewallStateUnavailable, err
+	}
+	state := c.detectState(ctx)
+	if err := ctx.Err(); err != nil {
+		return state, err
+	}
+	return state, nil
+}
+
+// systemdUnitState 通过 systemctl show 读取 firewalld.service 的 unit 状态并
+// 返回解析结果（见 unitState）：probed 表示探测成功且输出可解读。它不做状态
+// 判定，判定由 detectState 结合 firewall-cmd 的结果完成：loaded + inactive +
+// dead 的快速路径在 detectState 里；not-found 是否算未安装要由二进制是否存在
+// 共同决定；active 是否真正可查询必须由 firewall-cmd 确认，D-Bus 故障保持
+// 判定为不可用，不误报 stopped。systemd 探测失败、超时或输出无法解读时
+// probed 为 false，detectState 只按 firewall-cmd 输出判定。
+func (c *Client) systemdUnitState(ctx context.Context) unitState {
+	probeCtx, cancel := context.WithTimeout(ctx, systemdProbeTimeout)
+	defer cancel()
+	out, err := c.runSystemctl(probeCtx, "show", "firewalld.service", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState")
+	if err != nil {
+		return unitState{}
+	}
+	loadState, activeState, subState := parseSystemctlShow(out)
+	return unitState{probed: loadState != "", loadState: loadState, activeState: activeState, subState: subState}
+}
+
+// parseSystemctlShow 解析 systemctl show 的 Key=Value 输出，取出本判定需要的
+// LoadState、ActiveState 与 SubState；缺失的字段保持空串，由调用方按无法解读处理。
+func parseSystemctlShow(out string) (loadState, activeState, subState string) {
+	for _, line := range strings.Split(out, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "LoadState":
+			loadState = strings.TrimSpace(value)
+		case "ActiveState":
+			activeState = strings.TrimSpace(value)
+		case "SubState":
+			subState = strings.TrimSpace(value)
+		}
+	}
+	return loadState, activeState, subState
 }
 
 // Status 返回防火墙状态：zone 为空时使用默认区域。firewalld 未安装或无法查询时
@@ -161,8 +271,8 @@ func (c *Client) status(ctx context.Context, zone string) (types.FirewallStatus,
 	status := types.FirewallStatus{State: c.detectState(ctx), Zones: []string{}, Rules: []types.FirewallRule{}}
 	switch status.State {
 	case types.FirewallStateRunning:
-	case types.FirewallStateStopped:
-		// 区域与规则查询依赖运行中的 daemon：停止时只如实返回 stopped，
+	case types.FirewallStateStopped, types.FirewallStateNotInstalled:
+		// 区域与规则查询依赖运行中的 daemon：停止或未安装时只如实返回状态，
 		// 区域与规则为空，不读取也不报错。
 		return status, nil
 	default:
@@ -221,52 +331,93 @@ func listOption(kind string) string {
 	}
 }
 
-// kindLabel 是规则类型的中文标签，用于错误说明。
-func kindLabel(kind string) string {
-	switch kind {
-	case types.FirewallRuleSources:
-		return "IP"
-	case types.FirewallRuleForwards:
-		return "转发"
-	default:
-		return "端口"
-	}
-}
-
 // listRules 读取区域三类规则并按归一化结果合并：Runtime 表示运行时配置包含该
 // 规则，Permanent 表示持久配置包含它。解析不了或无法归一化的条目（例如带高级
 // 选项的 rich rule）被跳过，不会出现在返回列表里，因此也永远不会被当作删除
 // 候选。任何一层读取失败都如实报错，不伪装成「没有规则」。
+//
+// 运行时与持久各用一次 firewall-cmd --list-all：分段文本沿用与逐类查询相同的
+// 解析器，结果与分别读取 --list-ports/--list-rich-rules/--list-forward-ports
+// 等价，命令数从六次降为两次（实测读回耗时约减半）。
 func (c *Client) listRules(ctx context.Context, zone string) ([]types.FirewallRule, error) {
+	runtimeAll, err := c.run(ctx, "--zone="+zone, "--list-all")
+	if err != nil {
+		return nil, readError(err, "运行时规则")
+	}
+	permanentAll, err := c.run(ctx, "--zone="+zone, "--permanent", "--list-all")
+	if err != nil {
+		return nil, readError(err, "持久规则")
+	}
 	merged := make(map[types.FirewallRuleSpec]*types.FirewallRule)
-	addLayer := func(kind, output string, isRuntime bool) {
-		for spec := range parseRules(kind, output) {
-			rule := merged[spec]
-			if rule == nil {
-				rule = &types.FirewallRule{FirewallRuleSpec: spec}
-				merged[spec] = rule
-			}
-			if isRuntime {
-				rule.Runtime = true
-			} else {
-				rule.Permanent = true
+	mark := func(output string, isRuntime bool) {
+		sections := listAllSections(output)
+		for _, kind := range []string{types.FirewallRulePorts, types.FirewallRuleSources, types.FirewallRuleForwards} {
+			for spec := range parseRules(kind, sections[listAllSectionName(kind)]) {
+				rule := merged[spec]
+				if rule == nil {
+					rule = &types.FirewallRule{FirewallRuleSpec: spec}
+					merged[spec] = rule
+				}
+				if isRuntime {
+					rule.Runtime = true
+				} else {
+					rule.Permanent = true
+				}
 			}
 		}
 	}
-	for _, kind := range []string{types.FirewallRulePorts, types.FirewallRuleSources, types.FirewallRuleForwards} {
-		option := listOption(kind)
-		runtimeOut, err := c.run(ctx, "--zone="+zone, option)
-		if err != nil {
-			return nil, readError(err, kindLabel(kind)+"规则")
-		}
-		addLayer(kind, runtimeOut, true)
-		permanentOut, err := c.run(ctx, "--permanent", "--zone="+zone, option)
-		if err != nil {
-			return nil, readError(err, "持久"+kindLabel(kind)+"规则")
-		}
-		addLayer(kind, permanentOut, false)
-	}
+	mark(runtimeAll, true)
+	mark(permanentAll, false)
 	return sortRules(merged), nil
+}
+
+// listAllSectionName 返回规则类型在 --list-all 输出中对应的分段名。
+func listAllSectionName(kind string) string {
+	switch kind {
+	case types.FirewallRuleSources:
+		return "rich rules"
+	case types.FirewallRuleForwards:
+		return "forward-ports"
+	default:
+		return "ports"
+	}
+}
+
+// listAllSectionLine 匹配 --list-all 输出的分段行：两空格缩进加「键: 值」。
+// 区域头行（无缩进）与富规则条目等续行（缩进更深、键后不是冒号）不匹配。
+var listAllSectionLine = regexp.MustCompile(`^  ([a-z][a-z -]*):(.*)$`)
+
+// listAllSections 把 --list-all 输出切分为按分段名的文本。分段行形如「键: 值」，
+// 续行（如富规则条目）归入最近的分段。缺失的分段返回空串，调用方按该类型没有
+// 规则处理。
+func listAllSections(output string) map[string]string {
+	sections := make(map[string]string)
+	current := ""
+	var lines []string
+	flush := func() {
+		if current != "" {
+			sections[current] = strings.Join(lines, "\n")
+		}
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if match := listAllSectionLine.FindStringSubmatch(line); match != nil {
+			flush()
+			current = match[1]
+			if inline := strings.TrimSpace(match[2]); inline != "" {
+				lines = []string{inline}
+			} else {
+				lines = nil
+			}
+			continue
+		}
+		if current != "" {
+			if trimmed := strings.TrimSpace(line); trimmed != "" {
+				lines = append(lines, trimmed)
+			}
+		}
+	}
+	flush()
+	return sections
 }
 
 // sortRules 把合并结果排成稳定顺序：先按规则类型，再按端口、协议、来源、动作、
@@ -366,8 +517,10 @@ func (c *Client) Apply(ctx context.Context, change types.FirewallChange) (types.
 	case types.FirewallStateRunning:
 	case types.FirewallStateStopped:
 		return status, &Error{Code: http.StatusUnprocessableEntity, Message: "firewalld 未运行，无法修改防火墙规则；请先启动 firewalld"}
+	case types.FirewallStateNotInstalled:
+		return status, &Error{Code: http.StatusServiceUnavailable, Message: "该节点上的 firewalld 未安装，无法修改防火墙规则"}
 	default:
-		return status, &Error{Code: http.StatusServiceUnavailable, Message: "该节点上的 firewalld 不可用（未安装或无法查询），无法修改防火墙规则"}
+		return status, &Error{Code: http.StatusServiceUnavailable, Message: "该节点上的 firewalld 不可用（无法查询），无法修改防火墙规则"}
 	}
 	zones, defaultZone, err := c.zoneInfo(ctx)
 	if err != nil {

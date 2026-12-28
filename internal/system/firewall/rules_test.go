@@ -99,9 +99,36 @@ func TestNormalizeSourceAddresses(t *testing.T) {
 	}
 }
 
+func TestNormalizeForwardPortErrors(t *testing.T) {
+	cases := []struct {
+		name, port, target, want string
+	}{
+		{"empty ingress", "", "443", "请填写入口端口"},
+		{"blank ingress", " \t", "443", "请填写入口端口"},
+		{"ingress range", "80-90", "443", "入口端口必须为 1–65535 的单个端口"},
+		{"ingress above limit", "65536", "443", "入口端口必须为 1–65535 的单个端口"},
+		{"nonnumeric ingress", "http", "443", "入口端口必须为 1–65535 的单个端口"},
+		{"empty target", "8443", "", "请填写目标端口"},
+		{"blank target", "8443", " \t", "请填写目标端口"},
+		{"target range", "8443", "80-90", "目标端口必须为 1–65535 的单个端口"},
+		{"target below limit", "8443", "0", "目标端口必须为 1–65535 的单个端口"},
+		{"nonnumeric target", "8443", "https", "目标端口必须为 1–65535 的单个端口"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NormalizeChange(types.FirewallChange{Zone: "public", Operation: types.FirewallOperationAdd, Rule: types.FirewallRuleSpec{
+				Kind: types.FirewallRuleForwards, Port: tc.port, Protocol: types.FirewallProtocolTCP, ToPort: tc.target,
+			}})
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("NormalizeChange error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeForwardAddress(t *testing.T) {
 	normalized, err := NormalizeChange(types.FirewallChange{Zone: "public", Operation: types.FirewallOperationAdd, Rule: types.FirewallRuleSpec{
-		Kind: types.FirewallRuleForwards, Port: "080", Protocol: types.FirewallProtocolTCP, ToPort: "08080", ToAddress: " 192.168.1.5 ",
+		Kind: types.FirewallRuleForwards, Port: " 080 ", Protocol: types.FirewallProtocolTCP, ToPort: " 08080 ", ToAddress: " 192.168.1.5 ",
 	}})
 	if err != nil {
 		t.Fatalf("normalize forward: %v", err)

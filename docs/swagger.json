@@ -4278,7 +4278,7 @@
         },
         "/api/nodes/{id}/firewall": {
             "get": {
-                "description": "返回节点 firewalld 状态（running/stopped/unavailable）、区域列表与指定区域的规则；zone 省略时使用默认区域。每条规则标注是否位于运行时与持久配置。firewalld 未运行时区域与规则查询依赖运行中的 daemon，直接返回 stopped 与空区域、空规则，不报错也不伪装成查无规则；运行中的读取失败会如实报错。本机节点由控制中心直接读取；Agent 节点经专用 pull channel 在目标节点读取，旧版 Agent（心跳能力不含 firewall）返回 state=unavailable。需要管理员会话。",
+                "description": "返回节点 firewalld 状态（running/stopped/unavailable）、区域列表与指定区域的规则；zone 省略时使用默认区域。每条规则标注是否位于运行时与持久配置。firewalld 未运行时区域与规则查询依赖运行中的 daemon，直接返回 stopped 与空区域、空规则，不报错也不伪装成查无规则；运行中的读取失败会如实报错。本机节点由控制中心直接读取；Agent 节点经专用 pull channel 在目标节点读取，旧版 Agent（心跳能力不含 firewall）返回 state=unavailable。view 参数把状态与规则查询分离：省略或空保持旧契约（完整状态与规则，Agent 节点实时读取）；view=state 只返回最新状态观测（observed_at 为观测时间，needs_refresh 表示观测已过期），Agent 节点经 pull channel 在目标节点读取；view=rules 实时读取区域与规则，Agent 节点同样实时读取。view=state 与 view=rules 需要 Agent 心跳能力 firewall-view，旧版 Agent 返回 503 而不是把忽略参数后的空规则当成真实空规则。fresh=1 仅适用于 view=state：实时核验节点状态、绕过观测缓存，用于启停结果待核对后的重新核对；需要 Agent 心跳能力 firewall-state-fresh，旧版 Agent 返回 503；本机节点的状态查询本就是实时探测，fresh 不改变本机行为。需要管理员会话。",
                 "produces": [
                     "application/json"
                 ],
@@ -4299,6 +4299,18 @@
                         "description": "区域名称，省略时使用默认区域",
                         "name": "zone",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "查询模式：省略为完整状态，state 仅状态观测，rules 实时区域与规则",
+                        "name": "view",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "仅 view=state：实时核验节点状态（绕过观测缓存）；需要 Agent 能力 firewall-state-fresh",
+                        "name": "fresh",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4309,7 +4321,7 @@
                         }
                     },
                     "400": {
-                        "description": "区域名称无效",
+                        "description": "区域名称、view 或 fresh 参数无效",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -4328,6 +4340,12 @@
                     },
                     "502": {
                         "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "Agent 版本过旧，不支持状态与规则分离查询或状态实时核验",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -4427,6 +4445,95 @@
                     },
                     "504": {
                         "description": "节点未响应或执行超时（状态不确定，请刷新后核对）",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/firewall/state": {
+            "put": {
+                "description": "将节点 firewalld 切换到目标运行状态，关键路径只到「实时核验目标状态」：目标状态一致时不执行命令，否则执行与先前相同的 systemctl start/stop 并实时核验，确认后立即返回只带 state 的状态（区域与规则为空），前端在确认后另行加载规则。SQLite 落盘（Agent 节点）与规则加载都移出等待路径。只执行 systemctl start/stop，不修改开机自启；命令失败、超时或最终状态不符时返回错误并要求刷新，不自动反向操作也不自动重发命令。本机直接执行，Agent 通过现有 claimed pull channel 下发；同时要求心跳能力 firewall 与 firewall-state，旧版 Agent 仍可查看和编辑规则但不下发启停。写请求要求同源 Origin，需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "防火墙"
+                ],
+                "summary": "启动或停止节点 firewalld",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "目标运行状态，running 必须明确为 true 或 false",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.FirewallStateChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "确认后的状态（只带 state）与可以启停能力",
+                        "schema": {
+                            "$ref": "#/definitions/types.FirewallStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求格式无效或 running 遗漏、为 null",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "501": {
+                        "description": "Agent 版本过旧，不支持防火墙启停",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败或最终状态不符，请刷新核对",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "节点上的 firewalld 或 systemctl 不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应、核验被中断或执行超时，结果待核对，请刷新后重新查询状态",
                         "schema": {
                             "$ref": "#/definitions/server.apiError"
                         }
@@ -8545,11 +8652,21 @@
                 "change": {
                     "$ref": "#/definitions/types.FirewallChange"
                 },
+                "fresh": {
+                    "description": "Fresh marks a live verification for view=state: the Agent bypasses the\nobservation cache and probes the state directly. Only meaningful together\nwith View=state; ignored by other modes and by Agents without the\nfirewall-state-fresh capability.",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
                 "remaining_millis": {
                     "type": "integer"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "view": {
+                    "type": "string"
                 },
                 "zone": {
                     "type": "string"
@@ -9950,10 +10067,29 @@
                 }
             }
         },
+        "types.FirewallStateChange": {
+            "type": "object",
+            "properties": {
+                "running": {
+                    "type": "boolean"
+                }
+            }
+        },
         "types.FirewallStatus": {
             "type": "object",
             "properties": {
+                "can_set_running": {
+                    "type": "boolean"
+                },
                 "default_zone": {
+                    "type": "string"
+                },
+                "needs_refresh": {
+                    "description": "NeedsRefresh 表示观测已过期（超过两个采样周期），页面据此显示「待刷新」\n并重新查询；缺省为 false。",
+                    "type": "boolean"
+                },
+                "observed_at": {
+                    "description": "ObservedAt 是状态观测时间（RFC3339，UTC）：view=state 回报最近一次观测\n的时间，实时读取回报本次读取时间。旧契约与实时规则响应省略该字段。",
                     "type": "string"
                 },
                 "rules": {

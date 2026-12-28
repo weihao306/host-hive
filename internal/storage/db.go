@@ -71,7 +71,7 @@ func Open(path string) (*Store, error) {
 	}
 	sqlDB.SetConnMaxLifetime(time.Hour)
 
-	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}, &MetricHistory{}, &MetricAggregate{}, &MonitorSetting{}, &AlertEmailSettings{}, &AlertEmail{}, &AlertNotificationLog{}); err != nil {
+	if err := db.AutoMigrate(&Node{}, &NodeMetric{}, &Website{}, &AuthCredential{}, &AuthSession{}, &AgentEnrollment{}, &AgentCredential{}, &AgentTask{}, &TerminalSession{}, &SSLCertificate{}, &SSLSetting{}, &SSLDNSCredential{}, &FileSetting{}, &MetricHistory{}, &MetricAggregate{}, &MonitorSetting{}, &AlertEmailSettings{}, &AlertEmail{}, &AlertNotificationLog{}, &FirewallState{}); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}

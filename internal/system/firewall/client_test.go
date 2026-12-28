@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,14 +20,20 @@ import (
 // 与真实 firewalld 的运行时/持久双层语义一致。fail 注入执行失败；
 // mergeAdjacent 打开时模拟 firewalld 把相邻/重叠的同协议端口范围合并成一条。
 type fakeFirewalld struct {
-	missing       bool // 未安装：命令不存在
-	notRunning    bool // 已安装但未运行
-	mergeAdjacent bool // 添加端口时合并相邻/重叠范围
-	zones         []string
-	defaultZone   string
-	rules         map[string][]string
-	fail          func(args []string) error
-	calls         [][]string
+	missing            bool // 未安装：命令不存在
+	notRunning         bool // 已安装但未运行
+	mergeAdjacent      bool // 添加端口时合并相邻/重叠范围
+	zones              []string
+	defaultZone        string
+	rules              map[string][]string
+	fail               func(args []string) error
+	calls              [][]string
+	systemctlFail      func(args []string) error
+	systemctlKeepState bool
+	systemctlCalls     [][]string
+	stateHook          func()
+	systemdView        string // systemctl show firewalld.service 的固定输出；为空时按 missing/notRunning 推导
+	stateErr           error  // --state 查询失败的注入错误（模拟 D-Bus 等待超时等），优先于 missing/notRunning
 }
 
 func newFake(zones []string, defaultZone string) *fakeFirewalld {
@@ -51,6 +58,19 @@ func (f *fakeFirewalld) remove(layer, zone, kind, token string) {
 			return
 		}
 	}
+}
+
+// listAll 按真实输出格式拼接指定层与区域的 --list-all 结果：区域头行、
+// ports 与 forward-ports 内联分段、rich rules 分段加制表缩进条目。
+func (f *fakeFirewalld) listAll(layer, zone string) string {
+	lines := []string{zone + " (default, active)"}
+	lines = append(lines, "  ports: "+strings.Join(f.rules[f.key(layer, zone, types.FirewallRulePorts)], " "))
+	lines = append(lines, "  forward-ports: "+strings.Join(f.rules[f.key(layer, zone, types.FirewallRuleForwards)], " "))
+	lines = append(lines, "  rich rules: ")
+	for _, rule := range f.rules[f.key(layer, zone, types.FirewallRuleSources)] {
+		lines = append(lines, "\t"+rule)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // listOptionFor 在参数里找到读取规则的选项（客户端把 --zone 放在选项前面）。
@@ -189,6 +209,12 @@ func (f *fakeFirewalld) run(ctx context.Context, args ...string) (string, error)
 
 	switch args[0] {
 	case "--state":
+		if f.stateHook != nil {
+			f.stateHook()
+		}
+		if f.stateErr != nil {
+			return "", f.stateErr
+		}
 		if f.missing {
 			return "", fmt.Errorf("exec: %q not found: %w", "firewall-cmd", exec.ErrNotFound)
 		}
@@ -200,6 +226,14 @@ func (f *fakeFirewalld) run(ctx context.Context, args ...string) (string, error)
 		return strings.Join(f.zones, " "), nil
 	case "--get-default-zone":
 		return f.defaultZone, nil
+	}
+	if slices.Contains(args, "--list-all") {
+		if f.fail != nil {
+			if err := f.fail(args); err != nil {
+				return "", err
+			}
+		}
+		return f.listAll(layer, zone), nil
 	}
 	if kind := listOptionFor(args); kind != "" {
 		if f.fail != nil {
@@ -251,8 +285,37 @@ func hasPrefixAny(args []string, prefix string) bool {
 	return false
 }
 
+func (f *fakeFirewalld) runSystemctl(ctx context.Context, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("systemctl 执行被中断：%w", err)
+	}
+	// systemctl show 探测：只返回预设的 unit 视图，不计入 systemctlCalls（那里只
+	// 记录 start/stop 变更），也不受 systemctlFail 影响。未预设视图时返回错误，
+	// 模拟 systemd 探测不可用，让 detectState 回退到 firewall-cmd 判定。
+	if len(args) > 0 && args[0] == "show" {
+		if f.systemdView == "" {
+			return "", fmt.Errorf("systemctl show 探测不可用")
+		}
+		return f.systemdView, nil
+	}
+	f.systemctlCalls = append(f.systemctlCalls, args)
+	if len(args) != 3 || args[0] != "--no-ask-password" ||
+		(args[1] != "start" && args[1] != "stop") || args[2] != "firewalld.service" {
+		return "", fmt.Errorf("unexpected systemctl arguments: %v", args)
+	}
+	if f.systemctlFail != nil {
+		if err := f.systemctlFail(args); err != nil {
+			return "", err
+		}
+	}
+	if !f.systemctlKeepState {
+		f.notRunning = args[1] == "stop"
+	}
+	return "", nil
+}
+
 func newTestClient(f *fakeFirewalld) *Client {
-	return &Client{run: f.run}
+	return &Client{run: f.run, runSystemctl: f.runSystemctl}
 }
 
 func runningFake(t *testing.T) (*Client, *fakeFirewalld) {
@@ -306,7 +369,7 @@ func TestStatusRunningReadErrorReportsFailure(t *testing.T) {
 	client, f := runningFake(t)
 	// 运行中的规则读取失败必须如实报错，不能伪装成「没有规则」。
 	f.fail = func(args []string) error {
-		if listOptionFor(args) != "" {
+		if listOptionFor(args) != "" || slices.Contains(args, "--list-all") {
 			return errors.New("firewall-cmd: simulated read failure")
 		}
 		return nil
@@ -339,15 +402,114 @@ func TestStatusStoppedReturnsEmptyWithoutDaemonReads(t *testing.T) {
 	}
 }
 
-func TestStatusUnavailableWhenNotInstalled(t *testing.T) {
+func TestDetectStateStoppedViaSystemdSkipsFirewallCmd(t *testing.T) {
+	// firewalld 已安装但停止：systemd 明确 inactive/dead 时直接判定 stopped，
+	// 不再调用 firewall-cmd --state。停止时该命令会等待 D-Bus 数秒到十几秒才超时，
+	// 旧实现因此把已停止误判为不可用，令启停开关不可点击（本次修复的核心场景）。
+	f := newFake(nil, "")
+	f.systemdView = "LoadState=loaded\nActiveState=inactive\nSubState=dead\n"
+	// 若代码错误地回退到 firewall-cmd，--state 会返回该超时错误，使断言失败。
+	f.stateErr = fmt.Errorf("firewall-cmd 执行被中断：%w", context.DeadlineExceeded)
+
+	status, err := newTestClient(f).Status(context.Background(), "")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.State != types.FirewallStateStopped {
+		t.Fatalf("state = %q, want stopped", status.State)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("calls = %v, want firewall-cmd not invoked when systemd confirms stopped", f.calls)
+	}
+}
+
+func TestDetectStateActiveUnitButQueryFailureStaysUnavailable(t *testing.T) {
+	// unit 处于 active 但 firewall-cmd 查询失败（D-Bus 故障等）时仍判定不可用，
+	// 不因查询失败误报 stopped：systemd 探测只对「明确停止」短路，active 一律回退，
+	// 由 firewall-cmd 的输出决定最终状态（保持 unavailable 的既有约束）。
+	f := newFake([]string{"public"}, "public")
+	f.systemdView = "LoadState=loaded\nActiveState=active\nSubState=running\n"
+	f.stateErr = errors.New("Failed to get D-Bus connection")
+
+	status, err := newTestClient(f).Status(context.Background(), "")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.State != types.FirewallStateUnavailable {
+		t.Fatalf("state = %q, want unavailable", status.State)
+	}
+	if len(f.calls) != 1 || f.calls[0][0] != "--state" {
+		t.Fatalf("calls = %v, want firewall-cmd --state consulted for an active unit", f.calls)
+	}
+}
+
+func TestParseSystemctlShowExtractsUnitStates(t *testing.T) {
+	out := "LoadState=loaded\nActiveState=inactive\nSubState=dead\n"
+	load, active, sub := parseSystemctlShow(out)
+	if load != "loaded" || active != "inactive" || sub != "dead" {
+		t.Fatalf("parseSystemctlShow = %q/%q/%q, want loaded/inactive/dead", load, active, sub)
+	}
+	// 缺失字段保持空串，无法解读的调用方据此回退。
+	load, active, sub = parseSystemctlShow("ActiveState=active\n")
+	if load != "" || active != "active" || sub != "" {
+		t.Fatalf("parseSystemctlShow = %q/%q/%q, want empty/active/empty", load, active, sub)
+	}
+}
+
+func TestStatusNotInstalledWhenCommandMissing(t *testing.T) {
+	// not_installed 需要双重证据：firewall-cmd 二进制缺失且 systemd 确认 unit
+	// 也不存在（LoadState=not-found）。
+	f := newFake(nil, "")
+	f.missing = true
+	f.systemdView = "LoadState=not-found\nActiveState=inactive\nSubState=dead\n"
+	status, err := newTestClient(f).Status(context.Background(), "")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.State != types.FirewallStateNotInstalled || len(status.Rules) != 0 {
+		t.Fatalf("status = %+v, want not_installed with no rules", status)
+	}
+}
+
+func TestDetectStateMissingBinaryWithActiveUnitIsUnavailable(t *testing.T) {
+	// 二进制缺失但 unit 确认存在且活动：证据不足以判定未安装，判定不可用。
+	f := newFake(nil, "")
+	f.missing = true
+	f.systemdView = "LoadState=loaded\nActiveState=active\nSubState=running\n"
+	status, err := newTestClient(f).Status(context.Background(), "")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.State != types.FirewallStateUnavailable {
+		t.Fatalf("state = %q, want unavailable", status.State)
+	}
+}
+
+func TestDetectStateMissingBinaryWithoutProbeIsUnavailable(t *testing.T) {
+	// 二进制缺失且 systemd 探测不可用：unit 状态未确认，判定不可用而非未安装。
 	f := newFake(nil, "")
 	f.missing = true
 	status, err := newTestClient(f).Status(context.Background(), "")
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if status.State != types.FirewallStateUnavailable || len(status.Rules) != 0 {
-		t.Fatalf("status = %+v, want unavailable with no rules", status)
+	if status.State != types.FirewallStateUnavailable {
+		t.Fatalf("state = %q, want unavailable", status.State)
+	}
+}
+
+func TestDetectStateActiveUnitIgnoresNotRunningSubstring(t *testing.T) {
+	// unit 确认活动但 --state 失败且失败输出含 not running：D-Bus 故障等不应
+	// 误报 stopped，判定不可用。
+	f := newFake([]string{"public"}, "public")
+	f.systemdView = "LoadState=loaded\nActiveState=active\nSubState=running\n"
+	f.stateErr = errors.New("FirewallD is not running")
+	status, err := newTestClient(f).Status(context.Background(), "")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if status.State != types.FirewallStateUnavailable {
+		t.Fatalf("state = %q, want unavailable", status.State)
 	}
 }
 
@@ -716,5 +878,293 @@ func TestSourceRulesSortByAction(t *testing.T) {
 		if actions[i] != want[i] {
 			t.Fatalf("actions = %v, want %v sorted by action", actions, want)
 		}
+	}
+}
+
+func TestSetRunningStartsWithFixedSystemctlArgs(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	status, err := client.SetRunning(context.Background(), true)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if status.State != types.FirewallStateRunning || status.Zone != "public" {
+		t.Fatalf("status = %+v, want running public", status)
+	}
+	if len(f.systemctlCalls) != 1 {
+		t.Fatalf("systemctl calls = %v, want one", f.systemctlCalls)
+	}
+	args := f.systemctlCalls[0]
+	if len(args) != 3 || args[0] != "--no-ask-password" || args[1] != "start" || args[2] != "firewalld.service" {
+		t.Fatalf("systemctl args = %v, want fixed start argv", args)
+	}
+}
+
+func TestSetRunningStopsAndReturnsEmptyRules(t *testing.T) {
+	client, f := runningFake(t)
+	status, err := client.SetRunning(context.Background(), false)
+	if err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if status.State != types.FirewallStateStopped || len(status.Zones) != 0 || len(status.Rules) != 0 {
+		t.Fatalf("status = %+v, want stopped with empty zones and rules", status)
+	}
+	if len(f.systemctlCalls) != 1 || len(f.systemctlCalls[0]) != 3 || f.systemctlCalls[0][1] != "stop" {
+		t.Fatalf("systemctl calls = %v, want one stop", f.systemctlCalls)
+	}
+}
+
+func TestSetRunningIsIdempotent(t *testing.T) {
+	client, f := runningFake(t)
+	if _, err := client.SetRunning(context.Background(), true); err != nil {
+		t.Fatalf("already running: %v", err)
+	}
+	if len(f.systemctlCalls) != 0 {
+		t.Fatalf("running target executed systemctl: %v", f.systemctlCalls)
+	}
+	f.notRunning = true
+	if _, err := client.SetRunning(context.Background(), false); err != nil {
+		t.Fatalf("already stopped: %v", err)
+	}
+	if len(f.systemctlCalls) != 0 {
+		t.Fatalf("stopped target executed systemctl: %v", f.systemctlCalls)
+	}
+}
+
+func TestSetRunningReportsCommandFailureAndTimeout(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	f.systemctlFail = func(args []string) error { return errors.New("systemctl: simulated failure") }
+	_, err := client.SetRunning(context.Background(), true)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadGateway || !strings.Contains(apiErr.Message, "状态不确定") {
+		t.Fatalf("failure err = %v, want 502 with uncertain state", err)
+	}
+
+	client, f = runningFake(t)
+	f.notRunning = true
+	f.systemctlFail = func(args []string) error {
+		return fmt.Errorf("systemctl 执行被中断：%w", context.DeadlineExceeded)
+	}
+	_, err = client.SetRunning(context.Background(), true)
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusGatewayTimeout || !strings.Contains(apiErr.Message, "刷新") {
+		t.Fatalf("timeout err = %v, want 504 with refresh advice", err)
+	}
+}
+
+func TestSetRunningRejectsFinalStateMismatch(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	f.systemctlKeepState = true
+	status, err := client.SetRunning(context.Background(), true)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadGateway || !strings.Contains(apiErr.Message, "最终状态") {
+		t.Fatalf("mismatch err = %v, want final-state error", err)
+	}
+	if status.State != types.FirewallStateStopped {
+		t.Fatalf("status = %+v, want the observed stopped state", status)
+	}
+	if len(f.systemctlCalls) != 1 || f.systemctlCalls[0][1] != "start" {
+		t.Fatalf("systemctl calls = %v, want no automatic reverse stop", f.systemctlCalls)
+	}
+}
+
+func TestSetRunningUnavailableAndReadFailureAfterStart(t *testing.T) {
+	client, f := runningFake(t)
+	f.missing = true
+	_, err := client.SetRunning(context.Background(), true)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("missing err = %v, want 503", err)
+	}
+	if len(f.systemctlCalls) != 0 {
+		t.Fatalf("missing firewalld executed systemctl: %v", f.systemctlCalls)
+	}
+
+	client, f = runningFake(t)
+	f.notRunning = true
+	f.fail = func(args []string) error {
+		if hasPrefixAny(args, "--list-") {
+			return errors.New("rules read failed")
+		}
+		return nil
+	}
+	_, err = client.SetRunning(context.Background(), true)
+	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "请先刷新") {
+		t.Fatalf("read-back err = %v, want refresh advice", err)
+	}
+	if len(f.systemctlCalls) != 1 || f.systemctlCalls[0][1] != "start" {
+		t.Fatalf("systemctl calls = %v, want no automatic reverse stop", f.systemctlCalls)
+	}
+}
+
+func TestSetRunningRechecksContextBeforeCommand(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	ctx, cancel := context.WithCancel(context.Background())
+	f.stateHook = cancel
+	_, err := client.SetRunning(ctx, true)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusGatewayTimeout {
+		t.Fatalf("cancelled err = %v, want 504", err)
+	}
+	if len(f.systemctlCalls) != 0 {
+		t.Fatalf("cancelled request executed systemctl: %v", f.systemctlCalls)
+	}
+}
+
+func TestListAllSectionsParsesRealOutput(t *testing.T) {
+	// 真实 --list-all 输出格式：区域头行、多个分段、富规则分段后跟制表缩进条目。
+	output := "public (default, active)\n" +
+		"  target: default\n" +
+		"  ingress-priority: 0\n" +
+		"  egress-priority: 0\n" +
+		"  icmp-block-inversion: no\n" +
+		"  interfaces:\n" +
+		"  sources: 10.0.0.0/8\n" +
+		"  services: ssh\n" +
+		"  ports: 80/tcp 443/tcp\n" +
+		"  protocols:\n" +
+		"  forward: yes\n" +
+		"  masquerade: no\n" +
+		"  forward-ports: port=80:proto=tcp:toport=8080:toaddr=\n" +
+		"  source-ports:\n" +
+		"  icmp-blocks:\n" +
+		"  rich rules: \n" +
+		"\trule family=\"ipv4\" source address=\"192.0.2.0/24\" accept\n" +
+		"\trule family=\"ipv4\" source address=\"192.0.3.0/24\" reject\n"
+	sections := listAllSections(output)
+	if got := sections["ports"]; got != "80/tcp 443/tcp" {
+		t.Fatalf("ports section = %q, want both tokens", got)
+	}
+	wantRich := "rule family=\"ipv4\" source address=\"192.0.2.0/24\" accept\n" +
+		"rule family=\"ipv4\" source address=\"192.0.3.0/24\" reject"
+	if got := sections["rich rules"]; got != wantRich {
+		t.Fatalf("rich rules section = %q, want tab-indented entries joined", got)
+	}
+	if got := sections["forward-ports"]; got != "port=80:proto=tcp:toport=8080:toaddr=" {
+		t.Fatalf("forward-ports section = %q", got)
+	}
+	if got := sections["services"]; got != "ssh" {
+		t.Fatalf("services section = %q", got)
+	}
+	if _, ok := sections["interfaces"]; !ok {
+		t.Fatal("empty section missing")
+	}
+	if _, ok := sections["public (default, active)"]; ok {
+		t.Fatal("zone header treated as a section")
+	}
+	if _, ok := sections["sources"]; !ok {
+		t.Fatal("sources section missing")
+	}
+}
+
+func TestDetectStateOnlyProbesState(t *testing.T) {
+	client, f := runningFake(t)
+	state, err := client.DetectState(context.Background())
+	if err != nil || state != types.FirewallStateRunning {
+		t.Fatalf("detect = %q, %v; want running", state, err)
+	}
+	if len(f.calls) != 1 || f.calls[0][0] != "--state" {
+		t.Fatalf("calls = %v, want only --state", f.calls)
+	}
+}
+
+func TestDetectStateExportedStoppedViaSystemd(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	f.systemdView = "LoadState=loaded\nActiveState=inactive\nSubState=dead\n"
+	state, err := client.DetectState(context.Background())
+	if err != nil || state != types.FirewallStateStopped {
+		t.Fatalf("detect = %q, %v; want stopped", state, err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("calls = %v, want no firewall-cmd invocation", f.calls)
+	}
+}
+
+func TestDetectStateExpiredContextDoesNotRun(t *testing.T) {
+	client, f := runningFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := client.DetectState(ctx); err == nil {
+		t.Fatal("expired context: want error")
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("calls = %v, want no command executed", f.calls)
+	}
+}
+
+func TestSetRunningConfirmSkipsReadbackAndReturnsStateOnly(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	status, err := client.SetRunningConfirm(context.Background(), true)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if status.State != types.FirewallStateRunning || len(status.Zones) != 0 || len(status.Rules) != 0 {
+		t.Fatalf("status = %+v, want running with empty zones and rules", status)
+	}
+	if len(f.systemctlCalls) != 1 || f.systemctlCalls[0][1] != "start" {
+		t.Fatalf("systemctl calls = %v, want one start", f.systemctlCalls)
+	}
+	// 仅确认模式不读取区域与规则：没有 --get-zones/--get-default-zone/--list-* 调用。
+	for _, call := range f.calls {
+		for _, arg := range call {
+			if arg == "--get-zones" || arg == "--get-default-zone" ||
+				strings.HasPrefix(arg, "--list-") {
+				t.Fatalf("confirm mode read %q: %v", arg, f.calls)
+			}
+		}
+	}
+}
+
+func TestSetRunningConfirmIsIdempotent(t *testing.T) {
+	client, f := runningFake(t)
+	status, err := client.SetRunningConfirm(context.Background(), true)
+	if err != nil || status.State != types.FirewallStateRunning {
+		t.Fatalf("already running: %v %v", status, err)
+	}
+	f.notRunning = true
+	status, err = client.SetRunningConfirm(context.Background(), false)
+	if err != nil || status.State != types.FirewallStateStopped {
+		t.Fatalf("already stopped: %v %v", status, err)
+	}
+	if len(f.systemctlCalls) != 0 {
+		t.Fatalf("confirm target executed systemctl: %v", f.systemctlCalls)
+	}
+	// 目标一致时只做状态前置探测，不读取区域与规则。
+	for _, call := range f.calls {
+		for _, arg := range call {
+			if arg == "--get-zones" || arg == "--get-default-zone" ||
+				strings.HasPrefix(arg, "--list-") {
+				t.Fatalf("confirm target read %q: %v", arg, f.calls)
+			}
+		}
+	}
+}
+
+func TestSetRunningConfirmMismatchAndCommandFailure(t *testing.T) {
+	client, f := runningFake(t)
+	f.notRunning = true
+	f.systemctlKeepState = true
+	status, err := client.SetRunningConfirm(context.Background(), true)
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadGateway || !strings.Contains(apiErr.Message, "最终状态") {
+		t.Fatalf("mismatch err = %v, want final-state error", err)
+	}
+	if status.State != types.FirewallStateStopped {
+		t.Fatalf("status = %+v, want observed stopped state", status)
+	}
+	if len(f.systemctlCalls) != 1 || f.systemctlCalls[0][1] != "start" {
+		t.Fatalf("systemctl calls = %v, want no automatic reverse stop", f.systemctlCalls)
+	}
+
+	client, f = runningFake(t)
+	f.notRunning = true
+	f.systemctlFail = func(args []string) error { return errors.New("systemctl: simulated failure") }
+	_, err = client.SetRunningConfirm(context.Background(), true)
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadGateway || !strings.Contains(apiErr.Message, "状态不确定") {
+		t.Fatalf("failure err = %v, want 502 with uncertain state", err)
 	}
 }

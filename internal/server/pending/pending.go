@@ -3,6 +3,10 @@
 // 结果转交给等待中的控制台请求。请求超时自动作废、不产生任务记录、主数据库不留副本。
 // 功能模块只提供各自的请求与结果类型、批量上限和回报内容的语义解释；登记、过期清理、
 // 下发、回报投递、等待与关闭的生命周期只在这里实现一次。
+//
+// 唤醒信号可能落在 Agent 相邻两次领取之间的空隙而被丢弃（没有等待者时 notify 直接
+// 丢信号），请求因此可能滞留到长轮询自然超时；等待期间按 RepulseInterval 周期性
+// 再唤醒，保证请求在截止前被领取。
 package pending
 
 import (
@@ -19,6 +23,10 @@ import (
 // 它必须大于功能侧单次执行的最长耗时（如告警邮件测试发送的 email.SendTimeout），
 // 让请求总能在节点上完成后再超时。
 const DefaultWait = 20 * time.Second
+
+// defaultRepulseInterval 是等待回报期间周期性再唤醒的默认间隔：首次唤醒可能落在
+// Agent 相邻两次领取之间的空隙而丢失，按该间隔再唤醒保证请求在截止前被领取。
+const defaultRepulseInterval = 5 * time.Second
 
 // ErrTimeout 表示 Agent 未在等待窗口内回报；ErrCanceled 表示客户端放弃了请求；
 // ErrClosed 表示登记表已关闭。三者的文案都可以由功能侧直接写给浏览器。
@@ -39,6 +47,10 @@ type Options[Res any] struct {
 	ResultID func(Res) string
 	// Wake 唤醒该节点正在长轮询的 Agent，让它立即拉取（未接线时可为 nil）。
 	Wake func(nodeID string)
+	// RepulseInterval 是等待回报期间周期性再唤醒的间隔；未设置或非正数时取
+	// defaultRepulseInterval。唤醒信号可能在 Agent 两次领取之间的空隙丢失，
+	// 再唤醒保证请求在截止前被领取，而不是滞留到长轮询自然超时。
+	RepulseInterval time.Duration
 }
 
 // entry 是一条进行中的请求；result 有界一条，发送不会阻塞；closed 只由 Close 关闭。
@@ -77,6 +89,8 @@ func NewID() (string, error) {
 // Do 登记请求、唤醒 Agent 立即拉取，并等待结果：Agent 回报时返回该结果，
 // 超时返回 ErrTimeout，客户端放弃返回 ErrCanceled，登记表关闭返回 ErrClosed；
 // 无论哪种结束都会移除登记。结果内容是否成功由功能侧解释。wait <= 0 时用 DefaultWait。
+// 等待期间按 RepulseInterval 周期性再唤醒：首次唤醒可能落在 Agent 相邻两次领取
+// 之间的空隙而丢失，再唤醒保证请求在截止前被领取，而不是滞留到长轮询自然超时。
 func (s *Store[Req, Res]) Do(ctx context.Context, nodeID, id string, request Req, wait time.Duration) (Res, error) {
 	var zero Res
 	pendingEntry, err := s.register(nodeID, id, request, wait)
@@ -86,16 +100,32 @@ func (s *Store[Req, Res]) Do(ctx context.Context, nodeID, id string, request Req
 	defer s.remove(id, pendingEntry)
 	timer := time.NewTimer(time.Until(pendingEntry.deadline))
 	defer timer.Stop()
-	select {
-	case result := <-pendingEntry.result:
-		return result, nil
-	case <-pendingEntry.closed:
-		return zero, ErrClosed
-	case <-timer.C:
-		return zero, ErrTimeout
-	case <-ctx.Done():
-		return zero, ErrCanceled
+	repulse := time.NewTicker(s.repulseInterval())
+	defer repulse.Stop()
+	for {
+		select {
+		case result := <-pendingEntry.result:
+			return result, nil
+		case <-pendingEntry.closed:
+			return zero, ErrClosed
+		case <-timer.C:
+			return zero, ErrTimeout
+		case <-ctx.Done():
+			return zero, ErrCanceled
+		case <-repulse.C:
+			if s.opts.Wake != nil {
+				s.opts.Wake(nodeID)
+			}
+		}
 	}
+}
+
+// repulseInterval 返回等待期间的再唤醒间隔，未配置或非正数时取默认值。
+func (s *Store[Req, Res]) repulseInterval() time.Duration {
+	if s.opts.RepulseInterval > 0 {
+		return s.opts.RepulseInterval
+	}
+	return defaultRepulseInterval
 }
 
 // Push 登记请求并唤醒 Agent，不等待回报（适合幂等的开关类请求：重复下发与重复回报都安全）。

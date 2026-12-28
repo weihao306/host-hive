@@ -67,7 +67,7 @@ func LocalNode() (Node, error) {
 		Status:         types.NodeStatusOnline,
 		OS:             osName,
 		Arch:           runtime.GOARCH,
-		Capabilities:   []string{"metrics", types.AgentCapabilityFirewall},
+		Capabilities:   []string{"metrics", types.AgentCapabilityFirewall, types.AgentCapabilityFirewallState, types.AgentCapabilityFirewallView, types.AgentCapabilityFirewallStateFresh},
 		Nginx:          nginx.Detect(),
 		Acme:           acme.AcmeManager{}.DetectAcme(),
 		Metrics: types.Metrics{

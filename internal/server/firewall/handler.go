@@ -50,7 +50,10 @@ const localFirewallBudget = 15 * time.Second
 // 时间预算，执行层据此避免过期后开始新的写入。
 type FirewallAPI interface {
 	Status(ctx context.Context, zone string) (types.FirewallStatus, error)
+	DetectState(ctx context.Context) (string, error)
 	Apply(ctx context.Context, change types.FirewallChange) (types.FirewallStatus, error)
+	SetRunning(ctx context.Context, running bool) (types.FirewallStatus, error)
+	SetRunningConfirm(ctx context.Context, running bool) (types.FirewallStatus, error)
 }
 
 // apiFailure 是一条可直接写给客户端的错误（状态码与文案），由 pull channel
@@ -97,21 +100,25 @@ func New(store Store, logger *slog.Logger, wake func(nodeID string)) *Handler {
 func (s *Handler) Register(r gin.IRoutes) {
 	r.GET("/nodes/:id/firewall", s.GetStatus)
 	r.PUT("/nodes/:id/firewall", s.Update)
+	r.PUT("/nodes/:id/firewall/state", s.SetRunning)
 }
 
 // GetStatus 返回节点防火墙状态。
 //
 // @Summary 节点防火墙状态
-// @Description 返回节点 firewalld 状态（running/stopped/unavailable）、区域列表与指定区域的规则；zone 省略时使用默认区域。每条规则标注是否位于运行时与持久配置。firewalld 未运行时区域与规则查询依赖运行中的 daemon，直接返回 stopped 与空区域、空规则，不报错也不伪装成查无规则；运行中的读取失败会如实报错。本机节点由控制中心直接读取；Agent 节点经专用 pull channel 在目标节点读取，旧版 Agent（心跳能力不含 firewall）返回 state=unavailable。需要管理员会话。
+// @Description 返回节点 firewalld 状态（running/stopped/unavailable）、区域列表与指定区域的规则；zone 省略时使用默认区域。每条规则标注是否位于运行时与持久配置。firewalld 未运行时区域与规则查询依赖运行中的 daemon，直接返回 stopped 与空区域、空规则，不报错也不伪装成查无规则；运行中的读取失败会如实报错。本机节点由控制中心直接读取；Agent 节点经专用 pull channel 在目标节点读取，旧版 Agent（心跳能力不含 firewall）返回 state=unavailable。view 参数把状态与规则查询分离：省略或空保持旧契约（完整状态与规则，Agent 节点实时读取）；view=state 只返回最新状态观测（observed_at 为观测时间，needs_refresh 表示观测已过期），Agent 节点经 pull channel 在目标节点读取；view=rules 实时读取区域与规则，Agent 节点同样实时读取。view=state 与 view=rules 需要 Agent 心跳能力 firewall-view，旧版 Agent 返回 503 而不是把忽略参数后的空规则当成真实空规则。fresh=1 仅适用于 view=state：实时核验节点状态、绕过观测缓存，用于启停结果待核对后的重新核对；需要 Agent 心跳能力 firewall-state-fresh，旧版 Agent 返回 503；本机节点的状态查询本就是实时探测，fresh 不改变本机行为。需要管理员会话。
 // @Tags 防火墙
 // @Produce json
 // @Param id path string true "节点 ID，本机为 local"
 // @Param zone query string false "区域名称，省略时使用默认区域"
+// @Param view query string false "查询模式：省略为完整状态，state 仅状态观测，rules 实时区域与规则"
+// @Param fresh query string false "仅 view=state：实时核验节点状态（绕过观测缓存）；需要 Agent 能力 firewall-state-fresh"
 // @Success 200 {object} types.FirewallStatus "防火墙状态与规则"
-// @Failure 400 {object} apiError "区域名称无效"
+// @Failure 400 {object} apiError "区域名称、view 或 fresh 参数无效"
 // @Failure 401 {object} apiError "未登录或会话已过期"
 // @Failure 404 {object} apiError "节点不存在或区域不存在"
 // @Failure 502 {object} apiError "节点执行失败"
+// @Failure 503 {object} apiError "Agent 版本过旧，不支持状态与规则分离查询或状态实时核验"
 // @Failure 504 {object} apiError "节点未响应或读取超时"
 // @Router /api/nodes/{id}/firewall [get]
 func (s *Handler) GetStatus(c *gin.Context) {
@@ -124,15 +131,53 @@ func (s *Handler) GetStatus(c *gin.Context) {
 		respond.Error(c, http.StatusBadRequest, "区域名称无效")
 		return
 	}
+	view := strings.TrimSpace(c.Query("view"))
+	switch view {
+	case types.FirewallViewAll, types.FirewallViewState, types.FirewallViewRules:
+	default:
+		respond.Error(c, http.StatusBadRequest, "view 参数无效")
+		return
+	}
+	// fresh 仅服务于 view=state 的实时核验：绕过观测缓存直接探测节点状态，
+	// 用于启停结果待核对后的重新核对；其他查询模式没有对应的缓存语义。
+	fresh := false
+	switch strings.TrimSpace(c.Query("fresh")) {
+	case "":
+	case "1":
+		fresh = true
+	default:
+		respond.Error(c, http.StatusBadRequest, "fresh 参数无效")
+		return
+	}
+	if fresh && view != types.FirewallViewState {
+		respond.Error(c, http.StatusBadRequest, "fresh 仅适用于 view=state 查询")
+		return
+	}
 	if node.ConnectionType != types.NodeConnectionAgent {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), localFirewallBudget)
 		defer cancel()
+		if view == types.FirewallViewState {
+			// 状态观测只探测运行状态，不读取区域与规则：页面加载与周期刷新
+			// 走这条轻路径，规则由前端另行以 view=rules 读取。
+			state, err := s.api.DetectState(ctx)
+			if err != nil {
+				s.writeFirewallError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, s.statusForNode(node, types.FirewallStatus{
+				State:      state,
+				Zones:      []string{},
+				Rules:      []types.FirewallRule{},
+				ObservedAt: time.Now().UTC().Format(time.RFC3339),
+			}))
+			return
+		}
 		status, err := s.api.Status(ctx, zone)
 		if err != nil {
 			s.writeFirewallError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, status)
+		c.JSON(http.StatusOK, s.statusForNode(node, status))
 		return
 	}
 	if !s.agentSupportsFirewall(node) {
@@ -140,12 +185,24 @@ func (s *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusOK, types.FirewallStatus{State: types.FirewallStateUnavailable, Zones: []string{}, Rules: []types.FirewallRule{}})
 		return
 	}
-	result, fail := s.requestAgentFirewall(c, node, types.AgentFirewallRequest{Zone: zone})
+	if view != types.FirewallViewAll && !s.agentSupportsFirewallView(node) {
+		// 旧版 Agent 会忽略 view 参数按旧契约回报完整状态；不拒绝就会把它的
+		// 完整响应误读成状态查询结果，直接报版本过旧。
+		respond.Error(c, http.StatusServiceUnavailable, "Agent 版本过旧，不支持状态与规则分离查询；请升级该节点的 Agent")
+		return
+	}
+	if fresh && !s.agentSupportsFirewallStateFresh(node) {
+		// 旧版 Agent 对 view=state 只回报缓存观测：不拒绝就会把缓存结果
+		// 当成实时核验，直接报版本过旧。
+		respond.Error(c, http.StatusServiceUnavailable, "Agent 版本过旧，不支持状态实时核验；请升级该节点的 Agent")
+		return
+	}
+	result, fail := s.requestAgentFirewall(c, node, types.AgentFirewallRequest{Zone: zone, View: view, Fresh: fresh})
 	if fail != nil {
 		fail.write(c)
 		return
 	}
-	c.JSON(http.StatusOK, result.Status)
+	c.JSON(http.StatusOK, s.statusForNode(node, result.Status))
 }
 
 // Update 修改节点防火墙规则。
@@ -207,7 +264,7 @@ func (s *Handler) Update(c *gin.Context) {
 			s.writeFirewallError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, status)
+		c.JSON(http.StatusOK, s.statusForNode(node, status))
 		return
 	}
 	if !s.agentSupportsFirewall(node) {
@@ -219,7 +276,70 @@ func (s *Handler) Update(c *gin.Context) {
 		fail.write(c)
 		return
 	}
-	c.JSON(http.StatusOK, result.Status)
+	c.JSON(http.StatusOK, s.statusForNode(node, result.Status))
+}
+
+// SetRunning 启动或停止节点 firewalld。
+//
+// @Summary 启动或停止节点 firewalld
+// @Description 将节点 firewalld 切换到目标运行状态，关键路径只到「实时核验目标状态」：目标状态一致时不执行命令，否则执行与先前相同的 systemctl start/stop 并实时核验，确认后立即返回只带 state 的状态（区域与规则为空），前端在确认后另行加载规则。SQLite 落盘（Agent 节点）与规则加载都移出等待路径。只执行 systemctl start/stop，不修改开机自启；命令失败、超时或最终状态不符时返回错误并要求刷新，不自动反向操作也不自动重发命令。本机直接执行，Agent 通过现有 claimed pull channel 下发；同时要求心跳能力 firewall 与 firewall-state，旧版 Agent 仍可查看和编辑规则但不下发启停。写请求要求同源 Origin，需要管理员会话。
+// @Tags 防火墙
+// @Accept json
+// @Produce json
+// @Param id path string true "节点 ID，本机为 local"
+// @Param body body types.FirewallStateChange true "目标运行状态，running 必须明确为 true 或 false"
+// @Success 200 {object} types.FirewallStatus "确认后的状态（只带 state）与可以启停能力"
+// @Failure 400 {object} apiError "请求格式无效或 running 遗漏、为 null"
+// @Failure 401 {object} apiError "未登录或会话已过期"
+// @Failure 403 {object} apiError "缺少 Origin 或与当前站点不一致"
+// @Failure 404 {object} apiError "节点不存在"
+// @Failure 501 {object} apiError "Agent 版本过旧，不支持防火墙启停"
+// @Failure 502 {object} apiError "节点执行失败或最终状态不符，请刷新核对"
+// @Failure 503 {object} apiError "节点上的 firewalld 或 systemctl 不可用"
+// @Failure 504 {object} apiError "节点未响应、核验被中断或执行超时，结果待核对，请刷新后重新查询状态"
+// @Router /api/nodes/{id}/firewall/state [put]
+func (s *Handler) SetRunning(c *gin.Context) {
+	if !httpguard.RequireSameOrigin(c) {
+		return
+	}
+	node, ok := respond.Node(c, s.store, s.logger, c.Param("id"))
+	if !ok {
+		return
+	}
+	var change types.FirewallStateChange
+	if !respond.ReadJSON(c, &change) {
+		return
+	}
+	if change.Running == nil {
+		respond.Error(c, http.StatusBadRequest, "请明确指定 running 为 true 或 false")
+		return
+	}
+	if node.ConnectionType != types.NodeConnectionAgent {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), localFirewallBudget)
+		defer cancel()
+		// 仅确认模式：核验到目标状态即返回，区域与规则由前端另行加载。
+		status, err := s.api.SetRunningConfirm(ctx, *change.Running)
+		if err != nil {
+			s.writeFirewallError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, s.statusForNode(node, status))
+		return
+	}
+	if !s.agentSupportsFirewall(node) {
+		respond.Error(c, http.StatusNotImplemented, "Agent 版本过旧，不支持防火墙管理；请升级该节点的 Agent")
+		return
+	}
+	if !s.agentSupportsFirewallState(node) {
+		respond.Error(c, http.StatusNotImplemented, "Agent 版本过旧，不支持 firewalld 启停；规则查看与编辑仍可用")
+		return
+	}
+	result, fail := s.requestAgentFirewall(c, node, types.AgentFirewallRequest{Running: change.Running})
+	if fail != nil {
+		fail.write(c)
+		return
+	}
+	c.JSON(http.StatusOK, s.statusForNode(node, result.Status))
 }
 
 // writeFirewallError 把本机节点的执行结果映射为标准 JSON 响应：*Error 用它
@@ -238,6 +358,33 @@ func (s *Handler) writeFirewallError(c *gin.Context, err error) {
 // capabilities 中的 firewall 标识；未上报该标识的旧版 Agent 视为不支持。
 func (s *Handler) agentSupportsFirewall(node types.Node) bool {
 	return slices.Contains(node.Capabilities, types.AgentCapabilityFirewall)
+}
+
+func (s *Handler) agentSupportsFirewallState(node types.Node) bool {
+	return slices.Contains(node.Capabilities, types.AgentCapabilityFirewallState)
+}
+
+// agentSupportsFirewallView 判断 Agent 是否支持状态与规则分离查询：依据心跳
+// 上报的 capabilities 中的 firewall-view 标识。不具备的旧版 Agent 会忽略 view
+// 参数按旧契约回报完整状态，控制中心据此拒绝新查询模式而不是误读其响应。
+func (s *Handler) agentSupportsFirewallView(node types.Node) bool {
+	return slices.Contains(node.Capabilities, types.AgentCapabilityFirewallView)
+}
+
+// agentSupportsFirewallStateFresh 判断 Agent 是否支持状态实时核验：依据心跳
+// 上报的 capabilities 中的 firewall-state-fresh 标识。不具备的旧版 Agent 对
+// view=state 只回报缓存观测，控制中心据此拒绝实时核验查询，而不是把缓存
+// 结果当成实时核验。
+func (s *Handler) agentSupportsFirewallStateFresh(node types.Node) bool {
+	return slices.Contains(node.Capabilities, types.AgentCapabilityFirewallStateFresh)
+}
+
+// statusForNode 按本次请求读取到的最新心跳能力填写可用性，不信任 Agent 回报中的
+// can_set_running；旧版 Agent 即使回报状态也不能开放启停开关。
+func (s *Handler) statusForNode(node types.Node, status types.FirewallStatus) types.FirewallStatus {
+	status.CanSetRunning = node.ConnectionType != types.NodeConnectionAgent ||
+		(s.agentSupportsFirewall(node) && s.agentSupportsFirewallState(node))
+	return status
 }
 
 // requestAgentFirewall 向 Agent 节点下发一次防火墙请求并等待回报：超时未回报

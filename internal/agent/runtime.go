@@ -24,7 +24,11 @@ const (
 	agentTaskWait = 25 * time.Second
 	// agentTaskFallbackPoll 在服务端不支持长轮询（立即返回空结果）时补齐轮询间隔，
 	// 避免与旧版控制中心形成紧密循环。
-	agentTaskFallbackPoll       = 5 * time.Second
+	agentTaskFallbackPoll = 5 * time.Second
+	// agentPullSafetyNetInterval 是 pull channel 的安全网排空周期：任务循环因领取响应
+	// 丢失而卡住时不再发出唤醒，周期排空保证控制台请求不会因唤醒信号丢失而搁浅
+	// （控制台等待上限 20 秒）。
+	agentPullSafetyNetInterval  = 5 * time.Second
 	defaultAgentMetricsDatabase = "/var/lib/host-hive/agent-metrics.db"
 )
 
@@ -98,12 +102,14 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 		database = config.MetricsDatabase
 	}
 	var monitoring *AgentMonitoring
+	var firewallState *AgentFirewallState
 	store, databasePath, openErr := openAgentStore(config.NodeID, database)
 	if openErr != nil {
 		logger.Warn("agent local database unavailable; monitoring history and alert email disabled until restart", "database", databasePath, "error", openErr)
 	} else {
 		defer store.Close()
 		monitoring = &AgentMonitoring{nodeID: config.NodeID, store: store}
+		firewallState = NewAgentFirewallState(config.NodeID, store)
 		logger.Info("agent local database opened", "path", databasePath)
 	}
 	go runAgentTerminal(ctx, base, config.Credential, config.NodeID, logger)
@@ -111,7 +117,7 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	// 心跳与任务领取拆成两个循环：心跳按固定周期上报，任务用长轮询即时领取，
 	// 网站编辑等操作因此不必等到下一个心跳周期才有结果。
 	var loops sync.WaitGroup
-	loops.Add(6)
+	loops.Add(7)
 	// 监控、告警邮件与防火墙的 pull channel 共用同一套唤醒/排空循环：唤醒信号合并、
 	// drain 失败只记日志（与证书文件请求一样，在每轮任务长轮询返回后处理）。
 	alertEmailWake, wakeAlertEmail := newAgentWake()
@@ -127,7 +133,7 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	go func() {
 		defer loops.Done()
 		runAgentPullLoop(ctx, firewallWake, func() error {
-			return drainAgentFirewall(ctx, client, base, config.Credential)
+			return drainAgentFirewall(ctx, client, base, config.Credential, firewallState)
 		}, logger)
 	}()
 	monitoringWake, wakeMonitoring := newAgentWake()
@@ -141,6 +147,12 @@ func Run(ctx context.Context, serverURL, enrollmentToken, name, configPath, data
 	go func() {
 		defer loops.Done()
 		runAgentFiles(ctx, base, config.Credential, logger)
+	}()
+	go func() {
+		defer loops.Done()
+		if firewallState != nil {
+			firewallState.RunSyncLoop(ctx, logger)
+		}
 	}()
 	go func() {
 		defer loops.Done()
@@ -227,8 +239,9 @@ func runAgentReportLoop(ctx context.Context, client *http.Client, base, credenti
 // 非任务唤醒（证书文件读取、防火墙请求）也会让领取立即返回空结果（wake 标记），
 // 每轮返回后先拉取并回报文件读取与防火墙请求，再决定是否需要回退轮询间隔。
 func runAgentTaskLoop(ctx context.Context, client *http.Client, base, credential, nodeID string, collect func() (types.Node, error), wakeMonitoring, wakeAlertEmail, wakeFirewall func(), logger *slog.Logger) {
-	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它。
-	taskClient := &http.Client{Timeout: agentTaskWait + 15*time.Second}
+	// 长轮询请求在服务端最多挂起 agentTaskWait，客户端超时必须长于它；只留数秒余量，
+	// 领取响应丢失时任务循环能更快恢复，避免一个丢失的响应卡住后续领取数十秒。
+	taskClient := &http.Client{Timeout: agentTaskWait + 5*time.Second}
 	backoff := time.Second
 	for ctx.Err() == nil {
 		task, woken, waited, err := claimAgentTask(ctx, taskClient, base, credential, agentTaskWait)
@@ -328,15 +341,25 @@ func newAgentWake() (chan struct{}, func()) {
 
 // runAgentPullLoop 消费唤醒信号并执行 drain：只有 drain 会跨网络读写，
 // 卡住的一次排空不会延迟心跳或任务执行；失败只记日志，循环继续。
+// 唤醒信号来自每轮任务长轮询返回之后；任务循环因领取响应丢失而卡住时不再发出唤醒，
+// 因此叠加一个周期性安全网排空，保证控制台请求（等待上限 20 秒）不会因唤醒
+// 信号丢失而搁浅。
 func runAgentPullLoop(ctx context.Context, wake <-chan struct{}, drain func() error, logger *slog.Logger) {
+	ticker := time.NewTicker(agentPullSafetyNetInterval)
+	defer ticker.Stop()
+	run := func() {
+		if err := drain(); err != nil && ctx.Err() == nil {
+			logger.Warn("agent pull request drain failed", "error", err)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-wake:
-			if err := drain(); err != nil && ctx.Err() == nil {
-				logger.Warn("agent pull request drain failed", "error", err)
-			}
+			run()
+		case <-ticker.C:
+			run()
 		}
 	}
 }

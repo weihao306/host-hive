@@ -68,12 +68,13 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
   - 文件创建与重命名接口在 `internal/server/files/file_mutations.go`，创建与软链接校验在 `file_mutation_create.go`，旧路径引用检查在 `file_mutation_references.go`。上传会话创建和目录校验在 `file_upload_create.go`，会话续传、完成与取消在 `file_upload.go`。
   - 文件上传、打包和传输共用 `internal/server/files/file_id.go` 生成随机标识。
 - 安全（security/）：🟡 部分实现。已实现：节点控制台「安全」分组与「告警通知」子项导航，按节点维护多套 SMTP 告警邮件配置的增删改、手动测试发送，以及「通知日志」分区的分页筛选（时间窗口、事件、发送状态、关键词）与单条详情（本机由控制中心读写主库，Agent 的配置与日志保存在节点本地 `metrics_database` 并通过 pull channel 在目标节点执行；保留最近 30 天）。设计稿中尚未实现：「运维告警」通知事件设置（分区保留为禁用占位）和自动告警触发，因此当前只有测试事件会产生记录。
-  - 防火墙设置：通过目标节点的 firewalld 按区域管理端口、IP 和端口转发规则。规则保存在 firewalld，控制中心不保存副本。
+  - 防火墙设置：通过目标节点的 firewalld 按区域管理端口、IP 和端口转发规则，并支持管理员会话、同源校验的启停开关。状态查询与规则查询在同一 GET 端点上用显式 `view` 参数分离（`view=state` 返回最新状态观测含 `observed_at` 与 `needs_refresh`，`view=rules` 实时读取区域与规则，省略 `view` 保持旧契约并实时读取区域与规则），新行为由 Agent `firewall-view` 能力标识控制，旧 Agent 忽略参数时不会被误读；`view=state` 组合 `fresh=1` 绕过观测缓存实时核验节点状态（启停结果待核对后的重新核对），由 `firewall-state-fresh` 能力标识控制，旧 Agent 返回 503。Agent 节点每 30 秒探测一次运行状态并发布为进程内最新观测，由单个后台写入流程按观测顺序合并持久化到本地数据库（周期采样在探测前捕获观测序号，不能覆盖探测期间出现的确认结果，数据库阻塞时确认路径不受影响），启动时用数据库最新记录播种观测；控制台查询直接读最新观测而不执行系统命令，控制中心不保存副本。启停确认只到「实时核验目标状态」：目标一致时不执行命令，确认后开关立即更新，落盘与规则加载移出等待路径；超时或断连显示「结果待核对」，页面不重发命令，改为实时查询核对实际结果，与目标不一致或查询失败时提供「重新核对」按钮；规则读取失败只提示重试读取。状态分为运行中、已停止、未安装和不可用四种，未安装和不可用状态禁用启停开关；未安装需要 firewall-cmd 二进制与 systemd unit 同时缺失，缺任一条证据判定为不可用。规则保存在 firewalld，控制中心不保存副本；启停固定使用 `systemctl --no-ask-password start|stop firewalld.service`，不修改开机自启。Agent 必须同时具备 `firewall` 和独立的 `firewall-state` 心跳能力才接收启停请求，旧版仍可查看及编辑规则；同时携带规则变更与启停时拒绝冲突请求。
 - 尚未开始：SSH 管理、数据库、计划任务、多用户权限。
 
 ## 前端组件清单
 
-- 节点防火墙页位于 `frontend/src/pages/NodeFirewall.svelte`；按区域管理端口、IP 和端口转发规则，并分别展示运行时和永久配置。
+- 节点防火墙页位于 `frontend/src/pages/NodeFirewall.svelte`；按区域管理端口、IP 和端口转发规则，并分别展示运行时和永久配置；状态徽标旁有 `role=switch` 的启停控件，缺少能力字段时禁用；启停超时或断连后进入「待核对」，用 `view=state&fresh=1`（或旧契约完整查询）实时核对实际结果，不重发命令，并提供「重新核对」按钮。
+  - 规则 PUT 失败后保留草稿和错误；完整刷新、确认弹窗的「刷新并核对」与横幅的「重新读取规则」共用规则读取成功分支。仅当前有效请求读回原节点与原区域的规则才解锁，状态响应、取消和其他区域的响应均无效。原区域明确返回不存在后，须成功读回默认区域才清空旧草稿并解锁。端口转发入口与目标各自必填，只接受单个端口，前端和服务端使用一致的字段错误文案。
 - 告警邮件配置列表展示组件位于 `frontend/src/lib/components/security/AlertEmailConfigList.svelte`。
 - 任务日志详情弹窗位于 `frontend/src/lib/components/tasks/TaskLogModal.svelte`；敏感操作短语输入位于 `frontend/src/lib/components/ui/PhraseConfirmation.svelte`。
 
@@ -89,15 +90,18 @@ Host Hive 是面向个人及小团队的服务器管理控制台，使用 Web �
 cmd/main.go                         程序入口
 cmd/command/                        Cobra 命令定义
 internal/server/                    Gin 路由、处理器和嵌入式 Web 页面
-internal/server/firewall/           节点防火墙 API 与 Agent 挂起请求通道
+internal/server/firewall/           节点防火墙状态、规则与启停 API、Agent 挂起请求通道
 internal/server/web/                Svelte 构建产物（index.html 和 assets/）
 frontend/                           Svelte + Vite + TypeScript 前端源码
 internal/storage/                   GORM SQLite 存储和数据库模型
+internal/storage/firewall_state.go  Agent 本地防火墙状态存储（最新观测记录）
 internal/system/                    Linux 本机信息采集
-internal/system/firewall/           firewalld 状态读取、规则校验与执行
-internal/agent/firewall.go          Agent 节点的规则读取、执行与回报
+internal/system/firewall/           firewalld 状态读取、规则校验、固定 systemctl 启停与执行
+internal/agent/firewall.go          Agent 节点的规则读取、启停执行与回报
+internal/agent/firewall_state.go    Agent 防火墙状态观测、后台持久化与定时同步
 pkg/types/                          API 共享数据结构
-pkg/types/firewall.go              防火墙规则、状态与 Agent 协议类型
+pkg/types/firewall.go              防火墙规则、状态、启停请求与 Agent 协议类型
+pkg/types/agent_protocol.go        Agent 心跳能力常量（含 firewall-state）
 docs/                               swag 生成的 API 规范（docs.go 和 swagger.json）
 docs/project-structure.md           详细项目结构与开发指引
 docs/mockups/                       页面 SVG 设计稿，按页面分区存放（control-center、overview、websites、ssl、tasks、terminal、files、monitoring、security）

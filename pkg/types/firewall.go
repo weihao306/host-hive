@@ -31,11 +31,12 @@ const (
 	FirewallActionReject = "reject"
 )
 
-// FirewallStatus.State 的三种状态：运行中、已安装但未运行、不可用（未安装或无法查询）。
+// FirewallStatus.State 的四种状态：运行中、已安装但未运行、未安装、不可用（无法查询）。
 const (
-	FirewallStateRunning     = "running"
-	FirewallStateStopped     = "stopped"
-	FirewallStateUnavailable = "unavailable"
+	FirewallStateRunning      = "running"
+	FirewallStateStopped      = "stopped"
+	FirewallStateNotInstalled = "not_installed"
+	FirewallStateUnavailable  = "unavailable"
 )
 
 type FirewallRuleSpec struct {
@@ -55,11 +56,22 @@ type FirewallRule struct {
 }
 
 type FirewallStatus struct {
-	State       string         `json:"state"`
-	DefaultZone string         `json:"default_zone,omitempty"`
-	Zone        string         `json:"zone,omitempty"`
-	Zones       []string       `json:"zones"`
-	Rules       []FirewallRule `json:"rules"`
+	State         string         `json:"state"`
+	DefaultZone   string         `json:"default_zone,omitempty"`
+	Zone          string         `json:"zone,omitempty"`
+	Zones         []string       `json:"zones"`
+	Rules         []FirewallRule `json:"rules"`
+	CanSetRunning bool           `json:"can_set_running"`
+	// ObservedAt 是状态观测时间（RFC3339，UTC）：view=state 回报最近一次观测
+	// 的时间，实时读取回报本次读取时间。旧契约与实时规则响应省略该字段。
+	ObservedAt string `json:"observed_at,omitempty"`
+	// NeedsRefresh 表示观测已过期（超过两个采样周期），页面据此显示「待刷新」
+	// 并重新查询；缺省为 false。
+	NeedsRefresh bool `json:"needs_refresh,omitempty"`
+}
+
+type FirewallStateChange struct {
+	Running *bool `json:"running"`
 }
 
 type FirewallChange struct {
@@ -68,11 +80,35 @@ type FirewallChange struct {
 	Rule      FirewallRuleSpec `json:"rule"`
 }
 
+// Firewall view modes for GET /api/nodes/:id/firewall. An empty value keeps
+// the legacy contract (a live read of zones and rules); state returns the
+// latest observed state; rules reads zones and rules live. The fresh flag
+// (AgentFirewallRequest.Fresh) verifies the state view live, bypassing the
+// observation cache.
+const (
+	FirewallViewAll   = ""
+	FirewallViewState = "state"
+	FirewallViewRules = "rules"
+)
+
+// AgentFirewallRequest is the pending request format for firewall pull channel.
+// Zone is optional: when empty the Agent reads the default zone. Change is
+// applied only when Running is non-nil; it is nil for a pure state query.
+// View selects the query mode (see Firewall view modes); it is ignored when a
+// write accompanies the request and by Agents without the firewall-view
+// capability, which keep the legacy full-status response.
 type AgentFirewallRequest struct {
-	ID              string          `json:"id"`
-	Zone            string          `json:"zone,omitempty"`
-	Change          *FirewallChange `json:"change,omitempty"`
-	RemainingMillis int64           `json:"remaining_millis"`
+	ID      string          `json:"id"`
+	Zone    string          `json:"zone,omitempty"`
+	Change  *FirewallChange `json:"change,omitempty"`
+	Running *bool           `json:"running,omitempty"`
+	View    string          `json:"view,omitempty"`
+	// Fresh marks a live verification for view=state: the Agent bypasses the
+	// observation cache and probes the state directly. Only meaningful together
+	// with View=state; ignored by other modes and by Agents without the
+	// firewall-state-fresh capability.
+	Fresh           bool  `json:"fresh,omitempty"`
+	RemainingMillis int64 `json:"remaining_millis"`
 }
 
 type AgentFirewallResult struct {

@@ -33,6 +33,17 @@ func normalizePort(value string, allowRange bool) (string, error) {
 	return fmt.Sprintf("%d-%d", start, end), nil
 }
 
+func normalizeForwardPort(value, field string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", fmt.Errorf("请填写%s", field)
+	}
+	port, err := normalizePort(value, false)
+	if err != nil {
+		return "", fmt.Errorf("%s必须为 1–65535 的单个端口", field)
+	}
+	return port, nil
+}
+
 // NormalizeChange 校验并归一化一次防火墙变更：zone 允许留空（表示默认区域），
 // 否则必须是合法的 firewalld 区域名；操作只允许 add/remove；规则按类型校验并
 // 归一化（端口去前导零、CIDR 取掩码形式、地址去多余空白）。返回的变更只用于
@@ -78,23 +89,25 @@ func normalizeRule(rule types.FirewallRuleSpec) (types.FirewallRuleSpec, error) 
 			return rule, fmt.Errorf("协议必须为 TCP 或 UDP")
 		}
 		var err error
-		rule.Port, err = normalizePort(rule.Port, rule.Kind == types.FirewallRulePorts)
+		if rule.Kind == types.FirewallRulePorts {
+			rule.Port, err = normalizePort(rule.Port, true)
+			return rule, err
+		}
+		rule.Port, err = normalizeForwardPort(rule.Port, "入口端口")
 		if err != nil {
 			return rule, err
 		}
-		if rule.Kind == types.FirewallRuleForwards {
-			rule.ToPort, err = normalizePort(rule.ToPort, false)
-			if err != nil {
-				return rule, err
+		rule.ToPort, err = normalizeForwardPort(rule.ToPort, "目标端口")
+		if err != nil {
+			return rule, err
+		}
+		rule.ToAddress = strings.TrimSpace(rule.ToAddress)
+		if rule.ToAddress != "" {
+			addr, err := netip.ParseAddr(rule.ToAddress)
+			if err != nil || !addr.Is4() || addr.IsUnspecified() || addr.IsMulticast() {
+				return rule, fmt.Errorf("转发目标必须为有效的 IPv4 单播地址；本机转发请留空")
 			}
-			rule.ToAddress = strings.TrimSpace(rule.ToAddress)
-			if rule.ToAddress != "" {
-				addr, err := netip.ParseAddr(rule.ToAddress)
-				if err != nil || !addr.Is4() || addr.IsUnspecified() || addr.IsMulticast() {
-					return rule, fmt.Errorf("转发目标必须为有效的 IPv4 单播地址；本机转发请留空")
-				}
-				rule.ToAddress = addr.String()
-			}
+			rule.ToAddress = addr.String()
 		}
 	default:
 		return rule, fmt.Errorf("未知规则类型")

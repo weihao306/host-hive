@@ -28,3 +28,20 @@ const AgentTerminalMaxMessageBytes = 64 * 1024
 // 控制中心据此区分新旧 Agent：不支持该能力的旧版 Agent 在防火墙接口上返回
 // 501「版本过旧」，而不是把请求下发到无法执行的节点。
 const AgentCapabilityFirewall = "firewall"
+
+// AgentCapabilityFirewallState 是心跳上报 capabilities 中标识「支持 firewalld
+// 启停」的独立能力名。控制中心只有同时具备 firewall 和该能力的 Agent 才下发启停，
+// 只具备 firewall 的旧版 Agent 仍可查看和编辑规则。
+const AgentCapabilityFirewallState = "firewall-state"
+
+// AgentCapabilityFirewallView 是心跳上报 capabilities 中标识「支持状态与规则
+// 分离查询」的能力名。具备该能力的 Agent 对 view=state 只回报最新状态观测，对
+// view=rules 实时读取区域与规则；不具备的旧版 Agent 忽略 view 参数按旧契约回报
+// 完整状态，控制中心据此避免把旧 Agent 的空规则当成真实空规则。
+const AgentCapabilityFirewallView = "firewall-view"
+
+// AgentCapabilityFirewallStateFresh 是心跳上报 capabilities 中标识「支持状态
+// 实时核验」的能力名。具备该能力的 Agent 对 view=state&fresh=1 绕过观测缓存
+// 实时探测状态；不具备的旧版 Agent 只回报缓存观测，控制中心据此拒绝实时核验
+// 查询而不是把缓存结果当成实时核验。
+const AgentCapabilityFirewallStateFresh = "firewall-state-fresh"

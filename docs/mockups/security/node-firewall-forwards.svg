@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none" xml:lang="zh-CN" aria-labelledby="page-title page-description">
   <title id="page-title">Host Hive · 防火墙设置</title>
-  <desc id="page-description">按节点和区域查看入站端口、来源 IP 和端口转发，确认后应用变更。</desc>
+  <desc id="page-description">按节点和区域查看入站端口、来源 IP 和端口转发，可启停 firewalld（不修改开机自启），确认后应用变更。入口和目标端口分别校验。规则写入失败后保留草稿，重新读取原区域规则成功后恢复写入；原区域不存在且默认区域读回成功时清空草稿。</desc>
   <defs>
     <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
       <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
@@ -101,6 +101,9 @@
   <use href="#shield" x="301" y="234" width="25" height="25" class="icon" color="#258769"/>
   <text x="343" y="240" class="heading">firewalld</text><text x="343" y="263" class="muted small">规则同时写入运行时和永久配置</text>
   <rect x="455" y="223" width="74" height="25" rx="12" fill="#E6F3EE"/><text x="469" y="240" class="accent tiny strong">运行中</text>
+  <rect x="540" y="223" width="86" height="25" rx="12" fill="#F5F8F6" stroke="#DFE9E5"/>
+  <rect x="547" y="229" width="24" height="12" rx="6" fill="#18745B"/><circle cx="565" cy="235" r="4" fill="#F4FFFC"/>
+  <text x="577" y="240" class="accent tiny strong">启停</text>
   <text x="1010" y="252" class="muted strong">区域</text><rect x="1055" y="229" width="207" height="36" rx="7" class="input"/>
   <text x="1068" y="252" class="strong">public（默认）</text><use href="#chevron" x="1240" y="245" color="#637872"/>
   <rect x="1274" y="229" width="113" height="36" rx="7" class="input"/><text x="1302" y="252" class="strong">刷新规则</text>
@@ -122,4 +125,5 @@
   <text x="304" y="675" class="muted small">共 1 条 · 运行时与永久配置分别核对</text>
   <rect x="304" y="701" width="1082" height="95" rx="8" fill="#F5F8F6"/>
   <text x="322" y="733" class="strong">添加端口转发规则</text><text x="322" y="762" class="muted small">提交前核对区域 public · 入口 · 目标；执行失败时保留原输入。</text>
+  <text x="322" y="783" class="muted small">入口端口和目标端口均必填，各自必须为 1–65535 的单个端口。</text>
 </svg>
