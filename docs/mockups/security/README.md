@@ -1,6 +1,6 @@
 # 安全：设计与实现
 
-对应节点控制台「安全」分组下的「告警通知」页 `/nodes/:id/alert-emails`，按节点维护多套 SMTP 告警邮件配置、手动测试发送与通知日志。「安全」是可折叠分组，子项包括「告警通知」和「防火墙设置」，分组本身没有页面。
+对应节点控制台「安全」分组下的「告警通知」页 `/nodes/:id/alert-emails`，按节点维护多套 SMTP 告警邮件配置、手动测试发送与通知日志。「安全」是可折叠分组，子项包括「告警通知」「防火墙设置」和「SSH 管理」，分组本身没有页面。
 
 ## 设计稿
 
@@ -76,3 +76,20 @@
 - 控制中心：`internal/server/firewall` 提供 `GET|PUT /api/nodes/:id/firewall` 和管理员会话、同源校验的 `PUT /api/nodes/:id/firewall/state`。GET 不传 `zone` 时使用默认区域；`view=state` 只回报最新状态观测（含 `observed_at` 与 `needs_refresh`），`view=rules` 实时读取区域与规则，省略 `view` 保持旧契约并实时读取区域与规则；分离查询需要 Agent `firewall-view` 能力，否则返回 503；`view=state` 组合 `fresh=1` 绕过观测缓存实时核验节点状态（取值非法或用于其他查询模式返回 400），需要 Agent `firewall-state-fresh` 能力，否则返回 503。规则 PUT 校验同源、明确的区域和结构化规则；启停请求使用 `running` 布尔值，关键路径只到「实时核验目标状态」，响应为仅确认状态（只带 `state`），规则由前端另行加载。
 - 执行：`internal/system/firewall` 读写目标节点的 firewalld，启停固定执行 `systemctl --no-ask-password start|stop firewalld.service`，不使用 shell、提权或 enable/disable；仅确认模式（`SetRunningConfirm`）在目标状态一致时直接返回，否则执行与完整启停相同的命令与失败语义，但完成后只实时核验目标状态、不读取区域与规则。`not_installed` 需要 firewall-cmd 二进制缺失与 systemd 确认 unit 未加载（`LoadState=not-found`）同时成立，缺任一条证据判定为 `unavailable`。Agent 由 `internal/agent/firewall.go` 通过 `GET|PUT /api/agent/firewall` 领取、执行并逐条回报；启停确认后发布进程内观测并立即回报，SQLite 落盘由 `internal/agent/firewall_state.go` 的单个后台写入流程按观测顺序合并持久化（周期采样在探测前捕获观测序号，探测期间出现的确认结果不被覆盖），请求有执行期限，领取后不重复下发，同时携带规则变更与启停时拒绝冲突请求。
 - 保存：规则由 firewalld 管理，列表合并运行时和永久配置；停止时不显示规则。Agent 防火墙状态只保存在节点本地数据库（`node_id`、`state`、`observed_at`、`last_error`），启动时用最新记录播种进程内观测；两层写入不是原子操作，部分失败或超时后应刷新核对。带日志、速率限制等额外条件的富规则不在当前管理范围。
+
+## SSH 管理
+
+入口：节点控制台「安全 → SSH 管理」`/nodes/:id/ssh`。页面顶部固定展示 SSH 服务状态和最近 24 小时登录概览；基本设置、账号与公钥、登录日志三个页签分别对应 `?tab=settings|accounts|logs`。配置变更使用独立的「变更确认与回退」流程，不在基本设置页直接提交。
+
+| 设计稿 | 内容 | 实现状态 |
+| --- | --- | --- |
+| [基本设置](node-ssh-settings.svg) | 当前生效值与修改草稿分开展示，包含监听端口、密码登录、公钥登录和 root 登录策略。 | 待实现 |
+| [账号与公钥](node-ssh-accounts.svg) | 本地系统账号、登录限制、最近成功登录，以及选定账号的 AuthorizedKeysFile 公钥导入与移除。 | 待实现 |
+| [登录日志](node-ssh-logs.svg) | 按时间、结果、账号和来源 IP 筛选，列表显示认证方式和归一化原因，详情展示失败原因。 | 待实现 |
+| [变更确认与回退](node-ssh-change.svg) | 试运行倒计时、重新登录检查清单、确认保留与节点独立回退。 | 待实现 |
+
+- 服务状态、开机自启和实际监听分别核对；状态读取失败时显示「不可用」或「待核对」，不把未知值写成 0。
+- 配置变更先预检候选配置、实际监听和端口冲突，再试运行 3 分钟；服务健康、端口可达或 Agent 在线都不能代替重新登录确认。
+- 防火墙规则仍在「防火墙设置」中处理，SSH 管理不自动开放端口。
+- 页面顶部状态卡、页签与内容区分层排布，状态卡分别展示运行状态、自启、实际监听与观测时间；「查看失败记录」落到失败筛选，日志记录可打开详情，分页使用游标。
+- 预检通过后才进入「变更确认与回退」试运行 3 分钟；试登确认前禁用「确认保留」，超时由节点独立回退。

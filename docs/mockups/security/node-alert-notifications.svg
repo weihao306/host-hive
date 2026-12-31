@@ -124,7 +124,9 @@
   <path d="M38 750v35h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
   <a href="node-firewall-ports.svg"><text x="65" y="790" class="side">防火墙设置</text></a>
 
-  <line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+  <path d="M38 750v68h12" stroke="#78958E" stroke-width="1.4"/>
+<a href="node-ssh-settings.svg"><text x="65" y="823" class="side">SSH 管理</text></a>
+<line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
   <path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="53" y="893" class="side small">返回节点列表</text>
   <text x="29" y="925" class="side small">⚙</text><text x="53" y="925" class="side small">设置</text>

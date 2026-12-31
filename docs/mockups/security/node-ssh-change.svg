@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none" xml:lang="zh-CN" aria-labelledby="page-title page-description">
+  <title id="page-title">Host Hive · SSH 管理 / 变更确认与回退</title>
+  <desc id="page-description">SSH 配置试运行、重新登录确认与节点独立回退。</desc>
+  <defs>
+<linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+  <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
+</linearGradient>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+  <feDropShadow dy="5" stdDeviation="12" flood-color="#183A36" flood-opacity=".055"/>
+</filter>
+<style>
+text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;fill:#1C302E;font-size:13px}
+.muted{fill:#637872}.tiny{font-size:11px}.small{font-size:12px}.strong{font-weight:600}.heading{font-size:16px;font-weight:700}
+.side{fill:#B3C4C0}.side-muted{fill:#86A19A}.light{fill:#F1FFFA}.accent{fill:#176D56}.white{fill:#F4FFFC}
+.card{fill:#fff;stroke:#E8EFEC;filter:url(#shadow)}.line{stroke:#ECF1EF}.input{fill:#F8FAF9;stroke:#DFE9E5}
+.icon{stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tab-bg{fill:#F5F8F6}.tab-label{fill:#637872;font-weight:600}
+.tab:focus .tab-bg,.tab:hover .tab-bg{stroke:#23876B}
+.ssh-tab .tab-bg{fill:#E6F3EE}.ssh-tab .tab-label{fill:#176D56}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.log-detail{display:none}#log-detail:target ~ .log-detail{display:inline}
+.check{fill:none;stroke:#23876B;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<symbol id="overview" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M7 8h10m-10 4h6m-1 7v2m-4 0h8"/></symbol>
+<symbol id="website" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 8h18m-14 4h4m-4 3h9"/></symbol>
+<symbol id="certificate" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="11" rx="2"/><path d="M8 7h8m-8 4h5"/><circle cx="12" cy="18" r="3.4"/></symbol>
+<symbol id="logs" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></symbol>
+<symbol id="terminal" viewBox="0 0 24 24"><path d="m5 7 4 5-4 5m6 0h8"/></symbol>
+<symbol id="files" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="monitor" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18M7 3v18M15 3v18"/></symbol>
+<symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13a8 3 0 0 0 16 0v-13m-16 6.5a8 3 0 0 0 16 0"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 2v6m8-6v6m-8 5h8"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/></symbol>
+<symbol id="key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m11 12 9-9m-5 2 3 3m-6 0 3 3"/></symbol>
+<path id="chevron" d="m0 0 4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<g id="switch-on"><rect width="34" height="20" rx="10" fill="#23876B"/><circle cx="24" cy="10" r="7" fill="#fff"/></g>
+<g id="switch-off"><rect width="34" height="20" rx="10" fill="#C9D4D0"/><circle cx="10" cy="10" r="7" fill="#fff"/></g>
+<g id="success-badge"><rect width="66" height="24" rx="12" fill="#E7F7F0"/><text x="33" y="16" text-anchor="middle" class="accent tiny strong">成功</text></g>
+<g id="failed-badge"><rect width="66" height="24" rx="12" fill="#FCEBE7"/><text x="33" y="16" text-anchor="middle" class="tiny strong" style="fill:#A4483B">失败</text></g>
+</defs>
+  <rect width="1440" height="1000" fill="#F5F8F6"/>
+
+<rect width="250" height="1000" fill="#142A29"/>
+<rect x="22" y="22" width="38" height="38" rx="12" fill="url(#brand)"/>
+<path d="M31 42c0-6 4-10 10-10h2v5h-2c-3 0-5 2-5 5v8h-5v-8Zm13-10h2c6 0 10 4 10 10v8h-5v-8c0-3-2-5-5-5h-2v-5Z" fill="#12332E"/>
+<text x="70" y="39" class="light" style="font-size:17px;font-weight:700">Host Hive</text>
+<text x="70" y="54" class="side-muted" style="font-size:9px" letter-spacing="1.3">NODE PANEL</text>
+<rect x="16" y="91" width="218" height="82" rx="11" fill="#1C3633" stroke="#2C4A45"/>
+<rect x="29" y="106" width="40" height="40" rx="11" fill="#EAF7F2"/>
+<use href="#overview" x="37" y="114" width="24" height="24" class="icon" color="#299B7D"/>
+<text x="81" y="119" class="light strong">本机节点</text>
+<circle cx="84" cy="139" r="3" fill="#27B98F"/>
+<text x="94" y="143" style="fill:#9EE4CE;font-size:10px">连接稳定 · 192.168.10.2</text>
+<use href="#chevron" transform="translate(211 126) rotate(-90 4 0)" color="#89AAA1"/>
+<text x="24" y="207" class="side-muted tiny strong" letter-spacing="1.5">节点控制台</text>
+<g class="icon" color="#91A8A2">
+  <use href="#overview" x="29" y="237" width="18" height="18"/>
+  <use href="#website" x="29" y="289" width="18" height="18"/>
+  <use href="#certificate" x="29" y="341" width="18" height="18"/>
+  <use href="#logs" x="29" y="393" width="18" height="18"/>
+  <use href="#terminal" x="29" y="445" width="18" height="18"/>
+  <use href="#files" x="29" y="497" width="18" height="18"/>
+  <use href="#monitor" x="29" y="549" width="18" height="18"/>
+  <use href="#database" x="29" y="601" width="18" height="18"/>
+  <use href="#calendar" x="29" y="653" width="18" height="18"/>
+  <use href="#shield" x="29" y="705" width="18" height="18" color="#6DE1BE"/>
+</g>
+<a href="../overview/node-detail.svg" aria-label="返回概览设计稿"><rect x="12" y="224" width="226" height="44" rx="9" fill="transparent"/><text x="59" y="251" class="side">概览</text></a>
+<text x="59" y="303" class="side">网站</text>
+<text x="59" y="355" class="side">SSL 证书</text>
+<text x="59" y="407" class="side">任务日志</text>
+<text x="59" y="459" class="side">终端</text>
+<text x="59" y="511" class="side">文件</text>
+<text x="59" y="563" class="side">监控</text>
+<text x="59" y="615" class="side">数据库</text><text x="158" y="615" class="side-muted tiny">即将支持</text>
+<text x="59" y="667" class="side">计划任务</text><text x="158" y="667" class="side-muted tiny">即将支持</text>
+<text x="59" y="719" class="light strong">安全</text>
+<use href="#chevron" x="209" y="712" color="#89AAA1"/>
+<path d="M38 733v17h12" stroke="#78958E" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<a href="node-alert-email-settings.svg"><text x="65" y="754" class="side">告警通知</text></a>
+<path d="M38 750v35h12" stroke="#78958E" stroke-width="1.4"/>
+<a href="node-firewall-ports.svg"><text x="65" y="789" class="side">防火墙设置</text></a>
+<path d="M38 750v68h12" stroke="#78958E" stroke-width="1.4"/>
+<rect x="54" y="802" width="184" height="34" rx="8" fill="#24413D"/><rect x="54" y="802" width="3" height="34" rx="1.5" fill="#54D6B0"/><a href="node-ssh-settings.svg"><text x="65" y="823" class="light strong">SSH 管理</text></a>
+<line x1="20" y1="866" x2="230" y2="866" stroke="#2D4642"/>
+<path d="M37 889h-8m0 0 4-4m-4 4 4 4" stroke="#8CA9A1" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="53" y="893" class="side small">返回节点列表</text>
+<text x="29" y="925" class="side small">⚙</text><text x="53" y="925" class="side small">设置</text>
+<circle cx="34" cy="962" r="16" fill="#29413D"/>
+<text x="60" y="960" class="light tiny strong">管理员</text><text x="60" y="976" class="side-muted tiny">本地控制中心</text>
+<text x="211" y="969" class="side-muted" style="font-size:18px">···</text>
+
+
+<rect x="250" width="1190" height="72" fill="#fff"/>
+<line x1="250" y1="71.5" x2="1440" y2="71.5" class="line"/>
+<path d="M282 36h16m-16 0 5-5m-5 5 5 5" stroke="#4A8072" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="311" y="40" class="accent small strong">节点列表</text><text x="385" y="40" class="muted small">/</text>
+<text x="405" y="40" class="small strong">本机节点</text>
+<rect x="868" y="20" width="116" height="32" rx="8" fill="#F4F7F5"/>
+<circle cx="885" cy="36" r="4" fill="#27B98F"/><text x="896" y="40" class="muted tiny">控制中心正常</text>
+<rect x="1000" y="20" width="82" height="32" rx="8" class="input"/>
+<path d="M1017 29a7 7 0 1 0 6 11m0-12v5h-5" stroke="#4C8878" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1035" y="40" class="muted tiny">刷新</text>
+<rect x="1096" y="18" width="186" height="36" rx="9" class="input"/>
+<rect x="1099" y="21" width="59" height="30" rx="6" fill="#E6F3EE"/>
+<text x="1109" y="41" class="accent tiny strong">◐ 自动</text><text x="1171" y="41" class="muted tiny">☀ 白天</text><text x="1233" y="41" class="muted tiny">☾ 黑夜</text>
+<circle cx="1322" cy="36" r="16" fill="#EAF4F0"/>
+<path d="M1318 37v-2a4 4 0 0 1 8 0v2m-9 0h10v7h-10z" stroke="#398E77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="284" y="113" class="accent tiny strong">安全 / SSH 管理</text>
+  <text x="284" y="149" style="font-size:30px;font-weight:700">SSH 管理</text>
+  <text x="284" y="181" class="muted">查看当前节点的 SSH 服务、登录策略与认证记录。</text>
+
+<rect x="282" y="205" width="540" height="72" rx="12" class="card"/>
+<use href="#key" x="301" y="228" width="25" height="25" class="icon" color="#258769"/>
+<text x="343" y="234" class="heading">sshd</text>
+<text x="343" y="257" class="muted small">试运行中 · 开机自启 · TCP 2222</text>
+<rect x="455" y="217" width="74" height="25" rx="12" fill="#E6F3EE"/><text x="492" y="234" text-anchor="middle" class="accent tiny strong">试运行中</text>
+<rect x="540" y="217" width="86" height="25" rx="12" fill="#F5F8F6" stroke="#DFE9E5"/>
+<text x="583" y="234" text-anchor="middle" class="accent tiny strong">服务操作 ▾</text>
+<rect x="842" y="205" width="564" height="72" rx="12" class="card"/>
+<text x="862" y="234" class="heading">登录概览</text>
+<text x="862" y="257" class="muted small">最近 24 小时 · 成功 18 次 · 失败 3 次</text>
+<a href="node-ssh-logs.svg"><rect x="1208" y="221" width="178" height="36" rx="8" class="input"/><text x="1297" y="244" text-anchor="middle" class="accent small strong">查看失败记录 ›</text></a>
+
+  <g class="tabs"><line x1="284" y1="328" x2="1406" y2="328" class="line"/><a href="node-ssh-settings.svg" class="tab ssh-tab" aria-current="page"><rect x="284" y="288" width="116" height="36" rx="8" class="tab-bg"/><text x="342" y="311" text-anchor="middle" class="tab-label">基本设置</text></a><a href="node-ssh-accounts.svg" class="tab"><rect x="408" y="288" width="132" height="36" rx="8" class="tab-bg"/><text x="474" y="311" text-anchor="middle" class="tab-label">账号与公钥</text></a><a href="node-ssh-logs.svg" class="tab"><rect x="548" y="288" width="116" height="36" rx="8" class="tab-bg"/><text x="606" y="311" text-anchor="middle" class="tab-label">登录日志</text></a></g>
+
+<rect x="284" y="336" width="1122" height="604" rx="14" class="card"/>
+<rect x="308" y="360" width="36" height="36" rx="10" fill="#EAF7F2"/>
+<use href="#key" x="316" y="368" width="20" height="20" class="icon" color="#23876B"/>
+<text x="356" y="377" class="heading">变更确认与回退</text>
+<text x="356" y="397" class="muted small">试运行期间请保留现有会话，并从实际管理端另开一个 SSH 会话。</text>
+
+<rect x="308" y="414" width="520" height="320" rx="12" fill="#F8FAF9" stroke="#E8EFEC"/>
+<rect x="330" y="434" width="476" height="54" rx="9" fill="#FFFAEE" stroke="#ECDDAD"/>
+<text x="350" y="458" class="strong" style="fill:#795924">等待试登确认 · 剩余 02:41</text>
+<text x="350" y="478" class="muted tiny">截止时间 2026-12-31 10:14:00</text>
+<text x="330" y="526" class="muted small strong">目标节点</text><text x="520" y="526" class="small">本机节点</text>
+<text x="330" y="566" class="muted small strong">变更类型</text><text x="520" y="566" class="small">监听端口 22 → 2222</text>
+<text x="330" y="606" class="muted small strong">恢复方式</text><text x="520" y="606" class="small">节点独立回退</text>
+<text x="330" y="646" class="muted small strong">操作编号</text><text x="520" y="646" class="small">CHG-20261231-0942</text>
+<rect x="330" y="674" width="280" height="40" rx="8" fill="#C9D4D0"/><text x="470" y="699" text-anchor="middle" class="muted small strong">已验证新会话并确认保留</text>
+<rect x="622" y="674" width="184" height="40" rx="8" fill="#fff" stroke="#E5B8B0"/><text x="714" y="699" text-anchor="middle" style="fill:#AA3B39" class="small strong">现在回退</text>
+<text x="330" y="728" class="muted tiny">预检已通过 · 试登确认后启用确认</text>
+
+<rect x="856" y="414" width="524" height="320" rx="12" fill="#fff" stroke="#E8EFEC"/>
+<text x="878" y="450" class="heading">变更差异</text>
+<rect x="878" y="466" width="480" height="34" rx="7" fill="#F3F7F5"/>
+<text x="892" y="488" class="muted small strong">字段</text><text x="1020" y="488" class="muted small strong">变更前</text><text x="1200" y="488" class="muted small strong">试运行值</text>
+<text x="892" y="532" class="strong">监听端口</text><text x="1020" y="532" class="small">22</text><text x="1200" y="532" class="accent strong">2222</text>
+<line x1="878" x2="1358" y1="548" y2="548" class="line"/>
+<text x="892" y="574" class="strong">密码登录</text><text x="1020" y="574" class="small">允许</text><text x="1200" y="574" class="accent strong">关闭</text>
+<line x1="878" x2="1358" y1="590" y2="590" class="line"/>
+<text x="892" y="616" class="strong">公钥登录</text><text x="1020" y="616" class="small">允许</text><text x="1200" y="616" class="small">允许</text>
+<line x1="878" x2="1358" y1="632" y2="632" class="line"/>
+<text x="892" y="658" class="strong">root 登录</text><text x="1020" y="658" class="small">仅公钥</text><text x="1200" y="658" class="accent strong">禁止</text>
+<text x="878" y="700" class="muted small">试运行值只在节点独立回退保护下生效；确认后才成为当前生效值。</text>
+
+<rect x="308" y="762" width="520" height="178" rx="12" fill="#F8FAF9" stroke="#E8EFEC"/>
+<text x="330" y="800" class="heading">操作进度</text>
+<circle cx="346" cy="822" r="12" fill="#23876B"/><text x="346" y="826" text-anchor="middle" class="white tiny strong">1</text>
+<text x="370" y="826" class="small strong">预检通过</text>
+<line x1="346" y1="834" x2="346" y2="842" stroke="#C9D8D2" stroke-width="1.6"/>
+<circle cx="346" cy="850" r="12" fill="#23876B"/><text x="346" y="854" text-anchor="middle" class="white tiny strong">2</text>
+<text x="370" y="854" class="small strong">正在应用</text>
+<line x1="346" y1="862" x2="346" y2="870" stroke="#C9D8D2" stroke-width="1.6"/>
+<circle cx="346" cy="878" r="12" fill="#F2B84B"/><text x="346" y="882" text-anchor="middle" class="white tiny strong">3</text>
+<text x="370" y="882" class="small strong">等待试登确认</text>
+<line x1="346" y1="890" x2="346" y2="898" stroke="#C9D8D2" stroke-width="1.6" stroke-dasharray="3 4"/>
+<circle cx="346" cy="906" r="12" fill="#C9D4D0"/><text x="346" y="910" text-anchor="middle" class="white tiny strong">4</text>
+<text x="370" y="910" class="muted small">已确认 / 已回退</text>
+
+<rect x="856" y="762" width="524" height="178" rx="12" fill="#fff" stroke="#E8EFEC"/>
+<text x="878" y="800" class="heading">确认前检查</text>
+<rect x="878" y="822" width="16" height="16" rx="4" fill="#fff" stroke="#9DB8B0" stroke-width="1.4"/><text x="906" y="826" class="small">已从实际管理端另开 SSH 会话</text>
+<rect x="878" y="846" width="16" height="16" rx="4" fill="#fff" stroke="#9DB8B0" stroke-width="1.4"/><text x="906" y="850" class="small">已使用 ops 账号和新公钥登录</text>
+<rect x="878" y="870" width="16" height="16" rx="4" fill="#fff" stroke="#9DB8B0" stroke-width="1.4"/><text x="906" y="874" class="small">已确认新端口 2222 可达</text>
+<rect x="878" y="888" width="480" height="44" rx="9" fill="#FFFAEE" stroke="#ECDDAD"/>
+<text x="896" y="908" class="small" style="fill:#795924">服务健康、端口可达或 Agent 在线都不能代替重新登录。</text>
+<text x="896" y="926" class="muted tiny">未确认前请保留现有会话；超时后节点将自动恢复旧配置。</text>
+
+  <text x="284" y="972" class="muted tiny">Host Hive · 节点控制台</text>
+  <text x="1406" y="972" text-anchor="end" class="muted tiny">界面设计稿 · 服务状态、账号与日志为示例</text>
+</svg>
