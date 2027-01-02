@@ -1,0 +1,229 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  releases: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify source
+        run: |
+          make frontend-check
+          go test ./...
+          go build -o /tmp/host-hive-check ./cmd
+
+      - name: Build versioned package
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "${RELEASE_TAG}" in
+            v*) ;;
+            *) echo "Release requires a v* tag, got: ${RELEASE_TAG}" >&2; exit 1 ;;
+          esac
+          make clean
+          make package \
+            PLATFORMS=linux/amd64 \
+            VERSION="${RELEASE_TAG}" \
+            COMMIT="$(git rev-parse --short HEAD)" \
+            BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          printf 'Release %s\nCommit: %s\n' "${RELEASE_TAG}" "$(git rev-parse HEAD)" > dist/release-notes.md
+          (
+            cd dist
+            sha256sum ./* > SHA256SUMS
+          )
+
+      - name: Create or reuse release
+        id: release
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_API_URL: ${{ github.api_url }}
+          GITEA_REPOSITORY: ${{ github.repository }}
+          GITEA_TAG: ${{ github.ref_name }}
+          GITEA_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          : "${GITEA_TOKEN:?GITEA_TOKEN is empty}"
+          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
+          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
+            api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          api="${api%/}"
+          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          if [ -z "${api}" ] || [ -z "${repo}" ]; then
+            echo "Missing Gitea API URL or repository" >&2
+            exit 1
+          fi
+          encoded_tag="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["GITEA_TAG"], safe=""))')"
+          response="$(mktemp)"
+          payload="$(mktemp)"
+          trap 'rm -f "${response}" "${payload}"' EXIT
+
+          status="$(curl -sS -o "${response}" -w '%{http_code}' \
+            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H 'Accept: application/json' \
+            "${api}/repos/${repo}/releases/tags/${encoded_tag}")"
+          if [ "${status}" = "200" ]; then
+            echo "Release ${GITEA_TAG} already exists; reusing it."
+          elif [ "${status}" = "404" ]; then
+            python3 - "${payload}" <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], "w", encoding="utf-8") as output:
+              json.dump({
+                  "tag_name": os.environ["GITEA_TAG"],
+                  "name": os.environ["GITEA_TAG"],
+                  "target_commitish": os.environ["GITEA_SHA"],
+                  "body": "Release built by Gitea Actions.",
+                  "draft": True,
+                  "prerelease": False,
+              }, output)
+          PY
+            status="$(curl -sS -o "${response}" -w '%{http_code}' \
+              -X POST \
+              -H "Authorization: token ${GITEA_TOKEN}" \
+              -H 'Accept: application/json' \
+              -H 'Content-Type: application/json' \
+              --data-binary "@${payload}" \
+              "${api}/repos/${repo}/releases")"
+            if [ "${status}" != "200" ] && [ "${status}" != "201" ]; then
+              echo "Failed to create release. HTTP ${status}" >&2
+              cat "${response}" >&2
+              exit 1
+            fi
+          else
+            echo "Failed to query release. HTTP ${status}" >&2
+            cat "${response}" >&2
+            exit 1
+          fi
+
+          release_id="$(python3 - "${response}" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              print(json.load(source)["id"])
+          PY
+          )"
+          echo "release_id=${release_id}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload release assets
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_API_URL: ${{ github.api_url }}
+          GITEA_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          : "${GITEA_TOKEN:?GITEA_TOKEN is empty}"
+          : "${RELEASE_ID:?release id is empty}"
+          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
+          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
+            api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          api="${api%/}"
+          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          assets_json="$(mktemp)"
+          delete_ids="$(mktemp)"
+          trap 'rm -f "${assets_json}" "${delete_ids}"' EXIT
+
+          curl -fsS \
+            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H 'Accept: application/json' \
+            "${api}/repos/${repo}/releases/${RELEASE_ID}/assets" \
+            -o "${assets_json}"
+
+          DIST_DIR=dist python3 - "${assets_json}" <<'PY' > "${delete_ids}"
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              assets = json.load(source)
+          wanted = {
+              entry.name
+              for entry in os.scandir(os.environ["DIST_DIR"])
+              if entry.is_file()
+          }
+          for asset in assets:
+              if asset.get("name") in wanted and asset.get("id") is not None:
+                  print(asset["id"])
+          PY
+
+          while IFS= read -r asset_id; do
+            [ -n "${asset_id}" ] || continue
+            echo "Replacing existing asset ${asset_id}"
+            curl -fsS -X DELETE \
+              -H "Authorization: token ${GITEA_TOKEN}" \
+              "${api}/repos/${repo}/releases/${RELEASE_ID}/assets/${asset_id}" \
+              >/dev/null
+          done < "${delete_ids}"
+
+          count=0
+          for file in dist/*; do
+            [ -f "${file}" ] || continue
+            name="$(basename "${file}")"
+            encoded_name="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "${name}")"
+            echo "Uploading ${name}"
+            curl -fsS -X POST \
+              -H "Authorization: token ${GITEA_TOKEN}" \
+              -H 'Accept: application/json' \
+              -F "attachment=@${file}" \
+              "${api}/repos/${repo}/releases/${RELEASE_ID}/assets?name=${encoded_name}" \
+              >/dev/null
+            count=$((count + 1))
+          done
+          if [ "${count}" -eq 0 ]; then
+            echo "No release assets were built" >&2
+            exit 1
+          fi
+
+      - name: Publish release
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_API_URL: ${{ github.api_url }}
+          GITEA_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
+          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
+            api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          api="${api%/}"
+          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          payload="$(mktemp)"
+          trap 'rm -f "${payload}"' EXIT
+          printf '%s' '{"draft":false}' > "${payload}"
+          curl -fsS -X PATCH \
+            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H 'Accept: application/json' \
+            -H 'Content-Type: application/json' \
+            --data-binary "@${payload}" \
+            "${api}/repos/${repo}/releases/${RELEASE_ID}" \
+            >/dev/null

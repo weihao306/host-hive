@@ -127,6 +127,16 @@ make rpm SAVE_IMAGE=1
 
 构建会使用 Git 描述作为默认版本；也可通过 `VERSION`、`COMMIT` 和 `BUILD_DATE` 覆盖。`PLATFORMS` 默认是 `linux/amd64`；设置为 `linux/amd64 linux/arm64` 可同时构建两种架构。构建二进制和 RPM 时默认使用本地导出器，只将所需产物写入 `dist/`，不会在容器引擎中保存带标签的构建镜像。需要同时保存镜像时使用 `SAVE_IMAGE=1`，镜像名为 `$(IMAGE)-amd64`、`$(IMAGE)-arm64`（默认基础名 `host-hive-builder:local`）；也可单独运行 `make build-image` 显式构建并保存镜像。若 nerdctl 需要提权，可设置 `CONTAINER_ENGINE='sudo nerdctl'`（也支持 `CONTAINER_ENGINE_ARGS` 传入额外参数）。Server RPM 安装 `/usr/bin/host-hive`、server systemd unit 和默认配置 `/etc/host-hive/server.json5`。Agent RPM 独立安装 `/usr/bin/host-hive-agent`、`host-hive-agent.service` 和权限为 `0600` 的 `/etc/host-hive/agent.json`。两种默认配置都以 `%config(noreplace)` 管理，升级时保留管理员修改。安装后自行配置并启用对应服务：Server 使用 `systemctl enable --now host-hive`；Agent 见下文。Agent 以 root 运行，因为它需要执行固定的 Nginx 包安装任务；仅应连接可信 Server，优先使用 HTTPS。Server 服务以动态非特权用户运行；其网站管理需要修改系统 Nginx 配置并 reload，目前默认权限不包含这些能力。RPM 仅面向 x86_64 和 ARM64 的 Linux 系统，不代表所有 Linux ABI/CPU 均兼容；系统采集依然要求 Linux。
 
+## Gitea Actions
+
+仓库提供两个独立 workflow：
+
+- `.github/workflows/build.yml`：分支 push、Pull Request 和手动触发，执行前端检查、Go 测试与编译、`make package PLATFORMS=linux/amd64`，并保存构建产物；不会创建 Release。
+- `.github/workflows/release.yml`：仅 `v*` 标签 push 触发。先验证源码并构建带标签版本的二进制、Server/Agent RPM、SHA256SUMS 和发布说明，再通过 Gitea API 创建或复用 Release、上传附件并发布。
+- Runner 需要注册 `ubuntu-latest` 标签并提供 Docker；Release 步骤还需要 `curl` 和 Python 3。Gitea Actions 必须启用，自动注入的 `GITEA_TOKEN` 需要 Release 写权限，workflow 已声明 `releases: write`。
+- 当前 CI 默认只构建 `linux/amd64`。需要 ARM64 时，先配置 native ARM64 Runner 或 QEMU/binfmt，再将两个 workflow 的 `PLATFORMS` 调整为 `linux/amd64 linux/arm64`，不要在没有对应架构支持的 Runner 上直接构建并标注 ARM64。
+- 发布版本可执行 `git tag v1.2.3 && git push origin v1.2.3`；标签名会作为 Release 名称，RPM 版本按现有 Makefile 规则去掉开头的 `v`。
+
 将地址绑定到非本机接口会使服务可从网络访问。Host Hive 使用单管理员账号认证；生产环境应通过提供 HTTPS 的上层反向代理访问，并正确传递 `X-Forwarded-Proto`。
 
 ## 页面
