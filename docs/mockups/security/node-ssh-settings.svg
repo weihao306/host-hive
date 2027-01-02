@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" fill="none" xml:lang="zh-CN" aria-labelledby="page-title page-description">
   <title id="page-title">Host Hive · SSH 管理 / 基本设置</title>
-  <desc id="page-description">SSH 服务状态、当前生效配置与修改草稿；预检通过后试运行，重新登录确认后保留。</desc>
+  <desc id="page-description">SSH 服务状态与当前生效配置只读视图。</desc>
   <defs>
 <linearGradient id="brand" x1="24" y1="24" x2="52" y2="52" gradientUnits="userSpaceOnUse">
   <stop stop-color="#67E8C2"/><stop offset="1" stop-color="#21B894"/>
@@ -129,7 +129,7 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC
 <rect x="308" y="360" width="36" height="36" rx="10" fill="#EAF7F2"/>
 <use href="#key" x="316" y="368" width="20" height="20" class="icon" color="#23876B"/>
 <text x="356" y="377" class="heading">基本设置</text>
-<text x="356" y="397" class="muted small">当前生效值与修改草稿分开展示；应用前先预检，应用后须重新登录确认。</text>
+<text x="356" y="397" class="muted small">基本设置只读；端口、认证与 root 登录策略由节点配置决定。</text>
 
 <rect x="308" y="414" width="520" height="320" rx="12" fill="#F8FAF9" stroke="#E8EFEC"/>
 <text x="330" y="450" class="heading">当前生效</text>
@@ -145,24 +145,23 @@ text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC
 <text x="344" y="682" class="strong">root 登录</text><text x="520" y="682" class="small">仅公钥</text><text x="650" y="682" class="muted tiny">99-host-hive.conf</text>
 <text x="330" y="718" class="muted small">配置版本 revision 7 · 观测时间 2026-12-31 09:42</text>
 
-<rect x="856" y="414" width="524" height="320" rx="12" fill="#fff" stroke="#E8EFEC"/>
-<text x="878" y="450" class="heading">修改草稿</text>
-<text x="878" y="474" class="muted small">预检通过后才应用；未提交前不影响当前服务。</text>
-<text x="878" y="512" class="muted small strong">字段</text><text x="1020" y="512" class="muted small strong">草稿值</text>
-<text x="878" y="556" class="strong">监听端口</text>
-<rect x="1020" y="534" width="220" height="36" rx="7" class="input"/><text x="1034" y="557" class="accent strong">2222</text>
-<text x="878" y="598" class="strong">密码登录</text><use href="#switch-off" x="1020" y="587"/>
-<text x="878" y="640" class="strong">公钥登录</text><use href="#switch-on" x="1020" y="629"/>
-<text x="878" y="682" class="strong">root 登录</text>
-<rect x="1020" y="660" width="220" height="36" rx="7" class="input"/><text x="1034" y="683" class="accent strong">禁止</text><use href="#chevron" x="1218" y="672" color="#637872"/>
-<rect x="878" y="700" width="124" height="34" rx="8" fill="#F2F7F4"/><text x="940" y="722" text-anchor="middle" class="muted small strong">放弃修改</text>
-<a href="node-ssh-change.svg"><rect x="1014" y="700" width="226" height="34" rx="8" fill="#173E37"/><text x="1127" y="722" text-anchor="middle" class="white small strong">预检并查看变更</text></a>
-
+<rect x="856" y="414" width="524" height="320" rx="12" fill="#F8FAF9" stroke="#E8EFEC"/>
+<text x="878" y="450" class="heading">只读说明</text>
+<text x="878" y="474" class="muted small">本页不提供配置写入入口；以下值实时读取节点配置。</text>
+<text x="878" y="512" class="muted small strong">字段</text><text x="1020" y="512" class="muted small strong">当前值</text><text x="1210" y="512" class="muted small strong">状态</text>
+<text x="878" y="556" class="strong">监听端口</text><text x="1020" y="556" class="small">22</text><text x="1210" y="556" class="accent tiny strong">只读</text>
+<line x1="856" x2="1380" y1="572" y2="572" class="line"/>
+<text x="878" y="598" class="strong">密码登录</text><text x="1020" y="598" class="small">允许</text><text x="1210" y="598" class="accent tiny strong">只读</text>
+<line x1="856" x2="1380" y1="614" y2="614" class="line"/>
+<text x="878" y="640" class="strong">公钥登录</text><text x="1020" y="640" class="small">允许</text><text x="1210" y="640" class="accent tiny strong">只读</text>
+<line x1="856" x2="1380" y1="656" y2="656" class="line"/>
+<text x="878" y="682" class="strong">root 登录</text><text x="1020" y="682" class="small">仅公钥</text><text x="1210" y="682" class="accent tiny strong">只读</text>
+<text x="878" y="718" class="muted small">无法核实的值显示「待核对」，不以默认值代替。</text>
 <rect x="308" y="762" width="1074" height="178" rx="12" fill="#FFFAEE" stroke="#ECDDAD"/>
-<text x="330" y="800" class="strong" style="fill:#795924">变更会先试运行 3 分钟</text>
-<text x="330" y="828" class="small" style="fill:#795924">服务健康或端口可达不能代替重新登录；未确认前请保留现有会话。</text>
-<text x="330" y="852" class="small" style="fill:#795924">预检会检查候选配置、实际监听、端口冲突和可读取的防火墙规则。</text>
-<text x="330" y="876" class="small" style="fill:#795924">预检通过后进入「变更确认与回退」，试运行 3 分钟。</text>
+<text x="330" y="800" class="strong" style="fill:#795924">基本设置仅供查看</text>
+<text x="330" y="828" class="small" style="fill:#795924">端口、认证方式和 root 登录策略由节点上的 sshd 配置决定。</text>
+<text x="330" y="852" class="small" style="fill:#795924">实际监听地址来自节点套接字探测，不等同于配置声明。</text>
+<text x="330" y="876" class="small" style="fill:#795924">如需调整配置，请在目标节点直接修改并重新核对。</text>
 <text x="330" y="900" class="muted small">防火墙规则仍在「防火墙设置」中处理，SSH 管理不会自动开放端口。</text>
 
   <text x="284" y="972" class="muted tiny">Host Hive · 节点控制台</text>

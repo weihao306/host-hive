@@ -29,6 +29,7 @@ var uiOnlyRoutes = map[string]bool{
 	"GET /nodes/:id/monitoring":               true,
 	"GET /nodes/:id/alert-emails":             true,
 	"GET /nodes/:id/firewall":                 true,
+	"GET /nodes/:id/ssh":                      true,
 	"GET /nodes/:id/ssl":                      true,
 	"GET /nodes/:id/ssl/:certID":              true,
 	"GET /assets/*filepath":                   true,

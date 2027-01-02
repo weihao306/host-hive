@@ -20,6 +20,7 @@ import (
 	fileapi "host-hive/internal/server/files"
 	firewallapi "host-hive/internal/server/firewall"
 	monitoringapi "host-hive/internal/server/monitoring"
+	sshapi "host-hive/internal/server/ssh"
 	nginxapi "host-hive/internal/server/nginx"
 	nodesapi "host-hive/internal/server/nodes"
 	sslapi "host-hive/internal/server/ssl"
@@ -47,6 +48,7 @@ type Server struct {
 	monitoring                    *monitoringapi.Handler
 	alertEmail                    *alertemailapi.Handler
 	firewall                      *firewallapi.Handler
+	ssh                           *sshapi.Handler
 	terminal                      *terminalapi.Handler
 	allowInsecureAgentConnections bool
 	agents                        *agents.Handler
@@ -108,6 +110,9 @@ func NewHandlerWithOptions(address, databasePath, nginxConfigDir string, logger 
 		}
 		if s.firewall != nil {
 			s.firewall.Close()
+		}
+		if s.ssh != nil {
+			s.ssh.Close()
 		}
 	}()
 
@@ -243,6 +248,7 @@ func registerStaticRoutes(r *gin.Engine, s *Server) error {
 	r.GET("/nodes/:id/monitoring", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/alert-emails", s.auth.RequirePage(), page)
 	r.GET("/nodes/:id/firewall", s.auth.RequirePage(), page)
+	r.GET("/nodes/:id/ssh", s.auth.RequirePage(), page)
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
@@ -271,6 +277,8 @@ func registerAPIRoutes(r gin.IRoutes, s *Server) {
 	s.alertEmail.Register(r)
 	// 防火墙 API：本机与 Agent 节点的 firewalld 规则读取与变更。
 	s.firewall.Register(r)
+	// SSH API：本机与 Agent 节点的服务状态、配置、账号与日志。
+	s.ssh.Register(r)
 }
 
 // initFeatures wires shared integrations before routes or sampling can use them.
@@ -316,6 +324,11 @@ func (s *Server) initFeatures() {
 		// Agent 通过 pull channel 在目标节点执行；唤醒复用与监控相同的回调。
 		s.firewall = firewallapi.New(s.store, s.logger, s.agents.WakeNode)
 	}
+	if s.ssh == nil {
+		// SSH 状态与配置只保存在目标节点上：本机由控制中心直接执行，
+		// Agent 通过 pull channel 在目标节点执行；唤醒复用与监控相同的回调。
+		s.ssh = sshapi.New(s.store, s.logger, s.agents.WakeNode)
+	}
 }
 
 func (s *Server) closeNode(nodeID, reason string) {
@@ -345,4 +358,6 @@ func registerAgentRoutes(r *gin.Engine, s *Server) {
 	r.PUT("/api/agent/alert-emails", s.alertEmail.ReportAgentEmails)
 	r.GET("/api/agent/firewall", s.firewall.ListAgentFirewall)
 	r.PUT("/api/agent/firewall", s.firewall.ReportAgentFirewall)
+	r.GET("/api/agent/ssh", s.ssh.ListAgentSSH)
+	r.PUT("/api/agent/ssh", s.ssh.ReportAgentSSH)
 }

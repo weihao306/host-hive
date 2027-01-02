@@ -405,6 +405,86 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/agent/ssh": {
+            "get": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "返回凭据所属节点待执行的 SSH 请求及剩余等待毫秒数。Agent 在任务长轮询返回后拉取，在节点本地执行后回报。请求有副作用：被领取后不再重复下发，未领取的回报被忽略。请求只存在于控制中心内存，超时作废，不产生任务记录。单次最多 5 条。需要节点令牌。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 拉取 SSH 请求",
+                "responses": {
+                    "200": {
+                        "description": "待执行的 SSH 请求列表",
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSHListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "AgentBearer": []
+                    }
+                ],
+                "description": "Agent 在节点本地执行 SSH 请求后回报结果：成功时携带对应状态、配置、日志、账号或公钥，失败时携带错误说明与建议状态码；控制中心把结果交给等待中的控制台请求，内存中转，主数据库不留副本。未知、未领取或已过期的 id 被忽略；只有凭据所属节点的请求可以被满足。单批最多 5 条。需要节点令牌。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agent 上报"
+                ],
+                "summary": "Agent 上报 SSH 结果",
+                "parameters": [
+                    {
+                        "description": "SSH 结果列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/server.agentSSHReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "请求体不是合法的结果列表或超出数量限制",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "Agent 凭据无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/agent/ssl/certificates": {
             "get": {
                 "security": [
@@ -5470,6 +5550,617 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/nodes/{id}/ssh/accounts": {
+            "get": {
+                "description": "列出节点本地账号、登录限制、公钥数量与最近成功登录。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "本地系统账号",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "账号列表",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.SSHAccount"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/accounts/{account}/keys": {
+            "get": {
+                "description": "列出账号 AuthorizedKeysFile 中的公钥（指纹、类型与备注）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "账号公钥",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "账号名",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "公钥列表",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.SSHKey"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或账号不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "向账号的 AuthorizedKeysFile 追加一条公钥。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "导入公钥",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "账号名",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "公钥文本",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ssh.importKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "导入的公钥",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSHKey"
+                        }
+                    },
+                    "400": {
+                        "description": "公钥格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点或账号不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "公钥已存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或执行超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "按列表序号从账号的 AuthorizedKeysFile 移除一条公钥。写请求要求同源 Origin。需要管理员会话。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "移除公钥",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "账号名",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "公钥序号",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ssh.removeKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "移除成功",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "序号无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点、账号或公钥不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或执行超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/log-summary": {
+            "get": {
+                "description": "统计最近 24 小时 SSH 成功与失败登录次数。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "最近 24 小时登录概览",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "登录概览",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSHLogSummary"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/logs": {
+            "get": {
+                "description": "按时间窗口、结果、账号和来源筛选登录日志（最近优先）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "登录日志",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间窗口：24h/7d/30d，默认 24h",
+                        "name": "range",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "结果：all/success/failed，默认 all",
+                        "name": "result",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "账号精确匹配",
+                        "name": "user",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "来源 IP 包含匹配",
+                        "name": "source",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数，默认 50，上限 200",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "偏移量，默认 0",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "登录日志",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/types.SSHLog"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/service/start": {
+            "post": {
+                "description": "启动已停止的 sshd 服务，不修改开机自启。写请求要求同源 Origin。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "启动 SSH 服务",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "启动后的状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSHStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "403": {
+                        "description": "缺少 Origin 或与当前站点不一致",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "409": {
+                        "description": "服务已在运行",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "503": {
+                        "description": "sshd 未安装或不可用",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/settings": {
+            "get": {
+                "description": "返回监听端口、密码登录、公钥登录与 root 登录策略（只读）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "节点 SSH 生效配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "生效配置",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSHSettings"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/nodes/{id}/ssh/status": {
+            "get": {
+                "description": "返回 sshd 运行状态、开机自启与实际监听地址（套接字探测）。需要管理员会话。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SSH"
+                ],
+                "summary": "节点 SSH 服务状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点 ID，本机为 local",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "SSH 服务状态",
+                        "schema": {
+                            "$ref": "#/definitions/types.SSHStatus"
+                        }
+                    },
+                    "401": {
+                        "description": "未登录或会话已过期",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "404": {
+                        "description": "节点不存在",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "502": {
+                        "description": "节点执行失败",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    },
+                    "504": {
+                        "description": "节点未响应或读取超时",
+                        "schema": {
+                            "$ref": "#/definitions/server.apiError"
+                        }
+                    }
+                }
+            }
+        },
         "/api/nodes/{id}/ssl": {
             "get": {
                 "description": "返回节点的 acme.sh 环境状态、全部证书记录和状态统计。证书的有效期与\n文件信息由节点解析证书文件后上报（每 30 秒），expires_in_days 由服务端计算。\ntask_id 是证书最近一个 ssl.* 任务，供页面轮询与取消。需要管理员会话。",
@@ -7847,6 +8538,28 @@ const docTemplate = `{
                 }
             }
         },
+        "server.agentSSHListResponse": {
+            "type": "object",
+            "properties": {
+                "requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSHRequest"
+                    }
+                }
+            }
+        },
+        "server.agentSSHReportRequest": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.AgentSSHResult"
+                    }
+                }
+            }
+        },
         "server.agentSSLCertListResponse": {
             "type": "object",
             "properties": {
@@ -8383,6 +9096,25 @@ const docTemplate = `{
                 }
             }
         },
+        "ssh.importKeyRequest": {
+            "type": "object",
+            "required": [
+                "key"
+            ],
+            "properties": {
+                "key": {
+                    "type": "string"
+                }
+            }
+        },
+        "ssh.removeKeyRequest": {
+            "type": "object",
+            "properties": {
+                "index": {
+                    "type": "integer"
+                }
+            }
+        },
         "storage.AgentTask": {
             "type": "object",
             "properties": {
@@ -8758,6 +9490,90 @@ const docTemplate = `{
                 },
                 "truncated": {
                     "type": "boolean"
+                }
+            }
+        },
+        "types.AgentSSHRequest": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "status/settings/log_summary/logs/accounts/account_keys/import_key/remove_key/start",
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "range": {
+                    "type": "string"
+                },
+                "remaining_millis": {
+                    "description": "RemainingMillis 是控制中心下发时的剩余等待毫秒数，供 Agent 限制自身耗时。",
+                    "type": "integer"
+                },
+                "result": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "user": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.AgentSSHResult": {
+            "type": "object",
+            "properties": {
+                "accounts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSHAccount"
+                    }
+                },
+                "code": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "keys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSHKey"
+                    }
+                },
+                "logs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SSHLog"
+                    }
+                },
+                "ok": {
+                    "type": "boolean"
+                },
+                "settings": {
+                    "$ref": "#/definitions/types.SSHSettings"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.SSHStatus"
+                },
+                "summary": {
+                    "$ref": "#/definitions/types.SSHLogSummary"
                 }
             }
         },
@@ -10431,6 +11247,153 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSHAccount": {
+            "type": "object",
+            "properties": {
+                "gid": {
+                    "type": "integer"
+                },
+                "home": {
+                    "type": "string"
+                },
+                "key_count": {
+                    "type": "integer"
+                },
+                "key_file": {
+                    "type": "string"
+                },
+                "key_file_editable": {
+                    "type": "boolean"
+                },
+                "last_login": {
+                    "type": "string"
+                },
+                "locked": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "shell": {
+                    "type": "string"
+                },
+                "system": {
+                    "type": "boolean"
+                },
+                "uid": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.SSHKey": {
+            "type": "object",
+            "properties": {
+                "comment": {
+                    "type": "string"
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSHLog": {
+            "type": "object",
+            "properties": {
+                "auth_method": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "result": {
+                    "description": "success/failed",
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "user": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSHLogSummary": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "success": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.SSHSettings": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "description": "Context 是生效值评估所用的连接上下文（如 root@localhost）；\n含 Match 规则时，不同账号/来源的生效值可能不同。",
+                    "type": "string"
+                },
+                "password_authentication": {
+                    "type": "boolean"
+                },
+                "permit_root_login": {
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "pubkey_authentication": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.SSHStatus": {
+            "type": "object",
+            "properties": {
+                "autostart": {
+                    "type": "boolean"
+                },
+                "can_start": {
+                    "type": "boolean"
+                },
+                "listen_addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "observed_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "running/stopped/not_installed/unavailable",
                     "type": "string"
                 }
             }

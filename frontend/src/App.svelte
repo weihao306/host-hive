@@ -15,6 +15,7 @@
   import NodeMonitoring from "./pages/NodeMonitoring.svelte";
   import NodeAlertEmails from "./pages/NodeAlertEmails.svelte";
   import NodeFirewall from "./pages/NodeFirewall.svelte";
+  import NodeSSH from "./pages/NodeSSH.svelte";
   import NodeShell from "./lib/components/layout/NodeShell.svelte";
 
   // 第一阶段不使用路由库：根据 pathname 直接选择页面，Go 负责各页面 URL 的入口。
@@ -33,6 +34,7 @@
     | { name: "monitoring"; nodeId: string }
     | { name: "alert-emails"; nodeId: string }
     | { name: "firewall"; nodeId: string }
+    | { name: "ssh"; nodeId: string }
     | { name: "terminal"; nodeId: string }
     | { name: "not-found" };
 
@@ -62,7 +64,7 @@
       };
     }
     const nodeMatch = pathname.match(
-      /^\/nodes\/([^/]+)(\/websites|\/ssl|\/tasks|\/terminal|\/files|\/monitoring|\/alert-emails|\/firewall)?\/?$/,
+      /^\/nodes\/([^/]+)(\/websites|\/ssl|\/tasks|\/terminal|\/files|\/monitoring|\/alert-emails|\/firewall|\/ssh)?\/?$/,
     );
     if (nodeMatch) {
       const [, nodeId, sub] = nodeMatch;
@@ -73,6 +75,7 @@
       if (sub === "/monitoring") return { name: "monitoring", nodeId };
       if (sub === "/alert-emails") return { name: "alert-emails", nodeId };
       if (sub === "/firewall") return { name: "firewall", nodeId };
+      if (sub === "/ssh") return { name: "ssh", nodeId };
       if (sub === "/terminal") return { name: "terminal", nodeId };
       return { name: "node", nodeId };
     }
@@ -96,6 +99,7 @@
     monitoring: "监控",
     "alert-emails": "告警通知",
     firewall: "防火墙设置",
+    ssh: "SSH 管理",
     terminal: "终端",
     "not-found": "页面不存在",
   };
@@ -221,6 +225,10 @@
   <!-- 切换节点时重新挂载防火墙页，丢弃上一节点的草稿、区域和请求状态。 -->
   {#key route.nodeId}
     <NodeFirewall nodeId={route.nodeId} />
+  {/key}
+{:else if route.name === "ssh"}
+  {#key route.nodeId}
+    <NodeSSH nodeId={route.nodeId} />
   {/key}
 {:else if route.name === "terminal"}
   <!-- 终端页依赖 @xterm，体积大：动态导入使其独立分包，仅进入终端页时加载。 -->

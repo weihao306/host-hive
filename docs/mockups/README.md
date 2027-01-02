@@ -18,7 +18,7 @@
 | `terminal/` | `/nodes/:id/terminal` | 1 张 | Web 终端 |
 | `files/` | `/nodes/:id/files` | 10 张 | 文件浏览与维护（含设计范围与实现方案），见 [`files/README.md`](files/README.md) |
 | `monitoring/` | `/nodes/:id/monitoring` | 1 张 | 历史指标趋势 |
-| `security/` | `/nodes/:id/alert-emails`、`/nodes/:id/firewall`、`/nodes/:id/ssh` | 10 张 | 告警通知、防火墙设置与 SSH 管理 |
+| `security/` | `/nodes/:id/alert-emails`、`/nodes/:id/firewall`、`/nodes/:id/ssh` | 9 张 | 告警通知、防火墙设置与 SSH 管理 |
 
 ## 通用约定
 

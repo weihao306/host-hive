@@ -15,7 +15,7 @@
     children,
   }: {
     nodeId: string;
-    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails" | "firewall";
+    active: "overview" | "websites" | "ssl" | "tasks" | "terminal" | "files" | "monitoring" | "alert-emails" | "firewall" | "ssh";
     nodeName: string;
     statusLabel: string;
     online: boolean;
@@ -38,7 +38,7 @@
     label: string;
     icon: string;
     children: Array<{
-      key: "alert-emails" | "firewall";
+      key: "alert-emails" | "firewall" | "ssh";
       label: string;
       href: string;
       icon: string;
@@ -90,7 +90,7 @@
     },
   ]);
 
-  // 「安全」是节点控制台的分组，本身没有页面；当前分组内的页面是告警通知和防火墙设置。
+  // 「安全」是节点控制台的分组，本身没有页面；当前分组内的页面是告警通知、防火墙设置与 SSH 管理。
   const securityGroup = $derived<NodeNavGroup>({
     label: "安全",
     icon: '<path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/>',
@@ -106,6 +106,12 @@
         label: "防火墙设置",
         href: `/nodes/${encodeURIComponent(nodeId)}/firewall`,
         icon: '<path d="M12 3 4.5 6v5c0 4.8 3 7.9 7.5 10 4.5-2.1 7.5-5.2 7.5-10V6L12 3z"/><path d="M9 12h6M9 15h6M9 9h6"/>',
+      },
+      {
+        key: "ssh",
+        label: "SSH 管理",
+        href: `/nodes/${encodeURIComponent(nodeId)}/ssh`,
+        icon: '<path d="m5 7 4 5-4 5M11 17h8"/>',
       },
     ],
   });
