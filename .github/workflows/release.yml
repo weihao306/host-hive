@@ -45,39 +45,36 @@ jobs:
       - name: Create or reuse release
         id: release
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-          GITEA_API_URL: ${{ github.api_url }}
-          GITEA_SERVER_URL: ${{ github.server_url }}
-          GITEA_REPOSITORY: ${{ github.repository }}
-          GITEA_TAG: ${{ github.ref_name }}
-          GITEA_SHA: ${{ github.sha }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          API_URL: ${{ github.api_url }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          : "${GITEA_TOKEN:?GITEA_TOKEN is empty}"
-          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
-          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
-            api="${GITHUB_SERVER_URL%/}/api/v1"
-          fi
-          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
-            api="${GITEA_SERVER_URL%/}/api/v1"
+          : "${RELEASE_TOKEN:?RELEASE_TOKEN is empty}"
+          api="${API_URL:-}"
+          if [ -z "${api}" ] && [ -n "${SERVER_URL:-}" ]; then
+            api="${SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
-          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          repo="${REPOSITORY:-}"
           if [ -z "${api}" ] || [ -z "${repo}" ]; then
             echo "Missing Gitea API URL or repository" >&2
             exit 1
           fi
-          encoded_tag="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["GITEA_TAG"], safe=""))')"
+          encoded_tag="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["RELEASE_TAG"], safe=""))')"
           response="$(mktemp)"
           payload="$(mktemp)"
           trap 'rm -f "${response}" "${payload}"' EXIT
 
           status="$(curl -sS -o "${response}" -w '%{http_code}' \
-            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
             -H 'Accept: application/json' \
             "${api}/repos/${repo}/releases/tags/${encoded_tag}")"
           if [ "${status}" = "200" ]; then
-            echo "Release ${GITEA_TAG} already exists; reusing it."
+            echo "Release ${RELEASE_TAG} already exists; reusing it."
           elif [ "${status}" = "404" ]; then
             python3 - "${payload}" <<'PY'
           import json
@@ -86,9 +83,9 @@ jobs:
 
           with open(sys.argv[1], "w", encoding="utf-8") as output:
               json.dump({
-                  "tag_name": os.environ["GITEA_TAG"],
-                  "name": os.environ["GITEA_TAG"],
-                  "target_commitish": os.environ["GITEA_SHA"],
+                  "tag_name": os.environ["RELEASE_TAG"],
+                  "name": os.environ["RELEASE_TAG"],
+                  "target_commitish": os.environ["COMMIT_SHA"],
                   "body": "Release built by Gitea Actions.",
                   "draft": True,
                   "prerelease": False,
@@ -96,7 +93,7 @@ jobs:
           PY
             status="$(curl -sS -o "${response}" -w '%{http_code}' \
               -X POST \
-              -H "Authorization: token ${GITEA_TOKEN}" \
+              -H "Authorization: token ${RELEASE_TOKEN}" \
               -H 'Accept: application/json' \
               -H 'Content-Type: application/json' \
               --data-binary "@${payload}" \
@@ -120,34 +117,31 @@ jobs:
               print(json.load(source)["id"])
           PY
           )"
-          echo "release_id=${release_id}" >> "${GITHUB_OUTPUT}"
+          echo "RELEASE_ID=${release_id}" >> "${RUNNER_TEMP}/host-hive-release.env"
 
       - name: Upload release assets
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-          GITEA_API_URL: ${{ github.api_url }}
-          GITEA_SERVER_URL: ${{ github.server_url }}
-          GITEA_REPOSITORY: ${{ github.repository }}
-          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          API_URL: ${{ github.api_url }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          : "${GITEA_TOKEN:?GITEA_TOKEN is empty}"
+          source "${RUNNER_TEMP}/host-hive-release.env"
+          : "${RELEASE_TOKEN:?RELEASE_TOKEN is empty}"
           : "${RELEASE_ID:?release id is empty}"
-          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
-          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
-            api="${GITHUB_SERVER_URL%/}/api/v1"
-          fi
-          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
-            api="${GITEA_SERVER_URL%/}/api/v1"
+          api="${API_URL:-}"
+          if [ -z "${api}" ] && [ -n "${SERVER_URL:-}" ]; then
+            api="${SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
-          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          repo="${REPOSITORY:-}"
           assets_json="$(mktemp)"
           delete_ids="$(mktemp)"
           trap 'rm -f "${assets_json}" "${delete_ids}"' EXIT
 
           curl -fsS \
-            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
             -H 'Accept: application/json' \
             "${api}/repos/${repo}/releases/${RELEASE_ID}/assets" \
             -o "${assets_json}"
@@ -173,7 +167,7 @@ jobs:
             [ -n "${asset_id}" ] || continue
             echo "Replacing existing asset ${asset_id}"
             curl -fsS -X DELETE \
-              -H "Authorization: token ${GITEA_TOKEN}" \
+              -H "Authorization: token ${RELEASE_TOKEN}" \
               "${api}/repos/${repo}/releases/${RELEASE_ID}/assets/${asset_id}" \
               >/dev/null
           done < "${delete_ids}"
@@ -185,7 +179,7 @@ jobs:
             encoded_name="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "${name}")"
             echo "Uploading ${name}"
             curl -fsS -X POST \
-              -H "Authorization: token ${GITEA_TOKEN}" \
+              -H "Authorization: token ${RELEASE_TOKEN}" \
               -H 'Accept: application/json' \
               -F "attachment=@${file}" \
               "${api}/repos/${repo}/releases/${RELEASE_ID}/assets?name=${encoded_name}" \
@@ -199,28 +193,24 @@ jobs:
 
       - name: Publish release
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-          GITEA_API_URL: ${{ github.api_url }}
-          GITEA_SERVER_URL: ${{ github.server_url }}
-          GITEA_REPOSITORY: ${{ github.repository }}
-          RELEASE_ID: ${{ steps.release.outputs.release_id }}
-          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          API_URL: ${{ github.api_url }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
-          if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
-            api="${GITHUB_SERVER_URL%/}/api/v1"
-          fi
-          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
-            api="${GITEA_SERVER_URL%/}/api/v1"
+          source "${RUNNER_TEMP}/host-hive-release.env"
+          api="${API_URL:-}"
+          if [ -z "${api}" ] && [ -n "${SERVER_URL:-}" ]; then
+            api="${SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
-          repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+          repo="${REPOSITORY:-}"
           payload="$(mktemp)"
           trap 'rm -f "${payload}"' EXIT
           printf '%s' '{"draft":false}' > "${payload}"
           curl -fsS -X PATCH \
-            -H "Authorization: token ${GITEA_TOKEN}" \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
             -H 'Accept: application/json' \
             -H 'Content-Type: application/json' \
             --data-binary "@${payload}" \
