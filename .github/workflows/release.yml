@@ -7,7 +7,10 @@ on:
 
 permissions:
   contents: read
-  releases: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -15,25 +18,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Verify source
-        run: |
-          make frontend-check
-          go test ./...
-          go build -o /tmp/host-hive-check ./cmd
 
       - name: Build versioned package
         env:
@@ -47,6 +31,8 @@ jobs:
           make clean
           make package \
             PLATFORMS=linux/amd64 \
+            BUILD_TARGET=artifacts \
+            BUILD_OUTPUT=dist \
             VERSION="${RELEASE_TAG}" \
             COMMIT="$(git rev-parse --short HEAD)" \
             BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -61,6 +47,7 @@ jobs:
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_API_URL: ${{ github.api_url }}
+          GITEA_SERVER_URL: ${{ github.server_url }}
           GITEA_REPOSITORY: ${{ github.repository }}
           GITEA_TAG: ${{ github.ref_name }}
           GITEA_SHA: ${{ github.sha }}
@@ -70,6 +57,9 @@ jobs:
           api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
           if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
             api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
+            api="${GITEA_SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
           repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
@@ -136,6 +126,7 @@ jobs:
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_API_URL: ${{ github.api_url }}
+          GITEA_SERVER_URL: ${{ github.server_url }}
           GITEA_REPOSITORY: ${{ github.repository }}
           RELEASE_ID: ${{ steps.release.outputs.release_id }}
         run: |
@@ -145,6 +136,9 @@ jobs:
           api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
           if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
             api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
+            api="${GITEA_SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
           repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
@@ -207,13 +201,18 @@ jobs:
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_API_URL: ${{ github.api_url }}
+          GITEA_SERVER_URL: ${{ github.server_url }}
           GITEA_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
           RELEASE_ID: ${{ steps.release.outputs.release_id }}
         run: |
           set -euo pipefail
           api="${GITEA_API_URL:-${GITHUB_API_URL:-}}"
           if [ -z "${api}" ] && [ -n "${GITHUB_SERVER_URL:-}" ]; then
             api="${GITHUB_SERVER_URL%/}/api/v1"
+          fi
+          if [ -z "${api}" ] && [ -n "${GITEA_SERVER_URL:-}" ]; then
+            api="${GITEA_SERVER_URL%/}/api/v1"
           fi
           api="${api%/}"
           repo="${GITEA_REPOSITORY:-${GITHUB_REPOSITORY:-}}"

@@ -131,9 +131,9 @@ make rpm SAVE_IMAGE=1
 
 仓库提供两个独立 workflow：
 
-- `.github/workflows/build.yml`：分支 push、Pull Request 和手动触发，执行前端检查、Go 测试与编译、`make package PLATFORMS=linux/amd64`，并保存构建产物；不会创建 Release。
+- `.github/workflows/build.yml`：分支 push、Pull Request 和手动触发，通过 `Dockerfile.build` 完成前端检查、Go 测试与 `make package PLATFORMS=linux/amd64`；构建产物保留在 Runner 工作目录的 `dist/`，不会创建 Release。
 - `.github/workflows/release.yml`：仅 `v*` 标签 push 触发。先验证源码并构建带标签版本的二进制、Server/Agent RPM、SHA256SUMS 和发布说明，再通过 Gitea API 创建或复用 Release、上传附件并发布。
-- Runner 需要注册 `ubuntu-latest` 标签并提供 Docker；Release 步骤还需要 `curl` 和 Python 3。Gitea Actions 必须启用，自动注入的 `GITEA_TOKEN` 需要 Release 写权限，workflow 已声明 `releases: write`。
+- Runner 需要配置 workflow 使用的 `ubuntu-latest` 标签并提供 Docker、`curl` 和 Python 3；也可把两个 workflow 的 `runs-on` 改成自有 Runner 标签。源码测试、前端检查、静态 Go 二进制与 RPM 均通过 `Dockerfile.build` 构建，保证 CI 和本地 `make package` 使用相同工具链。Gitea Actions 必须启用，并配置仓库 Secret `GITEA_TOKEN`，其令牌需具有创建/更新 Release 和管理附件的仓库权限；发布步骤直接调用 Gitea API，不依赖 GitHub 专属的 `releases: write` 权限声明。
 - 当前 CI 默认只构建 `linux/amd64`。需要 ARM64 时，先配置 native ARM64 Runner 或 QEMU/binfmt，再将两个 workflow 的 `PLATFORMS` 调整为 `linux/amd64 linux/arm64`，不要在没有对应架构支持的 Runner 上直接构建并标注 ARM64。
 - 发布版本可执行 `git tag v1.2.3 && git push origin v1.2.3`；标签名会作为 Release 名称，RPM 版本按现有 Makefile 规则去掉开头的 `v`。
 

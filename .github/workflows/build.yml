@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,31 +21,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Check frontend
-        run: make frontend-check
-
-      - name: Test and compile Go
-        run: |
-          go test ./...
-          go build -o /tmp/host-hive-check ./cmd
-
-      - name: Build package
+      - name: Test and build package
         run: |
           make clean
-          make package PLATFORMS=linux/amd64
+          make package PLATFORMS=linux/amd64 BUILD_TARGET=artifacts
+          test -n "$(find dist -maxdepth 1 -type f -print -quit)"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

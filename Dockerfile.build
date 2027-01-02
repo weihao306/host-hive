@@ -4,6 +4,7 @@ FROM alpine:3 AS frontend-builder
 # RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.cernet.edu.cn/g' /etc/apk/repositories \
 RUN apk add --no-cache build-base nodejs npm
 WORKDIR /src/frontend
+ENV npm_config_allow_remote=all
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
@@ -33,6 +34,10 @@ RUN CGO_ENABLED=1 GOOS=linux go build -mod=vendor -trimpath \
     -ldflags="-s -w -linkmode external -extldflags '-static' -X host-hive/cmd/command.version=${VERSION} -X host-hive/cmd/command.commit=${COMMIT} -X host-hive/cmd/command.buildDate=${BUILD_DATE}" \
     -o /out/host-hive ./cmd
 
+FROM builder AS test
+RUN go test -mod=vendor ./...
+
+FROM test AS packager
 RUN mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS /out \
     && cp /out/host-hive /root/rpmbuild/SOURCES/host-hive \
     && cp deploy/host-hive-server.service /root/rpmbuild/SOURCES/host-hive.service \
@@ -48,6 +53,6 @@ RUN mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS /out \
     && cp /root/rpmbuild/RPMS/$(rpm --eval '%{_arch}')/host-hive-agent-*.rpm /out/
 
 FROM scratch AS artifacts
-COPY --from=builder /out/host-hive /host-hive
-COPY --from=builder /out/host-hive-server-*.rpm /
-COPY --from=builder /out/host-hive-agent-*.rpm /
+COPY --from=packager /out/host-hive /host-hive
+COPY --from=packager /out/host-hive-server-*.rpm /
+COPY --from=packager /out/host-hive-agent-*.rpm /
